@@ -34,6 +34,8 @@ def redirect_data(data: str, setattr=setattr) -> None:
     calendars._cache.clear()
     from newspaper import paper
     setattr(paper, "DATA_DIR", os.path.join(data, "newspaper"))
+    from router import laya_router
+    setattr(laya_router, "TUNED_DIR", os.path.join(data, "laya"))
 
 
 def call(name: str, arguments) -> Call:
