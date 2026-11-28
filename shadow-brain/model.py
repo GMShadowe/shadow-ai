@@ -64,6 +64,28 @@ def _tool_ran_after(messages: list[dict], question: dict | None) -> bool:
     return False
 
 
+# "I'll search for: 1. ... 2. ... Once I have that..." then stopping, or
+# "Got it, I'll check the current weather" and nothing more: a promise, made
+# where a tool could have kept it. Only counted on a turn that has tools.
+PROMISED = re.compile(
+    r"\b(?:I['’]ll|I will|I['’]m going to|I am going to|let me|I['’]m about to)\s+"
+    r"(?:now\s+|just\s+|quickly\s+|go\s+(?:and\s+)?)?"
+    r"(?:search|check|look|find|fetch|read|run|pull|grab|gather|open|create|write|make|delete|install|start)\b",
+    re.I,
+)
+PROMISE_NUDGE = (
+    "Your reply says you're about to do something, but it stopped without calling a tool. Don't "
+    "announce it or ask to go ahead: call the tool now. If you truly need something from the user "
+    "first, ask only that."
+)
+# about_me is always loaded, so it doesn't make a turn one that has tools.
+NOT_ACTION_TOOLS = {"about_me"}
+
+
+def promises_action(text: str) -> bool:
+    return bool(PROMISED.search(text or ""))
+
+
 def claims_action(text: str) -> bool:
     text = text or ""
     return bool(CLAIMED_ACTION.search(text) or CLAIMED_BARE.search(text))
@@ -268,6 +290,16 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                 print(f"[model] reply ended with {len(left)} plan steps left, asking to carry on")
                 messages.append({"role": "assistant", "content": content})
                 messages.append({"role": "user", "content": PLAN_NUDGE.format(left="; ".join(left))})
+                continue
+            can_act = bool(allowed - NOT_ACTION_TOOLS)
+            if content.strip() and can_act and not honesty_checked and promises_action(content):
+                honesty_checked = True
+                print(f"[model] reply promises an action and stops, asking again: {content[:120]!r}")
+                yield {"type": "tool_start", "name": "honesty_check", "args": {}}
+                yield {"type": "tool_end", "name": "honesty_check",
+                       "result": "The reply said it was about to do something, then stopped. Asked the model to do it."}
+                messages.append({"role": "assistant", "content": content})
+                messages.append({"role": "user", "content": PROMISE_NUDGE})
                 continue
             if content.strip():
                 messages.append({"role": "assistant", "content": content})

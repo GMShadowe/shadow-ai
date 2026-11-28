@@ -63,7 +63,7 @@ TOOL_GROUPS = {
     "Web": ["web_search", "fetch_url", "http_request", "show_images"],
     "Screen": ["show_list", "show_chart"],
     "Mail": ["mail_search", "mail_read", "mail_draft", "mail_send"],
-    "Self": ["about_me"],
+    "Self": ["about_me", "calculate"],
 }
 
 @asynccontextmanager
