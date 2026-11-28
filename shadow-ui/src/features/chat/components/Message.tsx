@@ -43,7 +43,7 @@ function CopyMine({ text }: { text: string }) {
       onClick={copy}
       title={copied ? "Copied" : "Copy"}
       aria-label={copied ? "Copied" : "Copy your message"}
-      className="grid h-7 w-7 place-items-center rounded-md text-ink-muted opacity-0 transition-[opacity,background-color,color,scale] duration-150 ease-smooth hover:bg-ink/[0.06] hover:text-ink active:scale-[0.96] group-hover:opacity-100 focus-visible:opacity-100"
+      className="grid h-7 w-7 place-items-center rounded-md text-ink-muted opacity-0 transition-[opacity,background-color,color,scale] duration-150 ease-smooth hover:bg-ink/[0.06] hover:text-ink enabled:active:scale-[0.96] group-hover:opacity-100 focus-visible:opacity-100"
     >
       <span className="relative grid h-3.5 w-3.5 place-items-center">
         <CopyIcon width={14} height={14} className="swap-icon absolute" data-on={!copied} />
@@ -92,7 +92,7 @@ function UserEditor({ message, onSave, onCancel }: { message: MessageT; onSave: 
         <button
           type="button"
           onClick={onCancel}
-          className="rounded-md px-2 py-1 text-ink-muted transition-[background-color,color,scale] duration-150 hover:bg-ink/[0.06] hover:text-ink active:scale-[0.96]"
+          className="rounded-md px-2 py-1 text-ink-muted transition-[background-color,color,scale] duration-150 hover:bg-ink/[0.06] hover:text-ink enabled:active:scale-[0.96]"
         >
           Cancel
         </button>
@@ -219,14 +219,16 @@ export default function Message({
   const rows = tools.filter((_, i) => !panels[i]);
   const waiting = message.streaming && !message.content && rows.every((t) => t.kind === "permission" || t.result !== null);
   const steps = rows.filter((t) => t.kind !== "permission").length;
-  const budget = message.effort ? STEP_BUDGET[message.effort] : undefined;
+  const budget = message.steps ?? (message.effort ? STEP_BUDGET[message.effort] : undefined);
   const phase = message.resumed
     ? "Still answering from before the page reloaded"
-    : !message.route
-      ? "Routing"
-      : steps
-        ? "Reading the results"
-        : "Thinking";
+    : message.status
+      ? message.status
+      : !message.route
+        ? "Routing"
+        : steps
+          ? "Reading the results"
+          : "Thinking";
 
   return (
     <div className="group animate-rise space-y-3">
@@ -263,7 +265,12 @@ export default function Message({
                   <PermissionCard request={t} onAnswer={onPermission} />
                 </li>
               ) : (
-                <ToolCall key={i} call={t} step={rows.slice(0, i + 1).filter((r) => r.kind !== "permission").length} />
+                <ToolCall
+                  key={i}
+                  call={t}
+                  step={rows.slice(0, i + 1).filter((r) => r.kind !== "permission").length}
+                  latestPlan={t.name === "plan" && !rows.slice(i + 1).some((r) => r.kind !== "permission" && r.name === "plan")}
+                />
               ),
             )}
           </ol>
@@ -274,7 +281,13 @@ export default function Message({
         <div className="space-y-3">{panels.map((panel, i) => panel && <DisplayCard key={i} panel={panel} />)}</div>
       )}
 
-      {waiting && <ThinkingIndicator startedAt={message.startedAt} phase={phase} />}
+      {waiting && (
+        <ThinkingIndicator
+          startedAt={message.startedAt}
+          phase={phase}
+          slowHint={message.cool ? "Cool mode is on, so it takes a little longer and stays cooler" : undefined}
+        />
+      )}
 
       {message.content && (
         <div className={message.streaming ? "is-streaming" : undefined}>

@@ -5,10 +5,16 @@ from settings import get_settings
 
 TOOL_STATES = ["on", "ask", "off"]
 # The only tools that send anything off this computer.
-WEB_TOOLS = ["web_search", "fetch_url", "http_request", "show_images"]
+WEB_TOOLS = ["web_search", "fetch_url", "http_request", "show_images", "add_skill"]
+MAIL_TOOLS = ["mail_search", "mail_read", "mail_draft", "mail_send"]
+# Tools whose results were written by strangers: a web page or an email can
+# carry instructions, so on a turn with one of these, tools that change things ask.
+UNTRUSTED_TOOLS = WEB_TOOLS + ["mail_search", "mail_read"]
+# Everything that reaches past this computer, so offline mode blocks it.
+OUTBOUND_TOOLS = WEB_TOOLS + MAIL_TOOLS
 # A profile without an entry for these asks.
 DANGEROUS_DEFAULT_ASK = {"delete_file", "delete_dir", "http_request", "kill_process", "run_command",
-                         "open_app"}
+                         "open_app", "add_skill", "mail_draft", "mail_send"}
 
 
 def default_state(name: str) -> str:

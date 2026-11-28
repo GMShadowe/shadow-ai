@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboa
 import type { Json } from "@/lib/api/client";
 import type { AccentId, Appearance, ThemeId } from "@/theme/appearance";
 import { THEMES, ACCENTS, DEFAULT_APPEARANCE } from "@/theme/appearance";
+import ConnectorsSection from "./ConnectorsSection";
 import {
   AboutIcon,
   AppearanceIcon,
@@ -10,6 +11,7 @@ import {
   DataIcon,
   DownloadIcon,
   GeneralIcon,
+  MailIcon,
   MemoryIcon,
   OutboundIcon,
   PersonalityIcon,
@@ -59,6 +61,7 @@ const SECTIONS = [
   { id: "memory", label: "Memory", icon: MemoryIcon, hint: "What Shadow keeps in mind between chats." },
   { id: "tools", label: "Tools", icon: ToolsIcon, hint: "What Shadow is allowed to do on this computer." },
   { id: "skills", label: "Skills", icon: SkillsIcon, hint: "Instructions you can invoke with a slash command." },
+  { id: "connectors", label: "Connectors", icon: MailIcon, hint: "Your mail account, read and sent from this computer." },
   { id: "privacy", label: "Privacy", icon: PrivacyIcon, hint: "Everything that can leave this computer, in one list." },
   { id: "appearance", label: "Appearance", icon: AppearanceIcon, hint: "Theme, accent, shape and text size." },
   { id: "brain", label: "Models & brain", icon: BrainIcon, hint: "Router, model sizes and what your computer can run." },
@@ -196,7 +199,8 @@ function ToolsSection({ data, save }: SectionProps) {
     <div>
       <Note>
         <strong className="font-medium text-ink">Ask</strong> makes Shadow stop and check with you in the chat before
-        using a tool, showing exactly what it wants to do. Choosing "Always allow" there switches the tool to On.
+        using a tool, showing exactly what it wants to do. Choosing "Always allow" there switches the tool to On, or for
+        a command, allows just that kind of command.
       </Note>
 
       <div className="mt-3 flex items-center gap-2 rounded-md border border-line bg-panel-alt px-3 py-1.5 transition-colors focus-within:border-signal">
@@ -260,6 +264,33 @@ function ToolsSection({ data, save }: SectionProps) {
           </div>
         );
       })}
+
+      {!needle && (
+        <div>
+          <GroupTitle>Commands you always allow</GroupTitle>
+          {(data.profile.allowed_commands ?? []).length === 0 ? (
+            <Note>
+              None yet. When Shadow asks to run a command, "Always allow" on the card adds that kind of command here,
+              like <code className="font-mono">npm test</code>, so it runs without asking next time.
+            </Note>
+          ) : (
+            <div className="divide-y divide-line">
+              {(data.profile.allowed_commands as string[]).map((rule) => (
+                <Row key={rule} label={<code className="font-mono text-[13px]">{rule}</code>} description="Runs without asking, unless web or mail content is in the turn.">
+                  <SmallButton
+                    danger
+                    onClick={() =>
+                      save({ allowed_commands: (data.profile.allowed_commands as string[]).filter((r) => r !== rule) })
+                    }
+                  >
+                    Remove
+                  </SmallButton>
+                </Row>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -490,7 +521,7 @@ function AddSkill({ offline, onAdded }: { offline: boolean; onAdded: (result: Js
             type="button"
             disabled={!ready || busy}
             onClick={() => submit(false)}
-            className="rounded-md bg-phosphor px-3.5 py-1.5 text-xs font-medium text-bg transition-[opacity,transform] duration-150 ease-smooth active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-35"
+            className="rounded-md bg-phosphor px-3.5 py-1.5 text-xs font-medium text-bg transition-[opacity,transform] duration-150 ease-smooth enabled:active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-35"
           >
             {busy ? (mode === "link" ? "Downloading…" : "Adding…") : "Add skill"}
           </button>
@@ -909,6 +940,29 @@ function DataSection({
             {busy === "all" ? "Deleting…" : "Delete all"}
           </SmallButton>
         </Row>
+        <Row
+          label="Reset"
+          description="Completely resets everything. nothing is saved the app goes back to its origin"
+        >
+          <SmallButton
+            danger
+            disabled={busy === "all"}
+            onClick={() =>
+              run(
+                "all",
+                "Completely resets everything. nothing is saved the app goes back to its origin",
+                async () => {
+                  await clearChats();
+                  await clearMemory();
+                  await clearLog();
+                },
+                "Everything deleted"
+              )
+            }
+          >
+            {busy === "all" ? "Deleting…" : "Nuke"}
+          </SmallButton>
+        </Row>
       </div>
 
       <p className="pt-4 text-[11px] leading-relaxed text-ink-muted">
@@ -956,7 +1010,7 @@ function AppearanceSection({ appearance, onChange }: { appearance: Appearance; o
               title={a.label}
               aria-label={a.label}
               onClick={() => set({ accent: id as AccentId })}
-              className={`h-6 w-6 rounded-full transition-transform active:scale-[0.96] ${
+              className={`h-6 w-6 rounded-full transition-transform enabled:active:scale-[0.96] ${
                 appearance.accent === id ? "ring-2 ring-ink ring-offset-2 ring-offset-panel" : ""
               }`}
               style={{ background: a.main }}
@@ -1362,15 +1416,35 @@ function BrainSection({ data, save, onChanged }: SectionProps & { onChanged: () 
         <Spec label="Chip" value={hw.machine} />
         <Spec label="CPU cores" value={hw.cpu_cores} />
         <Spec label="Memory" value={hw.ram_total_gb && `${hw.ram_total_gb} GB (${hw.ram_free_gb} GB free now)`} />
+        {hw.gpu && <Spec label="Graphics card" value={`${hw.gpu.name}, ${hw.gpu.vram_gb} GB`} />}
         <Spec label="Disk" value={`${hw.disk_free_gb} GB free of ${hw.disk_total_gb} GB`} />
       </div>
+      {data.cool && (
+        <div className="divide-y divide-line border-t border-line">
+          <Row
+            label="Cool mode"
+            description={
+              (data.cool.frees_cpu
+                ? "Does less at once and leaves some of the processor free, so it runs quieter and cooler. "
+                : "Does less at once, so it runs quieter and cooler. ") +
+              "Answers take a little longer." +
+              (data.cool.default ? " On by default on this computer." : "")
+            }
+          >
+            <Toggle checked={data.cool.on} onChange={(on) => save({ cool_mode: on })} label="Cool mode" />
+          </Row>
+          {data.cool.suggest_low_power && (
+            <Note>Low Power Mode is off. Turning it on in System Settings, Battery, makes Shadow run cooler still.</Note>
+          )}
+        </div>
+      )}
       {recommended && (
         <div className="border-t border-line">
           <Row
             label={`Recommended: ${recommended.label}`}
             description={
               recommended.available
-                ? "Based on your total memory. If your computer feels slow, try one level lower."
+                ? "Based on your memory and graphics card. If your computer runs warm or slow, try one level lower."
                 : recommended.reason
             }
           >
@@ -1559,6 +1633,8 @@ export default function SettingsModal({ open, initialSection, onClose, onSaved, 
         return <ToolsSection data={data} save={save} />;
       case "skills":
         return <SkillsSection offline={!!data?.settings?.offline} />;
+      case "connectors":
+        return <ConnectorsSection offline={!!data?.settings?.offline} />;
       case "privacy":
         return (
           <PrivacySection
@@ -1627,7 +1703,7 @@ export default function SettingsModal({ open, initialSection, onClose, onSaved, 
                   data-autofocus={active ? "" : undefined}
                   aria-current={active ? "page" : undefined}
                   onClick={() => setSection(s.id)}
-                  className={`relative flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition-[background-color,color,transform] duration-150 ease-smooth focus-visible:outline-offset-[-2px] active:scale-[0.99] ${
+                  className={`relative flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition-[background-color,color,transform] duration-150 ease-smooth focus-visible:outline-offset-[-2px] enabled:active:scale-[0.99] ${
                     active ? "bg-panel-alt text-ink" : "text-ink/70 hover:bg-panel-alt/60 hover:text-ink"
                   }`}
                 >
@@ -1664,7 +1740,7 @@ export default function SettingsModal({ open, initialSection, onClose, onSaved, 
               type="button"
               onClick={onClose}
               aria-label="Close settings"
-              className="-mr-1.5 shrink-0 rounded-lg p-1.5 text-ink-muted transition-colors hover:bg-panel-alt hover:text-ink active:scale-[0.96]"
+              className="-mr-1.5 shrink-0 rounded-lg p-1.5 text-ink-muted transition-[background-color,color,scale] duration-150 ease-smooth hover:bg-panel-alt hover:text-ink enabled:active:scale-[0.96]"
             >
               <CloseIcon width={15} height={15} />
             </button>

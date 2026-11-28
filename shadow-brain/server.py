@@ -23,7 +23,11 @@ import errors
 import permissions
 import storage
 from orchestrator import handle_turn, stream_turn, LOG_PATH
+import cool
 import custom
+import tasks as background_tasks
+from connectors import mail as mail_account
+import providers
 import export
 import preview
 import feedback
@@ -38,11 +42,12 @@ from config import (TIER_ORDER, EFFORT_STEPS, all_tiers, get_workspace, is_place
                     load_tier_config, normalize_tier)
 from settings import SettingsError, get_settings, update_settings
 from tools.state import default_state, offline, tool_state
-from hardware import get_hardware, recommend_tier
+from hardware import fits, get_hardware, recommend_tier
 from adapters.registry import list_adapters
+from tools import shell
 from tools.registry import TOOLS
 
-from memory import long_term
+from memory import long_term, saver
 
 VERSION = "0.1.0"
 MAX_IMAGES = 4
@@ -54,16 +59,21 @@ DEFAULT_IMAGE_PROMPT = "What's in this image?"
 TOOL_GROUPS = {
     "Files": ["read_file", "write_file", "edit_file", "move_file", "delete_file", "delete_dir",
               "list_dir", "find_files", "search_text"],
-    "Computer": ["run_command", "kill_process", "open_app", "system_info"],
+    "Computer": ["run_command", "kill_process", "open_app", "system_info", "media"],
     "Web": ["web_search", "fetch_url", "http_request", "show_images"],
     "Screen": ["show_list", "show_chart"],
-    "Self": ["about_me"],
+    "Mail": ["mail_search", "mail_read", "mail_draft", "mail_send"],
+    "Self": ["about_me", "calculate"],
 }
 
 @asynccontextmanager
 async def lifespan(app):
     startup()
     yield
+    shell.stop_all()
+    if saver.waiting():
+        print(f"[memory] saving {saver.waiting()} message(s) for auto-memory before stopping")
+        saver.flush()
 
 
 def startup() -> None:
@@ -204,7 +214,8 @@ class ChatRequest(BaseModel):
     model: str | None = None
     effort: str | None = None
     images: list[str] = []
-    # Set only when the user picked a skill with a slash command.
+    # Set when the user picked a skill in the composer; otherwise skills.named_in
+    # may find one the message names ("run the build-taste skill").
     skill: str | None = None
     # Sent from the voice screen: short spoken replies, the fewest steps.
     voice: bool = False
@@ -295,10 +306,14 @@ def _have_model(name: str, installed: set[str]) -> bool:
     return False
 
 
-def _models(ram_gb: float | None) -> list[dict]:
+def _models(hw: dict) -> list[dict]:
     installed = _installed_models()
     models = []
     for cfg in all_tiers():
+        # The strong tier is a different model per platform, and is only
+        # listed on a computer that can run it.
+        if cfg.get("hidden") and not fits(hw, cfg.get("requires")):
+            continue
         reason = None
         if cfg.get("kind") == "byok" and offline():
             reason = "Offline mode is on, so nothing may leave this computer."
@@ -311,8 +326,8 @@ def _models(ram_gb: float | None) -> list[dict]:
             reason = cfg.get("placeholder_reason") or "No model chosen for this tier yet."
         elif installed is not None and not _have_model(cfg["base_model"], installed):
             reason = f"Not downloaded. Run: ollama pull {cfg['base_model']}"
-        elif ram_gb is not None and ram_gb < cfg["min_ram_gb"]:
-            reason = f"Needs {cfg['min_ram_gb']}GB RAM"
+        elif hw.get("ram_total_gb") is not None and not fits(hw, cfg.get("requires")):
+            reason = f"Needs {cfg['needs']}"
         # Deliberately field by field: a BYOK config carries an API key and
         # it must never reach a response.
         models.append({
@@ -330,6 +345,13 @@ def _models(ram_gb: float | None) -> list[dict]:
             "host": cfg.get("host", ""),
             "available": reason is None,
             "reason": reason,
+            # Whether this computer can run it at all, apart from whether it
+            # is downloaded yet: setup offers a tier that fits and isn't pulled.
+            "fits": fits(hw, cfg.get("requires")),
+            "needs": cfg.get("needs"),
+            "strong": bool(cfg.get("hidden")),
+            "download_gb": cfg.get("download_gb"),
+            "download_approx": bool(cfg.get("download_approx")),
         })
     return models
 
@@ -370,14 +392,15 @@ def _settings_payload() -> dict:
         "version": VERSION,
         "settings": get_settings(),
         "profile": assistants.get_profile(),
-        "models": _models(hardware["ram_total_gb"]),
+        "models": _models(hardware),
         # Never includes an API key: custom.public() strips it to a hint.
         "custom_models": custom.public(),
         # Tokens each BYOK endpoint has used. Counts only - never a price,
         # because rates differ per provider and a wrong number is worse.
         "usage": usage_store.all_summaries(),
         "hardware": hardware,
-        "recommended_model": recommend_tier(hardware["ram_total_gb"]),
+        "recommended_model": recommend_tier(hardware),
+        "cool": cool.report(hardware),
         "tools": _tool_list(),
         "laya_loaded": _laya_loaded(),
         "log": {"turns": _log_turns()},
@@ -407,6 +430,7 @@ def _memory_for(cid: str) -> ShortTermMemory:
             memory = ShortTermMemory()
             for m in storage.recent_history(cid, memory.max_turns * 2):
                 _remember(memory, m)
+            memory.session["chat"] = cid
             sessions[cid] = memory
         return sessions[cid]
 
@@ -462,6 +486,8 @@ def _validate(req: ChatRequest) -> tuple[str, list[str], ShortTermMemory]:
         raise HTTPException(status_code=400, detail="Message is empty.")
     if images and not load_tier_config(req.model).get("vision", False):
         raise HTTPException(status_code=400, detail="This model can't see images. Pick a different one.")
+    if not req.skill and text:
+        req.skill = skills.named_in(text, storage.last_skill(req.conversation_id))
     if req.skill:
         try:
             skills.load_for_turn(req.skill)
@@ -481,7 +507,8 @@ def _save_user_message(cid: str, text: str, images: list[str], aid: str) -> None
 def _save_reply(cid: str, event: dict, aid: str) -> None:
     # "skill" is the only thing a skill leaves behind: the name, so a later
     # "do that again with the same skill" resolves to something real.
-    meta = {k: event.get(k) for k in ("route", "router", "model", "effort", "tools", "skill")}
+    meta = {k: event.get(k) for k in ("route", "router", "model", "effort", "tools", "skill",
+                                      "timing", "steps", "cool")}
     if event.get("voice"):
         meta["voice"] = True
     storage.add_message(cid, "assistant", event["reply"], meta, aid=aid)
@@ -493,7 +520,7 @@ def status():
     profile = assistants.get_profile()
     hardware = get_hardware(get_workspace())
     return {
-        "models": _models(hardware["ram_total_gb"]),
+        "models": _models(hardware),
         "default_model": profile["model"],
         "efforts": list(EFFORT_STEPS.keys()),
         "default_effort": profile["effort"],
@@ -764,6 +791,123 @@ def models_needed(tier: str = TIER_ORDER[0]):
             "ollama_up": True}
 
 
+class MailAccountRequest(BaseModel):
+    provider: str
+    address: str
+    password: str | None = None
+    imap_host: str | None = None
+    imap_port: int | None = None
+    smtp_host: str | None = None
+    smtp_port: int | None = None
+
+
+def _mail_presets() -> list[dict]:
+    return [{"id": k, **v} for k, v in mail_account.PRESETS.items()]
+
+
+@app.get("/conversations/{cid}/tasks")
+def chat_tasks(cid: str):
+    """What this chat started in the background, running or finished."""
+    shell.reap()
+    return {"tasks": background_tasks.for_chat(cid)}
+
+
+@app.get("/tasks/{tid}")
+def task_detail(tid: str):
+    shell.reap()
+    task = background_tasks.get(tid)
+    if not task:
+        raise HTTPException(status_code=404, detail="That task has ended and been cleared.")
+    return {"task": task}
+
+
+@app.post("/tasks/{tid}/stop")
+def stop_task(tid: str):
+    said = background_tasks.stop(tid)
+    shell.reap()
+    return {"result": said, "task": background_tasks.get(tid)}
+
+
+@app.delete("/tasks/{tid}")
+def dismiss_task(tid: str):
+    if not background_tasks.dismiss(tid):
+        raise HTTPException(status_code=409, detail="Only a task that has ended can be cleared. Stop it first.")
+    return {"ok": True}
+
+
+@app.get("/newspaper")
+def newspaper_front():
+    """Today's paper if there is one, the archive's dates, and whether one is
+    being made right now."""
+    from newspaper import paper
+    running = paper._running["tid"]
+    task = background_tasks.get(running) if running else None
+    return {"paper": paper.latest(), "archive": paper.archive(),
+            "making": task if task and task["status"] == "running" else None}
+
+
+@app.get("/newspaper/{date}")
+def newspaper_issue(date: str):
+    from newspaper import paper
+    found = paper.issue(date)
+    if not found:
+        raise HTTPException(status_code=404, detail=f"There's no paper for {date}.")
+    return {"paper": found}
+
+
+class NewspaperRequest(BaseModel):
+    chat: str | None = None
+
+
+@app.post("/newspaper")
+def make_newspaper(body: NewspaperRequest):
+    from newspaper import paper
+    tid, said = paper.start(body.chat, assistants.get_profile())
+    if not tid:
+        raise HTTPException(status_code=403, detail=said)
+    return {"task": tid, "message": said}
+
+
+@app.get("/connectors")
+def connectors():
+    try:
+        account = mail_account.public()
+        problem = None
+    except mail_account.MailError as e:
+        account, problem = None, str(e)
+    return {"mail": account, "mail_problem": problem, "mail_presets": _mail_presets()}
+
+
+@app.put("/connectors/mail")
+def save_mail(body: MailAccountRequest):
+    """Signs in first and stores nothing that can't. It reaches the mail
+    server, so offline mode refuses it."""
+    if offline():
+        raise HTTPException(status_code=403, detail="Blocked: offline mode is on, so Shadow can't reach your mail "
+                                                    "server. Turn it off in Settings - Privacy to add an account.")
+    try:
+        account, status = mail_account.save(body.model_dump())
+    except mail_account.MailError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    return {"mail": account, "status": status}
+
+
+@app.post("/connectors/mail/test")
+def test_mail():
+    if offline():
+        raise HTTPException(status_code=403, detail="Blocked: offline mode is on.")
+    try:
+        return {"status": mail_account.check()}
+    except mail_account.MailError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@app.delete("/connectors/mail")
+def remove_mail():
+    mail_account.remove()
+    return {"mail": None}
+
+
 @app.get("/models/custom")
 def custom_models():
     return {"models": custom.public()}
@@ -981,15 +1125,13 @@ def add_skill(req: SkillAdd):
         raise HTTPException(status_code=400, detail="Send either the skill file or a link to one.")
     try:
         if req.url:
-            text, source = skills.fetch(req.url)
-            filename = source.rsplit("/", 1)[-1]
-            req.name = req.name or skills.parse_source(req.url)[1]
+            skill = skills.add_from_link(req.url, req.name, req.replace)
         else:
             if len(req.content) > skills.MAX_CHARS * 4:
                 raise skills.SkillError(f"That file is bigger than a skill can be ({skills.MAX_CHARS} characters at most).")
-            text, filename = req.content, req.filename
             source = f"file: {os.path.basename(req.filename or 'pasted text')}"
-        skill = skills.install(text, name=req.name, filename=filename, source=source, replace=req.replace)
+            skill = skills.install(req.content, name=req.name, filename=req.filename, source=source,
+                                   replace=req.replace)
     except skills.SkillExists as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
     except skills.SkillError as e:
@@ -1080,8 +1222,8 @@ def delete_conversation(cid: str):
 
 @app.post("/permission/{pid}")
 def answer_permission(pid: str, body: PermissionAnswer):
-    if body.decision not in ("allow", "deny", "always"):
-        raise HTTPException(status_code=400, detail="Decision must be allow, deny or always.")
+    if body.decision not in ("allow", "deny", "always", "always_command"):
+        raise HTTPException(status_code=400, detail="Decision must be allow, deny, always or always_command.")
     if not permissions.resolve(pid, body.decision):
         raise HTTPException(status_code=404, detail="This request has expired.")
     return {"ok": True}
@@ -1141,6 +1283,10 @@ def _rerun_setup(req: RerunRequest, new_text: str | None) -> tuple[str, list[str
     for m in storage.history_before(cid, user["seq"], memory.max_turns * 2):
         _remember(memory, m)
     with _sessions_lock:
+        # The shell's folder, the task list and the chat's id outlive a re-run.
+        old = sessions.get(cid)
+        memory.session = old.session if old else {}
+        memory.session["chat"] = cid
         sessions[cid] = memory
 
     return text, images, skill, memory
@@ -1180,7 +1326,7 @@ class _Partial:
     def see(self, event: dict) -> None:
         kind = event["type"]
         if kind == "route":
-            self.meta = {k: event.get(k) for k in ("route", "router", "model", "effort", "skill")}
+            self.meta = {k: event.get(k) for k in ("route", "router", "model", "effort", "skill", "steps", "cool")}
         elif kind == "token":
             self.text += event["text"]
         elif kind == "tool_start":
@@ -1193,6 +1339,7 @@ class _Partial:
             self.text = ""
             self.tools.append({"kind": "permission", "id": event["id"], "name": event["name"],
                                "args": event["args"], "preview": event.get("preview"),
+                               "rule": event.get("rule"),
                                "decision": None})
         elif kind == "permission_result":
             for t in self.tools:
@@ -1469,10 +1616,20 @@ def warm_router():
     cold speed after under a minute idle, so a discarded prediction now means
     the message they're writing is routed at warm speed. Returns at once; the
     prediction runs on a thread."""
-    if get_settings()["router"] != "laya":
-        return {"state": "not used"}
     from router import laya_router
-    return {"state": laya_router.warm_in_background()}
+    router = laya_router.warm_in_background() if get_settings()["router"] == "laya" else "not used"
+    return {"state": router, "model": _warm_model()}
+
+
+def _warm_model() -> str:
+    try:
+        cfg = load_tier_config(assistants.get_profile()["model"])
+    except ValueError as e:
+        print(f"[model] nothing to load ahead: {e}")
+        return "unknown"
+    if cfg.get("kind") == "byok" or not cfg.get("base_model"):
+        return "not used"
+    return providers.preload(cfg["base_model"])
 
 
 @app.post("/chat/stop")
