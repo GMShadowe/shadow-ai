@@ -58,7 +58,7 @@ DEFAULT_IMAGE_PROMPT = "What's in this image?"
 TOOL_GROUPS = {
     "Files": ["read_file", "write_file", "edit_file", "move_file", "delete_file", "delete_dir",
               "list_dir", "find_files", "search_text"],
-    "Computer": ["run_command", "kill_process", "open_app", "system_info"],
+    "Computer": ["run_command", "kill_process", "open_app", "system_info", "media"],
     "Web": ["web_search", "fetch_url", "http_request", "show_images"],
     "Screen": ["show_list", "show_chart"],
     "Mail": ["mail_search", "mail_read", "mail_draft", "mail_send"],

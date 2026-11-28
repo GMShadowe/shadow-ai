@@ -233,12 +233,20 @@ def _trim(text: str, head: int, tail: int) -> str:
     return f"{text[:head]}\n...[{cut} characters cut from the middle]...\n{text[-tail:]}"
 
 
+def _tool_names() -> set[str]:
+    from tools.registry import TOOLS
+    return set(TOOLS)
+
+
 def failure_hint(command: str, stderr: str, code: int) -> str:
     if code == 0:
         return ""
     if code == 127 or "command not found" in stderr:
         missing = re.search(r"([\w.\-]+): (?:command )?not found", stderr)
         name = missing.group(1) if missing else "That command"
+        if name in _tool_names():
+            return (f"{name} is one of your tools, not a shell command. Call the {name} tool directly "
+                    "instead of typing it into run_command.")
         return (f"{name} isn't installed on this computer. Don't ask the user to install it: "
                 f"try another command that does the same job. {platform_note()}")
     return ("The command failed. Read the error above, then fix the cause and run it again, "
@@ -262,16 +270,14 @@ def app_control_note() -> str:
     system = platform.system()
     if system == "Darwin":
         return (
-            "Controlling apps on this Mac: run AppleScript with osascript through run_command, for example "
-            "osascript -e 'tell application \"Spotify\" to playpause' (also: play, pause, next track, previous track, "
-            "set sound volume to 50), osascript -e 'set volume output volume 30' for the Mac's own volume, and "
-            "osascript -e 'display notification \"Done\" with title \"Shadow\"'. To play a particular song on "
-            "Spotify: web_search for '<song> <artist> spotify track', take the open.spotify.com/track/<id> link from "
-            "the results, then run osascript -e 'tell application \"Spotify\" to play track \"spotify:track:<id>\"'. "
-            "If no track link turns up, run open 'spotify:search:<song>' so Spotify shows it. In Apple Music: "
-            "osascript -e 'tell application \"Music\" to play track \"<name>\"' plays a song from the library. "
-            "macOS asks the user once to let Shadow control each app; if the command fails with 'Not authorized', "
-            "say that they need to allow it in that prompt or in System Settings - Privacy & Security - Automation.")
+            "Controlling apps on this Mac: for Spotify or Music use the media tool (play, pause, next, previous, "
+            "volume, now_playing, play_track). To play a particular song on Spotify: web_search for "
+            "'<song> <artist> spotify track', take the open.spotify.com/track/<id> link from the results, then call "
+            "media with action play_track and that link. If no track link turns up, run open 'spotify:search:<song>' "
+            "so Spotify shows the search, and if play_track fails, run open 'spotify:track:<id>' to put the song in "
+            "the Spotify app. AppleScript typed into run_command can't control apps here (it runs sandboxed and gets "
+            "'privilege violation'), but osascript -e 'set volume output volume 30' sets the Mac's own volume and "
+            "osascript -e 'display notification \"Done\" with title \"Shadow\"' shows a notification.")
     if system == "Windows":
         return ("Controlling apps on Windows: start spotify:search:<song> opens a search in Spotify, and "
                 "start <app or link> opens apps and links.")
