@@ -36,5 +36,5 @@ def test_the_mac_note_names_the_whole_route():
     if platform.system() != "Darwin":
         return
     note = app_control_note()
-    for part in ["osascript", "open.spotify.com/track/", 'play track "spotify:track:', "spotify:search:", "Automation"]:
+    for part in ["media tool", "open.spotify.com/track/", "play_track", "spotify:search:", "spotify:track:", "privilege violation"]:
         assert part in note, part
