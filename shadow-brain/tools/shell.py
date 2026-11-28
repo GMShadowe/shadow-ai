@@ -255,6 +255,30 @@ def platform_note() -> str:
     return "This is Linux: free, ip and ss are the usual tools."
 
 
+def app_control_note() -> str:
+    """How to drive apps on this system, for system turns. Told only that the
+    shell is general, the 4B opened Spotify and told the user to find the song
+    themselves."""
+    system = platform.system()
+    if system == "Darwin":
+        return (
+            "Controlling apps on this Mac: run AppleScript with osascript through run_command, for example "
+            "osascript -e 'tell application \"Spotify\" to playpause' (also: play, pause, next track, previous track, "
+            "set sound volume to 50), osascript -e 'set volume output volume 30' for the Mac's own volume, and "
+            "osascript -e 'display notification \"Done\" with title \"Shadow\"'. To play a particular song on "
+            "Spotify: web_search for '<song> <artist> spotify track', take the open.spotify.com/track/<id> link from "
+            "the results, then run osascript -e 'tell application \"Spotify\" to play track \"spotify:track:<id>\"'. "
+            "If no track link turns up, run open 'spotify:search:<song>' so Spotify shows it. In Apple Music: "
+            "osascript -e 'tell application \"Music\" to play track \"<name>\"' plays a song from the library. "
+            "macOS asks the user once to let Shadow control each app; if the command fails with 'Not authorized', "
+            "say that they need to allow it in that prompt or in System Settings - Privacy & Security - Automation.")
+    if system == "Windows":
+        return ("Controlling apps on Windows: start spotify:search:<song> opens a search in Spotify, and "
+                "start <app or link> opens apps and links.")
+    return ("Controlling apps on Linux: playerctl play, pause, next and previous control the music player that is "
+            "running, and xdg-open 'spotify:search:<song>' opens a search in Spotify.")
+
+
 def _spawn(command: str, cwd: str | None = None, env: dict | None = None, **streams) -> subprocess.Popen:
     wrapped = _sandboxed(command)
     return subprocess.Popen(

@@ -557,6 +557,9 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
         turn_note += "\n\n" + mail_kept_out
     if "run_command" in allowed:
         turn_note += "\n\n" + shell_note(memory.session)
+        if any(a["name"] == "system" for a in adapters + sticky):
+            from tools.shell import app_control_note
+            turn_note += "\n\n" + app_control_note()
     if "plan" in allowed and unfinished(memory.session):
         turn_note += ("\n\nYour task list from earlier in this chat:\n" + checklist(memory.session["plan"]) +
                       "\nIf the user wants you to carry on, continue from the next step and keep the list up to date.")
