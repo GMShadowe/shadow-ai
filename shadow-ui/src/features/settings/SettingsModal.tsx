@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboa
 import type { Json } from "@/lib/api/client";
 import type { AccentId, Appearance, ThemeId } from "@/theme/appearance";
 import { THEMES, ACCENTS, DEFAULT_APPEARANCE } from "@/theme/appearance";
+import ConnectorsSection from "./ConnectorsSection";
 import {
   AboutIcon,
   AppearanceIcon,
@@ -10,6 +11,7 @@ import {
   DataIcon,
   DownloadIcon,
   GeneralIcon,
+  MailIcon,
   MemoryIcon,
   OutboundIcon,
   PersonalityIcon,
@@ -59,6 +61,7 @@ const SECTIONS = [
   { id: "memory", label: "Memory", icon: MemoryIcon, hint: "What Shadow keeps in mind between chats." },
   { id: "tools", label: "Tools", icon: ToolsIcon, hint: "What Shadow is allowed to do on this computer." },
   { id: "skills", label: "Skills", icon: SkillsIcon, hint: "Instructions you can invoke with a slash command." },
+  { id: "connectors", label: "Connectors", icon: MailIcon, hint: "Your mail account, read and sent from this computer." },
   { id: "privacy", label: "Privacy", icon: PrivacyIcon, hint: "Everything that can leave this computer, in one list." },
   { id: "appearance", label: "Appearance", icon: AppearanceIcon, hint: "Theme, accent, shape and text size." },
   { id: "brain", label: "Models & brain", icon: BrainIcon, hint: "Router, model sizes and what your computer can run." },
@@ -1602,6 +1605,8 @@ export default function SettingsModal({ open, initialSection, onClose, onSaved, 
         return <ToolsSection data={data} save={save} />;
       case "skills":
         return <SkillsSection offline={!!data?.settings?.offline} />;
+      case "connectors":
+        return <ConnectorsSection offline={!!data?.settings?.offline} />;
       case "privacy":
         return (
           <PrivacySection
