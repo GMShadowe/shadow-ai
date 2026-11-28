@@ -50,7 +50,7 @@ def test_a_command_that_exits_at_once_says_so(workspace):
 
 def test_kill_process_stops_the_whole_group(workspace):
     out = shell.run_command("(sleep 2; touch survived) & sleep 30", background=True)
-    pid = int(out.split("as process ")[1].split(".")[0])
+    pid = int(out.split("as process ")[1].split()[0])
     assert "Shadow started in the background" in desktop.describe_kill(str(pid))
     assert "Stopped" in desktop.kill_process(str(pid))
     time.sleep(2.5)

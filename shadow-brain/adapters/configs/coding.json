@@ -1,6 +1,6 @@
 {
   "name": "coding",
   "temperature": 0.2,
-  "specialty_prompt": "Right now you are focused on writing and fixing code. Work in this order: 1) write the complete script to a file with write_file, always giving both path and content, 2) run it with run_command, e.g. 'python3 script.py', 3) check the output is actually correct, not just that it ran. Don't use 'python -c' one-liners. For small changes to an existing file, use edit_file. To test an API, use http_request. Never claim code works unless you ran it and the output was correct.",
-  "tools": ["read_file", "write_file", "edit_file", "move_file", "list_dir", "search_text", "run_command", "http_request", "open_url"]
+  "specialty_prompt": "Right now you are focused on writing and fixing code. Work in this order: 1) write the complete script to a file with write_file, always giving both path and content, 2) run it with run_command, e.g. 'python3 script.py', 3) check the output is actually correct, not just that it ran. Don't use 'python -c' one-liners. For small changes to an existing file, use edit_file. To test a server you started, use run_command with curl on its localhost address. Never claim code works unless you ran it and the output was correct. For a task with more than three steps, first call plan with the steps, then call it again with done raised each time you finish one, and keep going until every step is done. For anything that takes a while or keeps running (a server, a build, a long test run), use run_command with background true, carry on, and check it with task_output; its wait option holds on until it finishes.",
+  "tools": ["read_file", "write_file", "edit_file", "move_file", "list_dir", "search_text", "run_command", "task_output", "open_url", "plan"]
 }

@@ -10,7 +10,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 # Three tiers, and the ids match the labels the user sees - the old
 # potato/medium/good ids against Efficient/Default/Plus labels were a
 # standing source of confusion.
-TIER_ORDER = ["default", "plus", "primal"]
+TIER_ORDER = ["default", "plus", "primal", "inkling", "gpt-oss"]
 
 # Old ids, so saved profiles and remembered preferences keep working.
 # "potato" was the 2B tier, dropped because its failures were tool-use
@@ -85,7 +85,6 @@ def load_tier_config(name: str | None = None) -> dict:
             "base_model": entry["model"],
             "vision": bool(entry.get("vision")),
             "tools": bool(entry.get("tools", True)),
-            "min_ram_gb": 0,
             "custom": True,
         }
         if entry["kind"] == "byok":
@@ -130,5 +129,18 @@ def all_tiers(include_custom: bool = True) -> list[dict]:
     return out
 
 
-def max_steps(effort: str | None = None) -> int:
-    return EFFORT_STEPS.get(effort or default_effort(), 6)
+# A shell turn that fails once needs a step to read the error and another to
+# try again, so medium effort's six ran out mid-fix.
+SHELL_MIN_STEPS = 8
+# A real terminal job (set up a project, find and fix a failing test) takes
+# 15-25 steps, so shell turns at high effort get room for one.
+SHELL_STEPS = {"medium": SHELL_MIN_STEPS, "high": 20}
+
+
+def max_steps(effort: str | None = None, shell: bool = False) -> int:
+    import cool
+    effort = effort or default_effort()
+    limit = EFFORT_STEPS.get(effort, 6)
+    if shell and effort != "low":
+        limit = max(limit, SHELL_STEPS.get(effort, SHELL_MIN_STEPS))
+    return cool.steps(limit)

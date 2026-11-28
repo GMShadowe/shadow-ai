@@ -7,8 +7,7 @@ RULES = {
                  "news", "latest", "who is", "what is the price"],
     "system": ["run ", "command", "terminal", "install", "open ", "launch", "app",
                "ram", "cpu", "disk", "system info", "my computer", "my mac"],
-    "health": ["steps", "heart rate", "sleep", "fitbit", "hrv", "spo2", "calories", "workout",
-               "resting hr", "zone minutes"],
+    "mail": ["email", "e-mail", "inbox", "unread", "my mail", "draft a", "reply to"],
     "files": ["file", "folder", "directory", "rename", "move ", "organize", "read ",
               "find ", "where is", "contains"],
 }

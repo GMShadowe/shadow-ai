@@ -1,7 +1,7 @@
 """Every tool Shadow has, in one place. Each entry has the function
 to run and the schema the model sees. Adapters pick a subset."""
 
-from tools import files, shell, web, desktop, meta, display, skill_tools, health
+from tools import files, shell, web, desktop, meta, display, skill_tools, calc, mail, plan, media
 
 
 def _schema(name: str, description: str, props: dict, required: list[str]) -> dict:
@@ -22,13 +22,17 @@ STRINGS = {"type": "array", "items": S}
 NUMBERS = {"type": "array", "items": {"type": "number"}}
 
 
-def _tool(fn, schema, danger="safe", preview=None):
-    return {"fn": fn, "schema": schema, "danger": danger, "preview": preview}
+def _tool(fn, schema, danger="safe", preview=None, session=False):
+    """session: the tool keeps state for the chat it runs in (call_tool
+    passes it the chat's dict; the model never sees or sends it)."""
+    return {"fn": fn, "schema": schema, "danger": danger, "preview": preview, "session": session}
 
 
 TOOLS = {
     "read_file": _tool(files.read_file,
-        _schema("read_file", "Read a text file inside the workspace.", {"path": S}, ["path"])),
+        _schema("read_file", "Read a text file inside the workspace. For a big file, read part of it with "
+                "start_line and end_line.",
+                {"path": S, "start_line": {"type": "integer"}, "end_line": {"type": "integer"}}, ["path"])),
     "write_file": _tool(files.write_file,
         _schema("write_file", "Create a new file or fully overwrite one. For small changes use edit_file instead.",
                 {"path": S, "content": S}, ["path", "content"]), "caution"),
@@ -49,14 +53,15 @@ TOOLS = {
         _schema("find_files", "Find files by name anywhere in the workspace. Supports wildcards like '*.py'.",
                 {"pattern": S}, ["pattern"])),
     "search_text": _tool(files.search_text,
-        _schema("search_text", "Find which files contain some text. Returns file, line number and the line.",
+        _schema("search_text", "Find which files contain some text. Returns file, line number and the line, "
+                "with the lines around it when there are only a few matches.",
                 {"query": S, "path": S}, ["query"])),
     "run_command": _tool(shell.run_command,
         _schema("run_command", "Run a shell command in the workspace. Returns output and exit code. "
                 "Set background to true for something meant to keep running, like a server: it starts, "
                 "you get its process id and what it printed in its first seconds, and it keeps running.",
                 {"command": S, "background": {"type": "boolean"}}, ["command"]), "caution",
-                preview=shell.describe),
+                preview=shell.describe, session=True),
     "kill_process": _tool(desktop.kill_process,
         _schema("kill_process", "Stop a running process by its exact name or its process id.",
                 {"target": S}, ["target"]), "dangerous", preview=desktop.describe_kill),
@@ -73,10 +78,13 @@ TOOLS = {
     "system_info": _tool(desktop.system_info,
         _schema("system_info", "Get OS, CPU, RAM and disk information about this computer.", {}, [])),
     "web_search": _tool(web.web_search,
-        _schema("web_search", "Search the web. Returns the top 5 results with titles, links and snippets.",
-                {"query": S}, ["query"])),
+        _schema("web_search", "Search the web. Put every search you need in one call: they run at the same "
+                "time. Returns the top 5 results for each, with titles, links and snippets.",
+                {"queries": {"type": "array", "items": S, "description": "1 to 4 short searches"}}, ["queries"])),
     "fetch_url": _tool(web.fetch_url,
-        _schema("fetch_url", "Download a web page and return its readable text (read-only GET).", {"url": S}, ["url"])),
+        _schema("fetch_url", "Read web pages and return their readable text (read-only GET). Up to 3 at once, "
+                "read at the same time.",
+                {"urls": {"type": "array", "items": S, "description": "1 to 3 page addresses"}}, ["urls"])),
     "http_request": _tool(web.http_request,
         _schema("http_request", "Make an HTTP request to a URL. Can POST/PUT/DELETE, so it can change things on the server.",
                 {"url": S, "method": S, "body": S}, ["url"]), "dangerous"),
@@ -92,23 +100,47 @@ TOOLS = {
     "show_images": _tool(display.show_images,
         _schema("show_images", "Search the web for pictures and put them on the user's screen.",
                 {"query": S, "count": {"type": "integer"}}, ["query"])),
-    "health_today": _tool(health.health_today,
-        _schema("health_today", "Get the user's live Fitbit Air data for today so far: steps, distance, calories, "
-                "active minutes, heart rate, resting heart rate, last night's sleep, HRV, SpO2, breathing rate, "
-                "and the band's battery and last sync.", {}, [])),
-    "health_days": _tool(health.health_days,
-        _schema("health_days", "Get the user's daily Fitbit metrics for each day from start_date to end_date "
-                "(inclusive, at most 90 days). Dates are YYYY-MM-DD, 'today' or 'yesterday'; end_date defaults to today.",
-                {"start_date": S, "end_date": S}, ["start_date"])),
-    "health_hourly": _tool(health.health_hourly,
-        _schema("health_hourly", "Get the user's steps, heart rate (min/avg/max bpm) and calories for each hour "
-                "over the last N hours.", {"hours": {"type": "integer"}}, [])),
-    "health_sleep": _tool(health.health_sleep,
-        _schema("health_sleep", "Get the user's sleep sessions for the last N nights: bed and wake times, minutes "
-                "asleep and awake, and deep, REM and light sleep minutes.", {"days": {"type": "integer"}}, [])),
-    "health_workouts": _tool(health.health_workouts,
-        _schema("health_workouts", "Get the user's recorded workouts for the last N days: type, minutes, calories, "
-                "steps, distance and average heart rate.", {"days": {"type": "integer"}}, [])),
+    "calculate": _tool(calc.calculate,
+        _schema("calculate", "Work out arithmetic exactly: conversions, totals, differences, percentages. "
+                "Numbers and + - * / % ** ( ) only. Large results also come in lakh and crore.",
+                {"expression": S}, ["expression"])),
+    "mail_search": _tool(mail.mail_search,
+        _schema("mail_search", "Search the user's inbox, newest first, without marking anything read. Returns up to "
+                "10 messages with an id, sender, date, subject and the start of the text.",
+                {"query": {"type": "string", "description": "words to find; on Gmail, Gmail search syntax works"},
+                 "sender": {"type": "string", "description": "a name or address the mail is from"},
+                 "since": {"type": "string", "description": "YYYY-MM-DD, 'today', 'yesterday' or like '7d'"},
+                 "unread": {"type": "boolean"}, "limit": {"type": "integer"}}, [])),
+    "mail_read": _tool(mail.mail_read,
+        _schema("mail_read", "Read one email in full by the id mail_search gave. Attachments are named, not opened.",
+                {"id": S}, ["id"])),
+    "mail_draft": _tool(mail.mail_draft,
+        _schema("mail_draft", "Save an email in the user's Drafts folder without sending it. reply_to is the id of "
+                "the message being answered, if any.",
+                {"to": S, "subject": S, "body": S, "reply_to": S}, ["to", "body"]),
+        "caution", preview=mail.describe_draft),
+    "mail_send": _tool(mail.mail_send,
+        _schema("mail_send", "Send an email from the user's account. The user approves every send. reply_to is the "
+                "id of the message being answered, if any.",
+                {"to": S, "subject": S, "body": S, "reply_to": S}, ["to", "body"]),
+        "dangerous", preview=mail.describe_send),
+    "task_output": _tool(shell.task_output,
+        _schema("task_output", "See what a background task has printed since it started, and whether it has "
+                "finished. wait (up to 25 seconds) holds on for it to finish first.",
+                {"task": {"type": "string", "description": "the task id (like t3) or its process id"},
+                 "wait": {"type": "integer"}}, ["task"]), session=True),
+    "media": _tool(media.media,
+        _schema("media", "Control music on this Mac: Spotify or Music. Actions: play, pause, toggle, next, previous, "
+                "now_playing, volume (with level 0-100), play_track (track is a Spotify track link or id, or a song "
+                "name for Music).",
+                {"action": S, "app": {"type": "string", "description": "spotify or music"}, "track": S,
+                 "level": {"type": "integer"}}, ["action"]), "caution"),
+    "plan": _tool(plan.plan,
+        _schema("plan", "Write down the steps of a task with several parts, then call again with done raised "
+                "as you finish each one. Send the whole list every time.",
+                {"steps": {"type": "array", "items": S, "description": "2 to 10 short steps, in order"},
+                 "done": {"type": "integer", "description": "how many steps from the top are finished"}},
+                ["steps"]), session=True),
     "about_me": _tool(meta.about_me,
         _schema("about_me", "Get full details about yourself: your model, settings, every tool and its state, memory count and limits. Use this when the user asks what you can do.", {}, [])),
 }
@@ -130,11 +162,15 @@ def preview(name: str, arguments: dict) -> str | None:
         return f"Couldn't work out what this would affect: {e}"
 
 
+SESSION_KEY = "__session__"
+
+
 def call_tool(name: str, arguments: dict) -> str:
     if name not in TOOLS:
         return f"Error: unknown tool '{name}'."
 
-    arguments = arguments or {}
+    arguments = dict(arguments or {})
+    session = arguments.pop(SESSION_KEY, None)
     params = TOOLS[name]["schema"]["function"]["parameters"]
     expected = list(params["properties"].keys())
 
@@ -146,8 +182,16 @@ def call_tool(name: str, arguments: dict) -> str:
     # Ignore any extra arguments the model made up.
     arguments = {k: v for k, v in arguments.items() if k in params["properties"]}
 
+    if TOOLS[name].get("session"):
+        arguments["session"] = session if isinstance(session, dict) else None
     try:
-        return str(TOOLS[name]["fn"](**arguments))
+        result = TOOLS[name]["fn"](**arguments)
+        if result is None:
+            print(f"[tools] {name} returned nothing")
+            return (f"Internal error in Shadow's {name} tool: it returned nothing, so whether it worked "
+                    "is unknown. This is a bug in Shadow itself. Tell the user plainly that Shadow's tool "
+                    "failed and that they should check by hand.")
+        return str(result)
     except files.PathRefused as e:
         return f"Error: {e}"
     except Exception as e:
