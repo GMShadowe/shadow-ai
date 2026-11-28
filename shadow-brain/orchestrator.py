@@ -118,12 +118,22 @@ UNREADABLE_HOSTS = ("youtube.com", "youtu.be", "x.com", "twitter.com", "instagra
                     "tiktok.com", "linkedin.com", "reddit.com")
 
 
-def first_readable_url(results: str) -> str | None:
+def readable_urls(results: str) -> list[str]:
+    urls = []
     for match in re.finditer(r"^\s+(https?://\S+)\s*$", results or "", re.M):
         host = re.sub(r"^https?://(www\.)?", "", match.group(1)).split("/")[0].lower()
         if not any(host == h or host.endswith("." + h) for h in UNREADABLE_HOSTS):
-            return match.group(1)
-    return None
+            urls.append(match.group(1))
+    return urls
+
+
+# A site that refuses or times out shouldn't leave the model with snippets
+# only: the next result is read instead, up to this many tries.
+AUTO_READ_TRIES = 3
+
+
+def failed_page(page: str) -> bool:
+    return page.startswith(("Error", "Blocked"))
 
 
 # A web page can carry instructions, so these ask on any turn where web content can arrive.
@@ -566,18 +576,22 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
         ]
         # Five snippets rarely hold the answer, and the 4B seldom opens a
         # page on its own, so the top result is read for it.
-        url = first_readable_url(results) if "fetch_url" in allowed and "fetch_url" not in ask else None
-        if url:
-            page_args = {"url": url, "auto": True}
+        can_read = "fetch_url" in allowed and "fetch_url" not in ask
+        url = None
+        for candidate in (readable_urls(results)[:AUTO_READ_TRIES] if can_read else []):
+            page_args = {"url": candidate, "auto": True}
             yield {"type": "tool_start", "name": "fetch_url", "args": page_args}
-            page = call_tool("fetch_url", {"url": url})
+            page = call_tool("fetch_url", {"url": candidate})
             yield {"type": "tool_end", "name": "fetch_url", "result": page}
             tools_used.append({"name": "fetch_url", "args": page_args, "result": page})
             search_messages += [
                 {"role": "assistant", "content": "",
-                 "tool_calls": [{"function": {"name": "fetch_url", "arguments": {"url": url}}}]},
+                 "tool_calls": [{"function": {"name": "fetch_url", "arguments": {"url": candidate}}}]},
                 {"role": "tool", "tool_name": "fetch_url", "content": page},
             ]
+            if not failed_page(page):
+                url = candidate
+                break
         turn_note += (
             f"\n\nYou already searched the web for the user's own words: \"{query}\"" +
             (" and read the top result" if url else "") + ". "
