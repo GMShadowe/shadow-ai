@@ -1,7 +1,7 @@
 """Every tool Shadow has, in one place. Each entry has the function
 to run and the schema the model sees. Adapters pick a subset."""
 
-from tools import files, shell, web, desktop, meta, display, skill_tools
+from tools import files, shell, web, desktop, meta, display, skill_tools, calc
 
 
 def _schema(name: str, description: str, props: dict, required: list[str]) -> dict:
@@ -95,6 +95,10 @@ TOOLS = {
     "show_images": _tool(display.show_images,
         _schema("show_images", "Search the web for pictures and put them on the user's screen.",
                 {"query": S, "count": {"type": "integer"}}, ["query"])),
+    "calculate": _tool(calc.calculate,
+        _schema("calculate", "Work out arithmetic exactly: conversions, totals, differences, percentages. "
+                "Numbers and + - * / % ** ( ) only. Large results also come in lakh and crore.",
+                {"expression": S}, ["expression"])),
     "about_me": _tool(meta.about_me,
         _schema("about_me", "Get full details about yourself: your model, settings, every tool and its state, memory count and limits. Use this when the user asks what you can do.", {}, [])),
 }
