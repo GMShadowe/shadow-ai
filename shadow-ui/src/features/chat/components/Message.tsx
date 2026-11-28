@@ -265,7 +265,12 @@ export default function Message({
                   <PermissionCard request={t} onAnswer={onPermission} />
                 </li>
               ) : (
-                <ToolCall key={i} call={t} step={rows.slice(0, i + 1).filter((r) => r.kind !== "permission").length} />
+                <ToolCall
+                  key={i}
+                  call={t}
+                  step={rows.slice(0, i + 1).filter((r) => r.kind !== "permission").length}
+                  latestPlan={t.name === "plan" && !rows.slice(i + 1).some((r) => r.kind !== "permission" && r.name === "plan")}
+                />
               ),
             )}
           </ol>
