@@ -8,6 +8,7 @@ import { applyAppearance, loadAppearance, saveAppearance, type Appearance } from
 import { MessageList } from "@/features/chat";
 import { sourcesOf } from "@/features/chat/lib/conversation";
 import { Composer, type ComposerHandle } from "@/features/composer";
+import TaskTray from "@/features/tasks/TaskTray";
 import RunPicker from "@/features/composer/RunPicker";
 import { HomeHero, Suggestions, suggestionsFor, type Suggestion } from "@/features/home";
 import { HistoryPanel, Inspector, Sidebar, TopBar } from "@/features/layout";
@@ -23,6 +24,7 @@ import { useSkills } from "./hooks/useSkills";
 const Dashboard = lazy(() => import("@/features/onboarding/Dashboard"));
 const Onboarding = lazy(() => import("@/features/onboarding/Onboarding"));
 const SettingsModal = lazy(() => import("@/features/settings/SettingsModal"));
+const NewspaperScreen = lazy(() => import("@/features/newspaper/NewspaperScreen"));
 const VoiceScreen = lazy(() => import("@/features/voice/components/VoiceScreen"));
 
 // Tier ids the brain no longer uses. A remembered preference shouldn't send
@@ -56,6 +58,7 @@ export default function App() {
   const [appearance, setAppearance] = useState<Appearance>(loadAppearance);
   const [settings, setSettings] = useState<{ open: boolean; section?: string }>({ open: false });
   const [voiceOpen, setVoiceOpen] = useState(voiceRequested);
+  const [paperOpen, setPaperOpen] = useState(false);
   // The dashboard takes the whole window: it is about every assistant, so
   // it shouldn't sit inside one of them.
   const [assistantsOpen, setAssistantsOpen] = useState(false);
@@ -168,6 +171,7 @@ export default function App() {
     chats.startNew();
     if (small()) setSidebarOpen(false);
     setVoiceOpen(false);
+    setPaperOpen(false);
     requestAnimationFrame(() => composerRef.current?.focus());
   }
 
@@ -254,10 +258,13 @@ export default function App() {
           onHome={goHome}
           onSearch={() => toggleHistory(false)}
           onVoice={openVoice}
+          paperOpen={paperOpen}
+          onNewspaper={() => setPaperOpen(true)}
           onAssistants={() => setAssistantsOpen(true)}
           onSettings={openSettings}
           onSelect={(id) => {
             setVoiceOpen(false);
+            setPaperOpen(false);
             chats.select(id).then((running) => {
               if (running) runner.watch(id);
             });
@@ -271,7 +278,11 @@ export default function App() {
         {/* The workspace: a panel with a hairline, floating clear of the
             window's edges, beside the rail and sidebar. */}
         <main ref={workspaceRef} className="relative my-2 mr-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-line bg-bg">
-          {voiceOpen ? (
+          {paperOpen && !voiceOpen ? (
+            <Suspense fallback={null}>
+              <NewspaperScreen chatId={active.id} name={assistantName} onExit={() => setPaperOpen(false)} />
+            </Suspense>
+          ) : voiceOpen ? (
             <Suspense fallback={null}>
               <VoiceScreen
                 messages={active.messages}
@@ -327,6 +338,7 @@ export default function App() {
                   </div>
 
                   <div className={`dock relative shrink-0 ${isEmpty ? "pb-[30vh]" : "pb-3"}`}>
+                    {!isEmpty && <TaskTray key={active.id} chatId={active.id} busy={runner.pendingId === active.id} onOpenPaper={() => setPaperOpen(true)} />}
                     <Composer
                       ref={composerRef}
                       onSend={(text, images, skill) => runner.send(text, images, skill)}
@@ -407,6 +419,7 @@ export default function App() {
           activeId={active.id}
           onSelect={(id) => {
             setVoiceOpen(false);
+            setPaperOpen(false);
             chats.select(id).then((running) => {
               if (running) runner.watch(id);
             });

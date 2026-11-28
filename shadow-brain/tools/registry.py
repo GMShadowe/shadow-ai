@@ -124,6 +124,11 @@ TOOLS = {
                 "id of the message being answered, if any.",
                 {"to": S, "subject": S, "body": S, "reply_to": S}, ["to", "body"]),
         "dangerous", preview=mail.describe_send),
+    "task_output": _tool(shell.task_output,
+        _schema("task_output", "See what a background task has printed since it started, and whether it has "
+                "finished. wait (up to 25 seconds) holds on for it to finish first.",
+                {"task": {"type": "string", "description": "the task id (like t3) or its process id"},
+                 "wait": {"type": "integer"}}, ["task"]), session=True),
     "media": _tool(media.media,
         _schema("media", "Control music on this Mac: Spotify or Music. Actions: play, pause, toggle, next, previous, "
                 "now_playing, volume (with level 0-100), play_track (track is a Spotify track link or id, or a song "
