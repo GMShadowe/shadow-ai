@@ -84,15 +84,53 @@ def _prune_backups() -> None:
             print(f"[files] couldn't prune backup {old}: {e}")
 
 
-def read_file(path: str) -> str:
+READ_LIMIT = 8000
+
+
+def _line_number(value, name: str) -> int | None | str:
+    if value in (None, ""):
+        return None
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return f"Error: {name} must be a line number, like 120."
+    return max(1, number)
+
+
+def read_file(path: str, start_line=None, end_line=None) -> str:
+    """A small file comes back whole. A big one, or a range, comes back with a
+    header saying which lines these are - never numbered line by line, since
+    a small model copies the numbers into edit_file and the edit misses."""
     full = _readable_path(path)
     if not os.path.isfile(full):
         return f"Error: file '{path}' does not exist."
     with open(full, "r", encoding="utf-8", errors="replace") as f:
         content = f.read()
-    if len(content) > 8000:
-        return content[:8000] + "\n...[truncated]"
-    return content
+    start, end = _line_number(start_line, "start_line"), _line_number(end_line, "end_line")
+    for value in (start, end):
+        if isinstance(value, str):
+            return value
+    if start is None and end is None and len(content) <= READ_LIMIT:
+        return content
+    lines = content.splitlines(keepends=True)
+    total = len(lines)
+    first = start or 1
+    if first > total:
+        return f"Error: {path} has only {total} lines."
+    last = min(end or total, total)
+    if last < first:
+        return "Error: end_line comes before start_line."
+    shown, size = [], 0
+    for line in lines[first - 1:last]:
+        if size + len(line) > READ_LIMIT and shown:
+            break
+        shown.append(line)
+        size += len(line)
+    last_shown = first + len(shown) - 1
+    header = f"[{path}: lines {first}-{last_shown} of {total}]\n"
+    more = (f"\n[{total - last_shown} more lines; read them with start_line={last_shown + 1}]"
+            if last_shown < total else "")
+    return header + "".join(shown).rstrip("\n") + more
 
 
 def write_file(path: str, content: str) -> str:
@@ -159,25 +197,48 @@ def find_files(pattern: str) -> str:
     return "\n".join(matches) if matches else f"No files matched '{pattern}'."
 
 
+CONTEXT_UNDER = 10
+
+
 def search_text(query: str, path: str = ".") -> str:
+    """file:line: text for each match. With only a few matches, the line
+    before and after each comes too (file-line- text), so the model can edit
+    without reading the whole file first."""
     root = get_workspace()
     start = _safe_path(path)
     needle = query.lower()
-    hits = []
+    hits: list[tuple[str, list[str], int]] = []
     for full in _walk(start):
         try:
             if os.path.getsize(full) > 1_000_000:
                 continue
             with open(full, "r", encoding="utf-8", errors="ignore") as f:
-                for i, line in enumerate(f, start=1):
-                    if needle in line.lower():
-                        rel = os.path.relpath(full, root)
-                        hits.append(f"{rel}:{i}: {line.strip()[:200]}")
-                        if len(hits) >= 50:
-                            return "\n".join(hits) + "\n...[more results cut off]"
+                lines = f.read().splitlines()
         except OSError:
             continue
-    return "\n".join(hits) if hits else f"No files contain '{query}'."
+        rel = os.path.relpath(full, root)
+        for i, line in enumerate(lines, start=1):
+            if needle in line.lower():
+                hits.append((rel, lines, i))
+                if len(hits) >= 50:
+                    break
+        if len(hits) >= 50:
+            break
+    if not hits:
+        return f"No files contain '{query}'."
+    out = []
+    for rel, lines, i in hits:
+        if len(hits) <= CONTEXT_UNDER:
+            if i > 1:
+                out.append(f"{rel}-{i - 1}- {lines[i - 2].rstrip()[:200]}")
+            out.append(f"{rel}:{i}: {lines[i - 1].strip()[:200]}")
+            if i < len(lines):
+                out.append(f"{rel}-{i + 1}- {lines[i].rstrip()[:200]}")
+            out.append("")
+        else:
+            out.append(f"{rel}:{i}: {lines[i - 1].strip()[:200]}")
+    text = "\n".join(out).rstrip()
+    return text + ("\n...[more results cut off]" if len(hits) >= 50 else "")
 
 
 def move_file(source: str, dest: str) -> str:

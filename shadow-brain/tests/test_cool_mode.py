@@ -71,4 +71,10 @@ def test_a_shell_turn_gets_room_to_try_again(monkeypatch):
     assert max_steps("medium") == 6
     assert max_steps("medium", shell=True) == 8
     assert max_steps("low", shell=True) == 3
-    assert max_steps("high", shell=True) == 12
+    assert max_steps("high", shell=True) == 20
+    assert max_steps("ultra", shell=True) == 32
+
+
+def test_cool_mode_still_caps_a_long_shell_turn(monkeypatch):
+    monkeypatch.setattr(cool, "on", lambda: True)
+    assert max_steps("high", shell=True) == cool.STEP_CAP

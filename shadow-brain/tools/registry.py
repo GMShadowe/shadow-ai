@@ -1,7 +1,7 @@
 """Every tool Shadow has, in one place. Each entry has the function
 to run and the schema the model sees. Adapters pick a subset."""
 
-from tools import files, shell, web, desktop, meta, display, skill_tools, calc, mail
+from tools import files, shell, web, desktop, meta, display, skill_tools, calc, mail, plan, media
 
 
 def _schema(name: str, description: str, props: dict, required: list[str]) -> dict:
@@ -22,13 +22,17 @@ STRINGS = {"type": "array", "items": S}
 NUMBERS = {"type": "array", "items": {"type": "number"}}
 
 
-def _tool(fn, schema, danger="safe", preview=None):
-    return {"fn": fn, "schema": schema, "danger": danger, "preview": preview}
+def _tool(fn, schema, danger="safe", preview=None, session=False):
+    """session: the tool keeps state for the chat it runs in (call_tool
+    passes it the chat's dict; the model never sees or sends it)."""
+    return {"fn": fn, "schema": schema, "danger": danger, "preview": preview, "session": session}
 
 
 TOOLS = {
     "read_file": _tool(files.read_file,
-        _schema("read_file", "Read a text file inside the workspace.", {"path": S}, ["path"])),
+        _schema("read_file", "Read a text file inside the workspace. For a big file, read part of it with "
+                "start_line and end_line.",
+                {"path": S, "start_line": {"type": "integer"}, "end_line": {"type": "integer"}}, ["path"])),
     "write_file": _tool(files.write_file,
         _schema("write_file", "Create a new file or fully overwrite one. For small changes use edit_file instead.",
                 {"path": S, "content": S}, ["path", "content"]), "caution"),
@@ -49,14 +53,15 @@ TOOLS = {
         _schema("find_files", "Find files by name anywhere in the workspace. Supports wildcards like '*.py'.",
                 {"pattern": S}, ["pattern"])),
     "search_text": _tool(files.search_text,
-        _schema("search_text", "Find which files contain some text. Returns file, line number and the line.",
+        _schema("search_text", "Find which files contain some text. Returns file, line number and the line, "
+                "with the lines around it when there are only a few matches.",
                 {"query": S, "path": S}, ["query"])),
     "run_command": _tool(shell.run_command,
         _schema("run_command", "Run a shell command in the workspace. Returns output and exit code. "
                 "Set background to true for something meant to keep running, like a server: it starts, "
                 "you get its process id and what it printed in its first seconds, and it keeps running.",
                 {"command": S, "background": {"type": "boolean"}}, ["command"]), "caution",
-                preview=shell.describe),
+                preview=shell.describe, session=True),
     "kill_process": _tool(desktop.kill_process,
         _schema("kill_process", "Stop a running process by its exact name or its process id.",
                 {"target": S}, ["target"]), "dangerous", preview=desktop.describe_kill),
@@ -119,6 +124,18 @@ TOOLS = {
                 "id of the message being answered, if any.",
                 {"to": S, "subject": S, "body": S, "reply_to": S}, ["to", "body"]),
         "dangerous", preview=mail.describe_send),
+    "media": _tool(media.media,
+        _schema("media", "Control music on this Mac: Spotify or Music. Actions: play, pause, toggle, next, previous, "
+                "now_playing, volume (with level 0-100), play_track (track is a Spotify track link or id, or a song "
+                "name for Music).",
+                {"action": S, "app": {"type": "string", "description": "spotify or music"}, "track": S,
+                 "level": {"type": "integer"}}, ["action"]), "caution"),
+    "plan": _tool(plan.plan,
+        _schema("plan", "Write down the steps of a task with several parts, then call again with done raised "
+                "as you finish each one. Send the whole list every time.",
+                {"steps": {"type": "array", "items": S, "description": "2 to 10 short steps, in order"},
+                 "done": {"type": "integer", "description": "how many steps from the top are finished"}},
+                ["steps"]), session=True),
     "about_me": _tool(meta.about_me,
         _schema("about_me", "Get full details about yourself: your model, settings, every tool and its state, memory count and limits. Use this when the user asks what you can do.", {}, [])),
 }
@@ -140,11 +157,15 @@ def preview(name: str, arguments: dict) -> str | None:
         return f"Couldn't work out what this would affect: {e}"
 
 
+SESSION_KEY = "__session__"
+
+
 def call_tool(name: str, arguments: dict) -> str:
     if name not in TOOLS:
         return f"Error: unknown tool '{name}'."
 
-    arguments = arguments or {}
+    arguments = dict(arguments or {})
+    session = arguments.pop(SESSION_KEY, None)
     params = TOOLS[name]["schema"]["function"]["parameters"]
     expected = list(params["properties"].keys())
 
@@ -156,6 +177,8 @@ def call_tool(name: str, arguments: dict) -> str:
     # Ignore any extra arguments the model made up.
     arguments = {k: v for k, v in arguments.items() if k in params["properties"]}
 
+    if TOOLS[name].get("session"):
+        arguments["session"] = session if isinstance(session, dict) else None
     try:
         result = TOOLS[name]["fn"](**arguments)
         if result is None:

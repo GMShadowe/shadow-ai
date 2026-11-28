@@ -13,7 +13,10 @@ import usage
 from config import load_tier_config
 import assistants
 from tools.read_only import is_read_only
-from tools.registry import get_schemas, call_tool, preview
+from tools import command_rules
+from tools.plan import unfinished
+from tools.shell import session_cwd
+from tools.registry import SESSION_KEY, get_schemas, call_tool, preview
 from tools.state import UNTRUSTED_TOOLS
 
 MODEL_NAME = load_tier_config()["base_model"]  # default, used by the terminal chat
@@ -88,6 +91,10 @@ def claims_action(text: str) -> bool:
     return bool(CLAIMED_ACTION.search(text) or CLAIMED_BARE.search(text))
 
 
+PLAN_NUDGE = (
+    "Your plan still has steps left: {left}. Carry on with them now. If you can't, tell the user "
+    "plainly which steps are left and why you stopped."
+)
 HONESTY_NUDGE = (
     "No tool ran in this reply, but your answer says you did something. If you meant something "
     "from an earlier reply, say that plainly. Otherwise do it now with a tool, or tell the user "
@@ -113,7 +120,28 @@ TIMED_OUT = (
 )
 
 
-def looks_only(name: str, args: dict, allowed: set[str]) -> bool:
+def _command(name: str, args: dict, allowed: set[str]) -> str | None:
+    """The command a run_command call would run in the foreground, on a turn
+    where no web page or email can have asked for it."""
+    if name != "run_command" or allowed & set(UNTRUSTED_TOOLS):
+        return None
+    background = args.get("background")
+    if background is True or str(background).strip().lower() in {"true", "yes", "1"}:
+        return None
+    return str(args.get("command", ""))
+
+
+def user_allowed(name: str, args: dict, allowed: set[str], rules: list[str] | None) -> bool:
+    command = _command(name, args, allowed)
+    return command is not None and command_rules.allowed(command, rules)
+
+
+def offered_rule(name: str, args: dict, allowed: set[str]) -> str | None:
+    command = _command(name, args, allowed)
+    return command_rules.rule_for(command) if command is not None else None
+
+
+def looks_only(name: str, args: dict, allowed: set[str], cwd: str | None = None) -> bool:
     """A read-only command runs without asking, except on a turn where web
     content can arrive: a page could ask for a file to be read and sent on."""
     if name != "run_command" or allowed & set(UNTRUSTED_TOOLS):
@@ -121,7 +149,7 @@ def looks_only(name: str, args: dict, allowed: set[str]) -> bool:
     background = args.get("background")
     if background is True or str(background).strip().lower() in {"true", "yes", "1"}:
         return False
-    return is_read_only(args.get("command", ""))
+    return is_read_only(args.get("command", ""), cwd)
 
 
 def _chat_stream(model, messages, schemas, temperature, provider=None):
@@ -196,13 +224,20 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                  max_steps: int = 6, temperature: float | None = None,
                  model_name: str | None = None, ask_tools: list[str] | None = None,
                  provider: dict | None = None, aid: str | None = None,
-                 question: dict | None = None):
+                 question: dict | None = None, session: dict | None = None):
     model = model_name or MODEL_NAME
     allowed = set(tool_names or [])
     ask = set(ask_tools or [])
     schemas = get_schemas(tool_names) if tool_names else None
     nudged = False
     honesty_checked = False
+    planned = False
+    plan_checked = False
+    try:
+        rules = list(assistants.get_profile(aid).get("allowed_commands") or []) if aid is not None else []
+    except Exception as e:
+        print(f"[permissions] couldn't read the allowed commands, every command asks: {e}")
+        rules = []
     # The user's question for this turn. Pinned so the compressor can never
     # drop it, however many tool results pile up behind it.
     question = question if question is not None else (messages[-1] if messages else None)
@@ -248,6 +283,13 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                        "result": "The reply said it did something, but no tool ran. Asked the model again."}
                 messages.append({"role": "assistant", "content": content})
                 messages.append({"role": "user", "content": HONESTY_NUDGE})
+                continue
+            left = unfinished(session) if planned and not plan_checked else []
+            if content.strip() and left:
+                plan_checked = True
+                print(f"[model] reply ended with {len(left)} plan steps left, asking to carry on")
+                messages.append({"role": "assistant", "content": content})
+                messages.append({"role": "user", "content": PLAN_NUDGE.format(left="; ".join(left))})
                 continue
             can_act = bool(allowed - NOT_ACTION_TOOLS)
             if content.strip() and can_act and not honesty_checked and promises_action(content):
@@ -297,29 +339,41 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                 messages.append({"role": "tool", "tool_name": name, "content": bad_args})
                 continue
 
-            if name in ask and not looks_only(name, args, allowed):
+            if (name in ask and not looks_only(name, args, allowed, session_cwd(session))
+                    and not user_allowed(name, args, allowed, rules)):
                 pid = permissions.create()
                 event = {"type": "permission", "id": pid, "name": name, "args": args}
                 affects = preview(name, args)
                 if affects:
                     event["preview"] = affects
+                rule = offered_rule(name, args, allowed)
+                if rule:
+                    event["rule"] = rule
                 yield event
                 decision = permissions.wait(pid)
                 yield {"type": "permission_result", "id": pid, "decision": decision}
 
-                if decision == "always":
+                if decision == "always_command" and rule:
+                    try:
+                        rules = assistants.allow_command(rule, aid).get("allowed_commands", [])
+                    except (OSError, ValueError) as e:
+                        print(f"[permissions] couldn't save the rule {rule!r}: {e}")
+                elif decision == "always":
                     try:
                         assistants.set_tool_state(name, "on", aid)
                     except (OSError, ValueError) as e:
                         print(f"[permissions] couldn't save 'always allow' for {name}: {e}")
                     ask.discard(name)
-                elif decision != "allow":
+                elif decision not in ("allow", "always_command"):
                     note = {"timeout": TIMED_OUT, "unattended": UNATTENDED}.get(decision, DENIED).format(name=name)
                     messages.append({"role": "tool", "tool_name": name, "content": note})
                     continue
 
+            if name == "plan":
+                planned = True
             yield {"type": "tool_start", "name": name, "args": args}
-            result = call_tool(name, args)
+            args = {k: v for k, v in args.items() if k != SESSION_KEY}
+            result = call_tool(name, {**args, SESSION_KEY: session} if session is not None else args)
             yield {"type": "tool_end", "name": name, "result": result}
             messages.append({"role": "tool", "tool_name": name, "content": result})
 

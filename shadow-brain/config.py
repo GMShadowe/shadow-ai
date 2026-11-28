@@ -132,6 +132,9 @@ def all_tiers(include_custom: bool = True) -> list[dict]:
 # A shell turn that fails once needs a step to read the error and another to
 # try again, so medium effort's six ran out mid-fix.
 SHELL_MIN_STEPS = 8
+# A real terminal job (set up a project, find and fix a failing test) takes
+# 15-25 steps, so shell turns at high effort get room for one.
+SHELL_STEPS = {"medium": SHELL_MIN_STEPS, "high": 20}
 
 
 def max_steps(effort: str | None = None, shell: bool = False) -> int:
@@ -139,5 +142,5 @@ def max_steps(effort: str | None = None, shell: bool = False) -> int:
     effort = effort or default_effort()
     limit = EFFORT_STEPS.get(effort, 6)
     if shell and effort != "low":
-        limit = max(limit, SHELL_MIN_STEPS)
+        limit = max(limit, SHELL_STEPS.get(effort, SHELL_MIN_STEPS))
     return cool.steps(limit)
