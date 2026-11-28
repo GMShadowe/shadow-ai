@@ -73,10 +73,13 @@ TOOLS = {
     "system_info": _tool(desktop.system_info,
         _schema("system_info", "Get OS, CPU, RAM and disk information about this computer.", {}, [])),
     "web_search": _tool(web.web_search,
-        _schema("web_search", "Search the web. Returns the top 5 results with titles, links and snippets.",
-                {"query": S}, ["query"])),
+        _schema("web_search", "Search the web. Put every search you need in one call: they run at the same "
+                "time. Returns the top 5 results for each, with titles, links and snippets.",
+                {"queries": {"type": "array", "items": S, "description": "1 to 4 short searches"}}, ["queries"])),
     "fetch_url": _tool(web.fetch_url,
-        _schema("fetch_url", "Download a web page and return its readable text (read-only GET).", {"url": S}, ["url"])),
+        _schema("fetch_url", "Read web pages and return their readable text (read-only GET). Up to 3 at once, "
+                "read at the same time.",
+                {"urls": {"type": "array", "items": S, "description": "1 to 3 page addresses"}}, ["urls"])),
     "http_request": _tool(web.http_request,
         _schema("http_request", "Make an HTTP request to a URL. Can POST/PUT/DELETE, so it can change things on the server.",
                 {"url": S, "method": S, "body": S}, ["url"]), "dangerous"),
