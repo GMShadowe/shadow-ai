@@ -41,6 +41,29 @@ def _lines(path: str) -> int:
         return 0
 
 
+def _mail_row(off: bool) -> dict:
+    from connectors import mail
+    try:
+        acct = mail.public()
+    except mail.MailError as e:
+        acct, broken = None, str(e)
+    else:
+        broken = None
+    if broken:
+        active, reason, host = False, broken, "your mail server"
+    elif not acct:
+        active, reason, host = False, "No mail account added", "your mail server"
+    elif off:
+        active, reason, host = False, "Offline mode is on", f"{acct['imap_host']}, {acct['smtp_host']}"
+    else:
+        active, reason, host = (True, f"When you ask about {acct['address']}; sending asks you first",
+                                f"{acct['imap_host']}, {acct['smtp_host']}")
+    return {"id": "mail", "label": "mail", "host": host,
+            "what": "Reads, drafts and sends mail on your own account, straight to your mail server. "
+                    "Never with a model that sends the conversation out.",
+            "active": active, "reason": reason, "state": None}
+
+
 def outbound(log_path: str) -> list[dict]:
     """Every call that can reach the internet, and whether it can happen now."""
     profile = get_profile()
@@ -71,9 +94,10 @@ def outbound(log_path: str) -> list[dict]:
     if off:
         weather_active, weather_reason = False, "Offline mode is on"
     elif not location:
-        weather_active, weather_reason = False, "No location set"
+        weather_active, weather_reason = True, "Only when you ask the weather in a place you name"
     else:
-        weather_active, weather_reason = True, f"Sends only '{location}', once an hour"
+        weather_active, weather_reason = True, (f"Sends '{location}' once an hour, and any place "
+                                                "you ask the weather in")
     import stt
     if not stt.available():
         stt_active, stt_reason = False, "Speech to text isn't installed"
@@ -104,6 +128,16 @@ def outbound(log_path: str) -> list[dict]:
         "active": tts_active, "reason": tts_reason, "state": None,
     })
 
+    rows.append(_mail_row(off))
+    from newspaper import feeds
+    rows.append({
+        "id": "newspaper", "label": "newspaper", "host": ", ".join(feeds.hosts()),
+        "what": "Reads public news feeds and the photos of the stories it picks, only when you ask for the paper. "
+                "Your location, if set, goes to Google News as the search for local stories.",
+        "active": not off, "reason": "Offline mode is on" if off else "Only when you ask for the paper",
+        "state": None,
+    })
+
     from router import laya_router
     if laya_router.model_cached():
         laya_active, laya_reason = False, "Already downloaded — never fetched again"
@@ -130,16 +164,26 @@ def outbound(log_path: str) -> list[dict]:
 
     rows.append({
         "id": "skill_download", "label": "skill downloads", "host": "the link you paste",
-        "what": ("Downloads one skill file when you add a skill from a link, and for a GitHub repo "
-                 "may ask api.github.com for its file list to find it. Sends no conversation."),
+        "what": ("Downloads a skill and the files beside it when you add one from a link, or when you ask "
+                 "Shadow to add one (it asks first). For a GitHub repo it asks api.github.com for the "
+                 "file list. Sends no conversation."),
         "active": not off,
-        "reason": "Offline mode is on" if off else "Only when you add a skill from a link",
+        "reason": "Offline mode is on" if off else "Only when a skill is added from a link",
+        "state": None,
+    })
+
+    rows.append({
+        "id": "open_url", "label": "links Shadow opens", "host": "the site in the link",
+        "what": ("Opens a link in your browser when Shadow uses open_url, so your browser contacts that "
+                 "site. On a turn that read web content it asks first."),
+        "active": not off,
+        "reason": "Offline mode is on: only links on this computer open" if off else "Only when Shadow opens a link",
         "state": None,
     })
 
     rows.append({
         "id": "weather", "label": "weather", "host": "wttr.in",
-        "what": "Looks up the weather for the location in your profile.",
+        "what": "Looks up the weather for the location in your profile, or a place you ask about.",
         "active": weather_active, "reason": weather_reason, "state": None,
     })
 

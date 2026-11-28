@@ -17,9 +17,56 @@ EXPLICIT = {
     "research": ["look up", "look it up", "search the web", "search online", "google it",
                  "browse", "find online", "on the web", "search for",
                  "latest version", "latest release", "latest news", "current version",
-                 "what version"],
+                 "what version",
+                 "exchange rate", "conversion rate", "stock price", "share price", "price of",
+                 "prices of", "cost of living", "tuition", "colleges in", "colleges for", "college in", "universities in", "universities for",
+                 "university in", "best colleges", "best universities", "flights to", "flights from",
+                 "hotels in", "population of"],
+    "system": ["disk space", "free space", "storage left", "space left", "my disk", "my drive",
+               "my ram", "how much ram", "how much memory", "cpu usage", "my cpu", "my battery",
+               "on this computer", "on my computer", "on this mac", "on my mac", "on this laptop",
+               "on my laptop", "running processes", "what processes", "which processes",
+               "what's running", "whats running", "uptime", "ip address", "my ip", "mac address",
+               "this computer been on", "my wifi", "which port", "what port", "on port", "using port", "listening on",
+               "spotify", "apple music", "play the song", "play a song", "play some music", "play music",
+               "pause the music", "pause music", "next song", "skip this song", "skip the song", "previous song",
+               "turn up the volume", "turn down the volume", "volume to", "mute the"],
+    "mail": ["my email", "my emails", "my mail", "my inbox", "the inbox", "unread email", "unread mail",
+             "new emails", "any emails", "an email", "email from", "emails from", "mail from", "email to",
+             "reply to the email", "draft an email", "draft a reply", "send an email", "send a mail",
+             "write an email", "did they reply", "did he reply", "did she reply", "check my mail", "check mail"],
+    "files": ["what kind of file", "what type of file", "type of file is", "file type of"],
 }
 FILE_WORDS = ["file", "folder", "directory"]
+# Naming a file action is as explicit as "search the web". Laya splits its
+# confidence six ways, so "read notes.md" scored under MIN_CONFIDENCE and
+# arrived as plain chat with no file tools.
+FILE_ACTION_RE = re.compile(
+    r"\b(?:read|open|list|show|delete|remove|rename|move|copy|edit|create|write|save|find|search)\b"
+    r".{0,40}?(?:\b(?:files?|folders?|director(?:y|ies)|workspace)\b|\b[\w\-]+\.(?:md|txt|py|js|ts|tsx|jsx|"
+    r"json|csv|html|css|pdf|log|yaml|yml|toml|sh|ipynb|docx?|xlsx?)\b)", re.I)
+# A message that names a file by name ("add up the temp column in data.csv")
+# is about that file whatever the verb. Library names that look like files
+# ("node.js") are not, and neither is anything inside a link.
+NAMED_FILE_RE = re.compile(
+    r"(?<![/\w.:-])[\w\-]+\.(?:md|txt|py|js|ts|tsx|jsx|json|csv|html|css|pdf|log|yaml|yml|toml|sh|"
+    r"ipynb|docx?|xlsx?|zip)\b(?![/.\w])", re.I)
+NOT_A_FILE_RE = re.compile(
+    r"\b(?:node|next|nuxt|vue|three|express|d3|chart|deno|bun|p5|ember|backbone|angular|react|"
+    r"solid|alpine|htmx|moment|socket\.io)\.js\b", re.I)
+
+
+LINK_RE = re.compile(r"\b(?:https?://|www\.)\S+", re.I)
+
+
+def names_a_file(text: str) -> bool:
+    text = NOT_A_FILE_RE.sub("", LINK_RE.sub("", text))
+    return bool(FILE_ACTION_RE.search(text) or NAMED_FILE_RE.search(text))
+
+# Asking about the world, not about the user: "news on my job application"
+# is private and must not reach a search engine (#5).
+ABOUT_THE_WORLD_RE = re.compile(
+    r"\b(?:news (?:about|on)|latest on|search (?:on|in)|try searching)\s+(?!my\b|our\b|me\b|us\b)", re.I)
 # Anchored to the start: "I don't remember the filename" is not a memory save.
 REMEMBER_RE = re.compile(
     r"^\s*(?:(?:hey|ok|okay|so|and|also|please|pls)[\s,]+)*"
@@ -48,6 +95,17 @@ IMAGES_RE = re.compile(
 )
 
 
+# Playing a particular song needs its link from the web: Spotify plays a
+# track by its id and can't search by name from a script.
+PLAY_SONG_RE = re.compile(
+    r"\bplay\b(?!\s+(?:some\s+)?music\b|\s+it\b|\s+again\b|\s+(?:the\s+)?next\b).{1,80}?"
+    r"\b(?:on|in|from|using)\s+(?:my\s+)?(?:spotify|apple music|youtube music)\b"
+    r"|\bplay (?:the )?(?:song|track)\b", re.I)
+
+SKILL_RE = re.compile(r"\b(add|install|get|download|find|search\s+(?:up|for)|look\s+up)\b.{0,60}\bskills?\b",
+                      re.IGNORECASE)
+
+
 def display_tools(text: str, has_images: bool = False) -> list[str]:
     """The on-screen tools this message asks for, if any."""
     text = text or ""
@@ -62,6 +120,10 @@ def display_tools(text: str, has_images: bool = False) -> list[str]:
     # With a picture attached, "image" is about that picture.
     if not has_images and IMAGES_RE.search(text):
         wanted.append("show_images")
+    if SKILL_RE.search(text):
+        wanted += ["web_search", "add_skill"]
+    if PLAY_SONG_RE.search(text) and "web_search" not in wanted:
+        wanted.append("web_search")
     return wanted
 
 
@@ -93,7 +155,7 @@ def _explicit_routes(text: str) -> list[str]:
     lowered = text.lower()
     routes = []
     for route, phrases in EXPLICIT.items():
-        if any(p in lowered for p in phrases):
+        if any(p in lowered for p in phrases) or (route == "research" and ABOUT_THE_WORLD_RE.search(text)):
             if route == "research" and any(w in lowered for w in FILE_WORDS) and "web" not in lowered:
                 continue
             routes.append(route)
@@ -127,6 +189,10 @@ def classify_detailed(text: str, previous: str | None = None, has_images: bool =
             result["adapters"] = []
         result["adapters"] = [a for a in result["adapters"] if a != "research"]
         result["method"] += "+image"
+
+    if names_a_file(text) and "files" not in result["adapters"]:
+        result["adapters"].append("files")
+        result["method"] += "+explicit"
 
     # Explicit "search/look up" always wins.
     for route in _explicit_routes(text):

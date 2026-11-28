@@ -10,19 +10,21 @@ __pycache__/
 # the training log. None of it belongs in version control.
 shadow-brain/data/
 
+# Eval runs: replies from a live model, regenerated whenever the eval runs.
+shadow-brain/evals/results/
+
 # Editor/OS noise
 .DS_Store
 *.log
 
 # Not part of this open-source push yet:
-# shadow-web is a separate frontend with its own nested git repo, coming later.
 # laya-fine-tune is experimental training scratch space (datasets, a venv,
 # generated/labeled data) — not ready to publish.
-shadow-web/
 laya-fine-tune/
 
 # AI-tooling artifacts, not Shadow's product code:
 CLAUDE.md
 AGENT.md
+AGENTS.md
 shadow-brain/.claude/
 shadow-brain/.agents/

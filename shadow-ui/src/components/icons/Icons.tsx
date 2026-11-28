@@ -542,6 +542,25 @@ export function HomeIcon(props: IconProps) {
   );
 }
 
+export function NewspaperIcon(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M4 5h13v13a2 2 0 0 0 2 2H6a2 2 0 0 1-2-2z" />
+      <path d="M17 9h3v9a2 2 0 0 1-4 0" />
+      <path d="M8 9h5M8 13h5M8 16h3" />
+    </svg>
+  );
+}
+
+export function MailIcon(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <path d="m3.5 6.5 8.5 6.5 8.5-6.5" />
+    </svg>
+  );
+}
+
 export function LinkIcon(props: IconProps) {
   return (
     <svg {...base} {...props}>

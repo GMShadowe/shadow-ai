@@ -23,6 +23,7 @@ function clock(ms: number) {
 const RESULTS: Record<Decision, { icon: string; tone: string; text: (n: string) => string }> = {
   allow: { icon: "✓", tone: "text-phosphor", text: (n) => `You allowed ${n}` },
   always: { icon: "✓", tone: "text-phosphor", text: (n) => `You always allowed ${n} (now On in Settings)` },
+  always_command: { icon: "✓", tone: "text-phosphor", text: () => "You allowed this command from now on (Settings - Tools)" },
   deny: { icon: "✕", tone: "text-danger", text: (n) => `You denied ${n}` },
   timeout: { icon: "–", tone: "text-ink-muted", text: (n) => `No answer, so ${n} was skipped` },
 };
@@ -106,15 +107,32 @@ export default function PermissionCard({ request, onAnswer }: PermissionCardProp
         >
           Deny
         </button>
-        <button
-          type="button"
-          disabled={busy || !onAnswer}
-          onClick={() => answer("always")}
-          className="ml-auto rounded-md px-1.5 py-1 text-xs text-ink-muted transition-[background-color,color] duration-150 enabled:hover:bg-ink/[0.06] enabled:hover:text-ink disabled:opacity-40"
-        >
-          Always allow
-        </button>
+        {request.rule ? (
+          <button
+            type="button"
+            disabled={busy || !onAnswer}
+            onClick={() => answer("always_command")}
+            className="ml-auto rounded-md px-1.5 py-1 text-xs text-ink-muted transition-[background-color,color,scale] duration-150 ease-smooth enabled:hover:bg-ink/[0.06] enabled:hover:text-ink enabled:active:scale-[0.96] disabled:opacity-40"
+          >
+            Always allow <code className="font-mono text-ink">{request.rule}</code>
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={busy || !onAnswer}
+            onClick={() => answer("always")}
+            className="ml-auto rounded-md px-1.5 py-1 text-xs text-ink-muted transition-[background-color,color,scale] duration-150 ease-smooth enabled:hover:bg-ink/[0.06] enabled:hover:text-ink enabled:active:scale-[0.96] disabled:opacity-40"
+          >
+            Always allow
+          </button>
+        )}
       </div>
+      {request.rule && (
+        <p className="-mt-1 text-[11px] leading-normal text-ink-muted">
+          "Always allow" runs <code className="font-mono">{request.rule}</code> commands without asking from now on.
+          They still run whatever this project's own files tell them to.
+        </p>
+      )}
       {error && (
         <div role="alert" className="text-xs text-danger">
           {error}
