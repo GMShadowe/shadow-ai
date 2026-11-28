@@ -30,6 +30,8 @@ def redirect_data(data: str, setattr=setattr) -> None:
     setattr(shell, "DATA_DIR", data)
     setattr(skills, "ADDED_DIR", os.path.join(data, "skills"))
     setattr(mail, "PATH", os.path.join(data, "mail.json"))
+    from newspaper import paper
+    setattr(paper, "DATA_DIR", os.path.join(data, "newspaper"))
 
 
 def call(name: str, arguments) -> Call:
