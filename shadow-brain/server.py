@@ -835,6 +835,39 @@ def dismiss_task(tid: str):
     return {"ok": True}
 
 
+@app.get("/newspaper")
+def newspaper_front():
+    """Today's paper if there is one, the archive's dates, and whether one is
+    being made right now."""
+    from newspaper import paper
+    running = paper._running["tid"]
+    task = background_tasks.get(running) if running else None
+    return {"paper": paper.latest(), "archive": paper.archive(),
+            "making": task if task and task["status"] == "running" else None}
+
+
+@app.get("/newspaper/{date}")
+def newspaper_issue(date: str):
+    from newspaper import paper
+    found = paper.issue(date)
+    if not found:
+        raise HTTPException(status_code=404, detail=f"There's no paper for {date}.")
+    return {"paper": found}
+
+
+class NewspaperRequest(BaseModel):
+    chat: str | None = None
+
+
+@app.post("/newspaper")
+def make_newspaper(body: NewspaperRequest):
+    from newspaper import paper
+    tid, said = paper.start(body.chat, assistants.get_profile())
+    if not tid:
+        raise HTTPException(status_code=403, detail=said)
+    return {"task": tid, "message": said}
+
+
 @app.get("/connectors")
 def connectors():
     try:

@@ -11,6 +11,7 @@ from datetime import datetime
 from model import stream_model
 from router.classifier import classify_detailed, display_tools, is_remember
 from adapters.registry import get_adapter
+from newspaper import paper as newspaper
 from tools.plan import checklist, unfinished
 from memory.short_term import ShortTermMemory
 from memory import long_term, saver
@@ -481,6 +482,9 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     # by the model: it is not told which skills exist, so it cannot ask for one.
     skill = skills.load_for_turn(skill_name) if skill_name else None
     tier_cfg = load_tier_config(tier)
+    if not skill and newspaper.is_command(user_input):
+        yield from _newspaper_turn(user_input, memory, profile, aid, tier_cfg)
+        return
     effort = effort if effort in EFFORT_STEPS else (
         profile["effort"] if profile["effort"] in EFFORT_STEPS else default_effort())
     # A spoken answer is waited for in silence, so voice turns take the fewest steps.
@@ -698,6 +702,20 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
            "router": decision, "model": tier_cfg["label"], "effort": effort,
            "skill": skill["name"] if skill else None, "usage": spend, "voice": voice,
            "timing": timing.summary(), "steps": steps, "cool": cooling}
+
+
+def _newspaper_turn(user_input: str, memory: ShortTermMemory, profile: dict, aid: str, tier_cfg: dict):
+    """!newspaper starts the paper as a background task and answers at once;
+    no model turn is needed to say so."""
+    tid, reply = newspaper.start(memory.session.get("chat"), profile)
+    yield {"type": "route", "route": "newspaper", "router": None, "model": tier_cfg["label"], "effort": None,
+           "skill": None, "steps": 0, "cool": cool.on()}
+    yield {"type": "token", "text": reply}
+    memory.add("user", user_input)
+    memory.add("assistant", reply)
+    yield {"type": "done", "reply": reply, "route": "newspaper", "tools": [], "assistant": aid, "router": None,
+           "model": tier_cfg["label"], "effort": None, "skill": None, "usage": None, "voice": False,
+           "timing": None, "steps": 0, "cool": cool.on(), "task": tid}
 
 
 def handle_turn(user_input: str, memory: ShortTermMemory,
