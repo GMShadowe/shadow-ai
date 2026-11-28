@@ -75,7 +75,7 @@ export function applyEvent(m: Message, event: StreamEvent): Message {
         content: "",
         tools: [
           ...tools,
-          { kind: "permission", id: event.id, name: event.name, args: event.args, preview: event.preview ?? null, decision: null },
+          { kind: "permission", id: event.id, name: event.name, args: event.args, preview: event.preview ?? null, rule: event.rule ?? null, decision: null },
         ],
       };
     case "permission_result":

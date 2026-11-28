@@ -4,7 +4,7 @@
 
 export type Role = "user" | "assistant" | "error";
 export type Rating = "up" | "down" | null;
-export type Decision = "allow" | "deny" | "always" | "timeout";
+export type Decision = "allow" | "deny" | "always" | "always_command" | "timeout";
 
 export interface RouterDecision {
   method?: string;
@@ -29,6 +29,8 @@ export interface PermissionRequest {
   name: string;
   args?: Record<string, unknown>;
   preview?: string | null;
+  /** For a command, the rule "Always allow" would save, like "npm test". */
+  rule?: string | null;
   decision: Decision | null;
 }
 
@@ -180,7 +182,7 @@ export type StreamEvent =
       cool?: boolean;
     }
   | { type: "status"; text: string }
-  | { type: "permission"; id: string; name: string; args?: Record<string, unknown>; preview?: string | null }
+  | { type: "permission"; id: string; name: string; args?: Record<string, unknown>; preview?: string | null; rule?: string | null }
   | { type: "permission_result"; id: string; decision: Decision }
   | { type: "tool_start"; name: string; args?: Record<string, unknown> }
   | { type: "tool_end"; name: string; result: string }
