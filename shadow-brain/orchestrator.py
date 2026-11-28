@@ -102,10 +102,11 @@ def clean_query(text: str) -> str:
 
 SEVERAL_ASKS_RE = re.compile(r"\b(then|lastly|finally|after that|as well as|also|plus)\b|;|\?.+\?", re.I)
 PLAN_SEARCHES = (
-    "\n\nThis message asks for several things, so nothing was searched for you. Plan first: write one "
-    "short search for each part, naming the thing (like \"IT colleges Ahmedabad fees 2026\"), and send "
-    "them all in one web_search call. Then read the best page for each part in one fetch_url call. "
-    "Answer every part, each from the pages you read.")
+    "\n\nThis message asks for several things, so nothing was searched for you. Work out one short search "
+    "for every part, naming the thing (like \"IT colleges Ahmedabad fees 2026\"), without writing the list "
+    "out or asking to go ahead: your reply starts with one web_search call carrying all of them, every part "
+    "included. Then read the best page for each part in one fetch_url call, and answer every part from "
+    "the pages you read.")
 
 
 def asks_for_several(text: str) -> bool:
