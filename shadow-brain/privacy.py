@@ -41,6 +41,29 @@ def _lines(path: str) -> int:
         return 0
 
 
+def _mail_row(off: bool) -> dict:
+    from connectors import mail
+    try:
+        acct = mail.public()
+    except mail.MailError as e:
+        acct, broken = None, str(e)
+    else:
+        broken = None
+    if broken:
+        active, reason, host = False, broken, "your mail server"
+    elif not acct:
+        active, reason, host = False, "No mail account added", "your mail server"
+    elif off:
+        active, reason, host = False, "Offline mode is on", f"{acct['imap_host']}, {acct['smtp_host']}"
+    else:
+        active, reason, host = (True, f"When you ask about {acct['address']}; sending asks you first",
+                                f"{acct['imap_host']}, {acct['smtp_host']}")
+    return {"id": "mail", "label": "mail", "host": host,
+            "what": "Reads, drafts and sends mail on your own account, straight to your mail server. "
+                    "Never with a model that sends the conversation out.",
+            "active": active, "reason": reason, "state": None}
+
+
 def outbound(log_path: str) -> list[dict]:
     """Every call that can reach the internet, and whether it can happen now."""
     profile = get_profile()
@@ -104,6 +127,8 @@ def outbound(log_path: str) -> list[dict]:
         "what": "Downloads the piper voice the first time Shadow speaks in voice mode.",
         "active": tts_active, "reason": tts_reason, "state": None,
     })
+
+    rows.append(_mail_row(off))
 
     from router import laya_router
     if laya_router.model_cached():
