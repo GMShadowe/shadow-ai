@@ -14,7 +14,7 @@ from config import load_tier_config
 import assistants
 from tools.read_only import is_read_only
 from tools.registry import get_schemas, call_tool, preview
-from tools.state import WEB_TOOLS
+from tools.state import UNTRUSTED_TOOLS
 
 MODEL_NAME = load_tier_config()["base_model"]  # default, used by the terminal chat
 NUM_CTX = providers.NUM_CTX
@@ -116,7 +116,7 @@ TIMED_OUT = (
 def looks_only(name: str, args: dict, allowed: set[str]) -> bool:
     """A read-only command runs without asking, except on a turn where web
     content can arrive: a page could ask for a file to be read and sent on."""
-    if name != "run_command" or allowed & set(WEB_TOOLS):
+    if name != "run_command" or allowed & set(UNTRUSTED_TOOLS):
         return False
     background = args.get("background")
     if background is True or str(background).strip().lower() in {"true", "yes", "1"}:

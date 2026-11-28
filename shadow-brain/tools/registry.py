@@ -1,7 +1,7 @@
 """Every tool Shadow has, in one place. Each entry has the function
 to run and the schema the model sees. Adapters pick a subset."""
 
-from tools import files, shell, web, desktop, meta, display, skill_tools, calc
+from tools import files, shell, web, desktop, meta, display, skill_tools, calc, mail
 
 
 def _schema(name: str, description: str, props: dict, required: list[str]) -> dict:
@@ -99,6 +99,26 @@ TOOLS = {
         _schema("calculate", "Work out arithmetic exactly: conversions, totals, differences, percentages. "
                 "Numbers and + - * / % ** ( ) only. Large results also come in lakh and crore.",
                 {"expression": S}, ["expression"])),
+    "mail_search": _tool(mail.mail_search,
+        _schema("mail_search", "Search the user's inbox, newest first, without marking anything read. Returns up to "
+                "10 messages with an id, sender, date, subject and the start of the text.",
+                {"query": {"type": "string", "description": "words to find; on Gmail, Gmail search syntax works"},
+                 "sender": {"type": "string", "description": "a name or address the mail is from"},
+                 "since": {"type": "string", "description": "YYYY-MM-DD, 'today', 'yesterday' or like '7d'"},
+                 "unread": {"type": "boolean"}, "limit": {"type": "integer"}}, [])),
+    "mail_read": _tool(mail.mail_read,
+        _schema("mail_read", "Read one email in full by the id mail_search gave. Attachments are named, not opened.",
+                {"id": S}, ["id"])),
+    "mail_draft": _tool(mail.mail_draft,
+        _schema("mail_draft", "Save an email in the user's Drafts folder without sending it. reply_to is the id of "
+                "the message being answered, if any.",
+                {"to": S, "subject": S, "body": S, "reply_to": S}, ["to", "body"]),
+        "caution", preview=mail.describe_draft),
+    "mail_send": _tool(mail.mail_send,
+        _schema("mail_send", "Send an email from the user's account. The user approves every send. reply_to is the "
+                "id of the message being answered, if any.",
+                {"to": S, "subject": S, "body": S, "reply_to": S}, ["to", "body"]),
+        "dangerous", preview=mail.describe_send),
     "about_me": _tool(meta.about_me,
         _schema("about_me", "Get full details about yourself: your model, settings, every tool and its state, memory count and limits. Use this when the user asks what you can do.", {}, [])),
 }
