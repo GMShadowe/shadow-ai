@@ -8,6 +8,7 @@ import { applyAppearance, loadAppearance, saveAppearance, type Appearance } from
 import { MessageList } from "@/features/chat";
 import { sourcesOf } from "@/features/chat/lib/conversation";
 import { Composer, type ComposerHandle } from "@/features/composer";
+import TaskTray from "@/features/tasks/TaskTray";
 import RunPicker from "@/features/composer/RunPicker";
 import { HomeHero, Suggestions, suggestionsFor, type Suggestion } from "@/features/home";
 import { HistoryPanel, Inspector, Sidebar, TopBar } from "@/features/layout";
@@ -327,6 +328,7 @@ export default function App() {
                   </div>
 
                   <div className={`dock relative shrink-0 ${isEmpty ? "pb-[30vh]" : "pb-3"}`}>
+                    {!isEmpty && <TaskTray key={active.id} chatId={active.id} busy={runner.pendingId === active.id} />}
                     <Composer
                       ref={composerRef}
                       onSend={(text, images, skill) => runner.send(text, images, skill)}
