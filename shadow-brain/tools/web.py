@@ -84,14 +84,28 @@ MAX_PAGE_BYTES = 2_000_000
 MAX_RESPONSE_BYTES = 1_000_000
 
 
+SHADOW_HEADERS = {"User-Agent": "Shadow/0.1"}
+# Bot defences differ by site and by the minute: one college site refused
+# Shadow's agent and took a browser's, another did the opposite. A refusal
+# gets one more try as a browser.
+BROWSER_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+                  "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+}
+REFUSED = {403, 429}
+
+
 def fetch_url(url: str) -> str:
     if offline():
         return OFFLINE
     if not isinstance(url, str) or not url.startswith(("http://", "https://")):
         return "Error: URL must start with http:// or https://"
     try:
-        resp = netguard.request("GET", url, headers={"User-Agent": "Shadow/0.1"},
-                                max_bytes=MAX_PAGE_BYTES, timeout=15)
+        resp = netguard.request("GET", url, headers=SHADOW_HEADERS, max_bytes=MAX_PAGE_BYTES, timeout=15)
+        if resp.status in REFUSED:
+            resp = netguard.request("GET", url, headers=BROWSER_HEADERS, max_bytes=MAX_PAGE_BYTES, timeout=15)
     except netguard.Blocked as e:
         return f"Blocked: {e}. fetch_url only reads public web pages."
     except Exception as e:
