@@ -129,6 +129,14 @@ def outbound(log_path: str) -> list[dict]:
     })
 
     rows.append(_mail_row(off))
+    from newspaper import feeds
+    rows.append({
+        "id": "newspaper", "label": "newspaper", "host": ", ".join(feeds.hosts()),
+        "what": "Reads public news feeds and the photos of the stories it picks, only when you ask for the paper. "
+                "Your location, if set, goes to Google News as the search for local stories.",
+        "active": not off, "reason": "Offline mode is on" if off else "Only when you ask for the paper",
+        "state": None,
+    })
 
     from router import laya_router
     if laya_router.model_cached():
