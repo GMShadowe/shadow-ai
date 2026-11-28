@@ -28,6 +28,7 @@ PROFILE_DEFAULTS = {
     "auto_memory": False,
     "location": "",
     "tools": {},  # tool name -> "on" / "ask" / "off"
+    "allowed_commands": [],  # run_command rules, like "npm test" (tools/command_rules.py)
 }
 
 NEW_ASSISTANT_TOOLS = {"run_command": "ask"}
@@ -323,12 +324,24 @@ def update_profile(patch: dict, aid: str | None = None) -> dict:
     current = get_profile(aid)
     current.update({k: v for k, v in patch.items() if k in PROFILE_DEFAULTS})
     current.pop("id", None)
+    if "allowed_commands" in patch:
+        # Only what "Always allow" itself would offer: a rule for "python3"
+        # or "rm" can't come in through the settings API either.
+        from tools.command_rules import MAX_RULES, rule_for
+        rules = patch.get("allowed_commands") if isinstance(patch.get("allowed_commands"), list) else []
+        current["allowed_commands"] = [r for r in dict.fromkeys(str(x) for x in rules) if rule_for(r) == r][:MAX_RULES]
     # Normalize on the way in as well as on the way out, so an old tier id
     # sent by an older UI isn't written back into the file.
     current["model"] = normalize_tier(current.get("model")) or TIER_ORDER[0]
     _write_json(os.path.join(ASSISTANTS_DIR, aid, "profile.json"), current)
     current["id"] = aid
     return current
+
+
+def allow_command(rule: str, aid: str | None = None) -> dict:
+    from tools.command_rules import add
+    aid = aid or active_id()
+    return update_profile({"allowed_commands": add(get_profile(aid).get("allowed_commands"), rule)}, aid)
 
 
 def set_tool_state(name: str, state: str, aid: str | None = None) -> dict:
