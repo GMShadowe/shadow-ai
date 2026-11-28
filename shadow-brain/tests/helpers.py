@@ -14,6 +14,7 @@ def redirect_data(data: str, setattr=setattr) -> None:
     import settings
     import skills
     import usage
+    from connectors import mail
     from tools import files, shell
 
     setattr(assistants, "ASSISTANTS_DIR", os.path.join(data, "assistants"))
@@ -28,6 +29,7 @@ def redirect_data(data: str, setattr=setattr) -> None:
     setattr(files, "DATA_DIR", data)
     setattr(shell, "DATA_DIR", data)
     setattr(skills, "ADDED_DIR", os.path.join(data, "skills"))
+    setattr(mail, "PATH", os.path.join(data, "mail.json"))
 
 
 def call(name: str, arguments) -> Call:
