@@ -23,7 +23,10 @@ EXPLICIT = {
                "on this computer", "on my computer", "on this mac", "on my mac", "on this laptop",
                "on my laptop", "running processes", "what processes", "which processes",
                "what's running", "whats running", "uptime", "ip address", "my ip", "mac address",
-               "this computer been on", "my wifi", "which port", "what port", "on port", "using port", "listening on"],
+               "this computer been on", "my wifi", "which port", "what port", "on port", "using port", "listening on",
+               "spotify", "apple music", "play the song", "play a song", "play some music", "play music",
+               "pause the music", "pause music", "next song", "skip this song", "skip the song", "previous song",
+               "turn up the volume", "turn down the volume", "volume to", "mute the"],
     "mail": ["my email", "my emails", "my mail", "my inbox", "the inbox", "unread email", "unread mail",
              "new emails", "any emails", "an email", "email from", "emails from", "mail from", "email to",
              "reply to the email", "draft an email", "draft a reply", "send an email", "send a mail",
@@ -88,6 +91,13 @@ IMAGES_RE = re.compile(
 )
 
 
+# Playing a particular song needs its link from the web: Spotify plays a
+# track by its id and can't search by name from a script.
+PLAY_SONG_RE = re.compile(
+    r"\bplay\b(?!\s+(?:some\s+)?music\b|\s+it\b|\s+again\b|\s+(?:the\s+)?next\b).{1,80}?"
+    r"\b(?:on|in|from|using)\s+(?:my\s+)?(?:spotify|apple music|youtube music)\b"
+    r"|\bplay (?:the )?(?:song|track)\b", re.I)
+
 SKILL_RE = re.compile(r"\b(add|install|get|download|find|search\s+(?:up|for)|look\s+up)\b.{0,60}\bskills?\b",
                       re.IGNORECASE)
 
@@ -108,6 +118,8 @@ def display_tools(text: str, has_images: bool = False) -> list[str]:
         wanted.append("show_images")
     if SKILL_RE.search(text):
         wanted += ["web_search", "add_skill"]
+    if PLAY_SONG_RE.search(text) and "web_search" not in wanted:
+        wanted.append("web_search")
     return wanted
 
 
