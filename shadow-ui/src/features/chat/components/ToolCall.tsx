@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { CheckIcon, ChevronIcon, CloseIcon } from "@/components/icons";
 import SearchResults from "@/features/display/SearchResults";
-import { parseResults } from "@/features/display/searchParse";
+import { parseResults, searchLabel } from "@/features/display/searchParse";
 import { seconds, useNow } from "@/hooks/useNow";
 import type { ToolRun } from "@/types";
 
@@ -77,7 +77,7 @@ export default function ToolCall({ call, step }: ToolCallProps) {
           <div>
             {results ? (
               <div className="max-h-96 overflow-y-auto overscroll-contain border-t border-line px-3 py-2.5">
-                <SearchResults items={results} query={typeof call.args?.query === "string" ? call.args.query : undefined} />
+                <SearchResults items={results} query={searchLabel(call.args)} />
               </div>
             ) : (
               <>

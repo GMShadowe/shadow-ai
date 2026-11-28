@@ -1,7 +1,7 @@
 """Every tool Shadow has, in one place. Each entry has the function
 to run and the schema the model sees. Adapters pick a subset."""
 
-from tools import files, shell, web, desktop, meta, display, skill_tools, mail
+from tools import files, shell, web, desktop, meta, display, skill_tools, calc, mail
 
 
 def _schema(name: str, description: str, props: dict, required: list[str]) -> dict:
@@ -73,10 +73,13 @@ TOOLS = {
     "system_info": _tool(desktop.system_info,
         _schema("system_info", "Get OS, CPU, RAM and disk information about this computer.", {}, [])),
     "web_search": _tool(web.web_search,
-        _schema("web_search", "Search the web. Returns the top 5 results with titles, links and snippets.",
-                {"query": S}, ["query"])),
+        _schema("web_search", "Search the web. Put every search you need in one call: they run at the same "
+                "time. Returns the top 5 results for each, with titles, links and snippets.",
+                {"queries": {"type": "array", "items": S, "description": "1 to 4 short searches"}}, ["queries"])),
     "fetch_url": _tool(web.fetch_url,
-        _schema("fetch_url", "Download a web page and return its readable text (read-only GET).", {"url": S}, ["url"])),
+        _schema("fetch_url", "Read web pages and return their readable text (read-only GET). Up to 3 at once, "
+                "read at the same time.",
+                {"urls": {"type": "array", "items": S, "description": "1 to 3 page addresses"}}, ["urls"])),
     "http_request": _tool(web.http_request,
         _schema("http_request", "Make an HTTP request to a URL. Can POST/PUT/DELETE, so it can change things on the server.",
                 {"url": S, "method": S, "body": S}, ["url"]), "dangerous"),
@@ -92,6 +95,10 @@ TOOLS = {
     "show_images": _tool(display.show_images,
         _schema("show_images", "Search the web for pictures and put them on the user's screen.",
                 {"query": S, "count": {"type": "integer"}}, ["query"])),
+    "calculate": _tool(calc.calculate,
+        _schema("calculate", "Work out arithmetic exactly: conversions, totals, differences, percentages. "
+                "Numbers and + - * / % ** ( ) only. Large results also come in lakh and crore.",
+                {"expression": S}, ["expression"])),
     "mail_search": _tool(mail.mail_search,
         _schema("mail_search", "Search the user's inbox, newest first, without marking anything read. Returns up to "
                 "10 messages with an id, sender, date, subject and the start of the text.",
