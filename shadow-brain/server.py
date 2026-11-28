@@ -60,7 +60,7 @@ TOOL_GROUPS = {
     "Computer": ["run_command", "kill_process", "open_app", "system_info"],
     "Web": ["web_search", "fetch_url", "http_request", "show_images"],
     "Screen": ["show_list", "show_chart"],
-    "Self": ["about_me"],
+    "Self": ["about_me", "calculate"],
 }
 
 @asynccontextmanager
