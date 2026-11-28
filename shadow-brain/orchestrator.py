@@ -100,6 +100,21 @@ def clean_query(text: str) -> str:
     return q or text
 
 
+SEVERAL_ASKS_RE = re.compile(r"\b(then|lastly|finally|after that|as well as|also|plus)\b|;|\?.+\?", re.I)
+PLAN_SEARCHES = (
+    "\n\nThis message asks for several things, so nothing was searched for you. Work through it in parts: "
+    "for each part, call web_search with a short query of your own that names the thing (like "
+    "\"IT colleges Ahmedabad fees 2026\"), read the most useful result with fetch_url, then move to the next "
+    "part. Answer every part, each from the pages you read.")
+
+
+def asks_for_several(text: str) -> bool:
+    """"explore colleges in ahmedabad and uk, then compare them, lastly give me
+    the exchange rate" was searched as one sentence. Several requests get
+    queries the model writes; one question keeps the user's own words."""
+    return len(text.split()) > 14 and bool(SEVERAL_ASKS_RE.search(text))
+
+
 # Words that ask for a search without saying what to search for.
 SEARCH_ASKS = {"try", "trying", "searching", "search", "online", "web", "internet", "just", "anything",
                "again", "it", "that", "on", "in", "the", "for", "then", "ok", "okay", "yes", "yeah",
@@ -562,7 +577,10 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
 
     # Never in the system prompt: web text there would carry the authority of the rules.
     search_messages: list[dict] = []
-    if auto_search and not is_follow_up:
+    several = auto_search and not is_follow_up and asks_for_several(user_input)
+    if several:
+        turn_note += PLAN_SEARCHES
+    elif auto_search and not is_follow_up:
         query = clean_query(user_input)
         args = {"query": query, "auto": True}
         yield {"type": "tool_start", "name": "web_search", "args": args}
