@@ -25,6 +25,7 @@ import storage
 from orchestrator import handle_turn, stream_turn, LOG_PATH
 import cool
 import custom
+import tasks as background_tasks
 from connectors import mail as mail_account
 import providers
 import export
@@ -429,6 +430,7 @@ def _memory_for(cid: str) -> ShortTermMemory:
             memory = ShortTermMemory()
             for m in storage.recent_history(cid, memory.max_turns * 2):
                 _remember(memory, m)
+            memory.session["chat"] = cid
             sessions[cid] = memory
         return sessions[cid]
 
@@ -801,6 +803,36 @@ class MailAccountRequest(BaseModel):
 
 def _mail_presets() -> list[dict]:
     return [{"id": k, **v} for k, v in mail_account.PRESETS.items()]
+
+
+@app.get("/conversations/{cid}/tasks")
+def chat_tasks(cid: str):
+    """What this chat started in the background, running or finished."""
+    shell.reap()
+    return {"tasks": background_tasks.for_chat(cid)}
+
+
+@app.get("/tasks/{tid}")
+def task_detail(tid: str):
+    shell.reap()
+    task = background_tasks.get(tid)
+    if not task:
+        raise HTTPException(status_code=404, detail="That task has ended and been cleared.")
+    return {"task": task}
+
+
+@app.post("/tasks/{tid}/stop")
+def stop_task(tid: str):
+    said = background_tasks.stop(tid)
+    shell.reap()
+    return {"result": said, "task": background_tasks.get(tid)}
+
+
+@app.delete("/tasks/{tid}")
+def dismiss_task(tid: str):
+    if not background_tasks.dismiss(tid):
+        raise HTTPException(status_code=409, detail="Only a task that has ended can be cleared. Stop it first.")
+    return {"ok": True}
 
 
 @app.get("/connectors")
@@ -1218,6 +1250,10 @@ def _rerun_setup(req: RerunRequest, new_text: str | None) -> tuple[str, list[str
     for m in storage.history_before(cid, user["seq"], memory.max_turns * 2):
         _remember(memory, m)
     with _sessions_lock:
+        # The shell's folder, the task list and the chat's id outlive a re-run.
+        old = sessions.get(cid)
+        memory.session = old.session if old else {}
+        memory.session["chat"] = cid
         sessions[cid] = memory
 
     return text, images, skill, memory

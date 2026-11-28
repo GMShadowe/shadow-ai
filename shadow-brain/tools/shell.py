@@ -6,7 +6,9 @@ import signal
 import subprocess
 import tempfile
 import threading
+import time
 
+import tasks
 from config import get_workspace
 from settings import get_settings
 
@@ -188,7 +190,7 @@ def run_command(command: str, background=False, session: dict | None = None) -> 
     cwd = session_cwd(session)
     env = {**_env(), **((session or {}).get("env") or {})}
     if trailing or _truthy(background):
-        return _start_background(command, cwd, env)
+        return _start_background(command, cwd, env, (session or {}).get("chat"))
 
     state_file = None
     if session is not None:
@@ -318,7 +320,8 @@ _background: dict[int, dict] = {}
 _background_lock = threading.Lock()
 
 
-def _start_background(command: str, cwd: str | None = None, env: dict | None = None) -> str:
+def _start_background(command: str, cwd: str | None = None, env: dict | None = None,
+                      chat: str | None = None) -> str:
     _reap()
     with _background_lock:
         if len(_background) >= MAX_BACKGROUND:
@@ -338,13 +341,17 @@ def _start_background(command: str, cwd: str | None = None, env: dict | None = N
         return (f"{printed}\n[it stopped within {STARTUP_S} seconds instead of staying up, "
                 f"exit code {code}]").lstrip()
 
+    pid = proc.pid
+    tid = tasks.register("shell", command, chat, read=lambda n: _tail(log, n), stop=lambda: stop(pid), pid=pid)
     with _background_lock:
-        _background[proc.pid] = {"proc": proc, "command": command, "log": log}
-    ports = _listening_ports(proc.pid)
+        _background[pid] = {"proc": proc, "command": command, "log": log, "task": tid}
+    ports = _listening_ports(pid)
+    tasks.set_ports(tid, ports)
     listening = f" It is listening on port {', '.join(map(str, ports))}." if ports else ""
-    return (f"Started, and still running in the background as process {proc.pid}.{listening} "
-            f"It keeps running after this reply; kill_process {proc.pid} stops it and everything "
-            f"it started.\nWhat it printed in its first {STARTUP_S} seconds:\n{printed or '(nothing)'}")
+    return (f"Started, and still running in the background as process {pid} (task {tid}).{listening} "
+            f"The user sees it under the chat. task_output {tid} shows what it has printed since, and can "
+            f"wait for it to finish; kill_process {pid} stops it and everything it started.\n"
+            f"What it printed in its first {STARTUP_S} seconds:\n{printed or '(nothing)'}")
 
 
 def _read_log(path: str, limit: int = 4000) -> str:
@@ -378,11 +385,59 @@ def _remove(path: str) -> None:
         print(f"[shell] couldn't remove {path}: {e}")
 
 
-def _reap() -> None:
+def _tail(path: str, limit: int) -> str:
+    """The end of a log: errors come last."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            size = f.tell()
+            f.seek(max(0, size - limit))
+            return f.read().decode("utf-8", "replace").strip()
+    except OSError as e:
+        return f"(couldn't read its output: {e})"
+
+
+MAX_WAIT_S = 25
+
+
+def task_output(task: str, wait=0, session: dict | None = None) -> str:
+    """What a background task has printed, and whether it has finished.
+    With wait, holds on up to MAX_WAIT_S seconds for it to end first."""
+    reap()
+    found = tasks.find(task)
+    chat = (session or {}).get("chat")
+    if not found or (chat and found["chat"] not in (chat, None)):
+        return f"Error: there's no background task {task!r} in this chat. Start one with run_command and background true."
+    try:
+        seconds = max(0.0, min(float(wait or 0), MAX_WAIT_S))
+    except (TypeError, ValueError):
+        seconds = 0.0
+    deadline = time.time() + seconds
+    while seconds and found["status"] == "running" and time.time() < deadline:
+        time.sleep(0.5)
+        reap()
+    view = tasks.get(found["id"], 3000)
+    took = int((view["ended"] or time.time()) - view["started"])
+    if view["status"] == "running":
+        state = f"still running after {took}s" + (f", listening on {', '.join(map(str, view['ports']))}" if view["ports"] else "")
+    else:
+        state = f"{view['status']} after {took}s" + (f" with exit code {view['code']}" if view["code"] is not None else "")
+    return f"Task {view['id']} ({view['title']}) is {state}.\nThe end of its output:\n{view['tail'] or '(nothing yet)'}"
+
+
+def reap() -> None:
+    """Records how finished background commands ended, then drops their logs."""
     with _background_lock:
-        done = [pid for pid, b in _background.items() if b["proc"].poll() is not None]
-        for pid in done:
-            _remove(_background.pop(pid)["log"])
+        done = [(pid, b) for pid, b in _background.items() if b["proc"].poll() is not None]
+        for pid, _ in done:
+            _background.pop(pid)
+    for _, entry in done:
+        code = entry["proc"].returncode
+        tasks.finish(entry["task"], "exited" if code == 0 else "failed", code, _tail(entry["log"], tasks.TAIL))
+        _remove(entry["log"])
+
+
+_reap = reap
 
 
 def started(pid: int) -> dict | None:
@@ -398,6 +453,7 @@ def stop(pid: int) -> str:
         return f"Process {pid} isn't something Shadow started in the background."
     _kill_group(entry["proc"])
     entry["proc"].wait()
+    tasks.finish(entry["task"], "stopped", None, _tail(entry["log"], tasks.TAIL))
     _remove(entry["log"])
     return f"Stopped {entry['command']!r} (process {pid}) and everything it started."
 
