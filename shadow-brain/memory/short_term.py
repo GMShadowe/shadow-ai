@@ -16,6 +16,9 @@ class ShortTermMemory:
         self.trim_slack = trim_slack
         self.image_window = image_window
         self.messages: list[dict] = []
+        # What tools keep for this chat: the shell's folder and variables,
+        # the task list. Never sent to the model as history.
+        self.session: dict = {}
 
     def add(self, role: str, content: str, images: list[str] | None = None,
             adapters: list[str] | None = None) -> None:

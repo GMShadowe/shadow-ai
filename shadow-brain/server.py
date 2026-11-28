@@ -58,7 +58,7 @@ DEFAULT_IMAGE_PROMPT = "What's in this image?"
 TOOL_GROUPS = {
     "Files": ["read_file", "write_file", "edit_file", "move_file", "delete_file", "delete_dir",
               "list_dir", "find_files", "search_text"],
-    "Computer": ["run_command", "kill_process", "open_app", "system_info"],
+    "Computer": ["run_command", "kill_process", "open_app", "system_info", "media"],
     "Web": ["web_search", "fetch_url", "http_request", "show_images"],
     "Screen": ["show_list", "show_chart"],
     "Mail": ["mail_search", "mail_read", "mail_draft", "mail_send"],
@@ -1157,8 +1157,8 @@ def delete_conversation(cid: str):
 
 @app.post("/permission/{pid}")
 def answer_permission(pid: str, body: PermissionAnswer):
-    if body.decision not in ("allow", "deny", "always"):
-        raise HTTPException(status_code=400, detail="Decision must be allow, deny or always.")
+    if body.decision not in ("allow", "deny", "always", "always_command"):
+        raise HTTPException(status_code=400, detail="Decision must be allow, deny, always or always_command.")
     if not permissions.resolve(pid, body.decision):
         raise HTTPException(status_code=404, detail="This request has expired.")
     return {"ok": True}
@@ -1270,6 +1270,7 @@ class _Partial:
             self.text = ""
             self.tools.append({"kind": "permission", "id": event["id"], "name": event["name"],
                                "args": event["args"], "preview": event.get("preview"),
+                               "rule": event.get("rule"),
                                "decision": None})
         elif kind == "permission_result":
             for t in self.tools:

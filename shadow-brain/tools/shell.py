@@ -100,7 +100,76 @@ def fetches_the_web(command: str) -> bool:
     return not LOCAL_RE.search(command)
 
 
-def run_command(command: str, background=False) -> str:
+# The shell remembers a chat's folder and exported variables between commands,
+# like a terminal left open. Kept per chat in memory, never on disk.
+STATE_MARK = "__SHADOW_STATE__"
+SKIP_VARS = {"PWD", "OLDPWD", "SHLVL", "_", "PS1", "PS2", "PS4", "IFS", "OPTIND"}
+MAX_VARS = 40
+MAX_VAR_LENGTH = 4000
+
+
+def _inside_workspace(path: str) -> bool:
+    root = os.path.realpath(get_workspace())
+    real = os.path.realpath(path)
+    return real == root or real.startswith(root + os.sep)
+
+
+def session_cwd(session: dict | None) -> str:
+    """The chat's current folder, if it is still inside the workspace."""
+    cwd = (session or {}).get("cwd")
+    if cwd and os.path.isdir(cwd) and _inside_workspace(cwd):
+        return cwd
+    return get_workspace()
+
+
+def _remembering(command: str, state_file: str) -> str:
+    """Runs the command, then writes where it ended up and its variables,
+    keeping the command's own exit code."""
+    return (f"{command}\n__shadow_rc=$?\n"
+            f"{{ pwd; echo {STATE_MARK}; env; }} > {_quoted_sh(state_file)} 2>/dev/null\n"
+            "exit $__shadow_rc")
+
+
+def _quoted_sh(path: str) -> str:
+    return "'" + path.replace("'", "'\\''") + "'"
+
+
+def _remember(session: dict, state_file: str, base_env: dict) -> str:
+    """Saves the folder and changed variables; returns a note for the model."""
+    try:
+        with open(state_file, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except OSError:
+        return ""
+    finally:
+        _remove(state_file)
+    where, _, env_text = text.partition(f"\n{STATE_MARK}\n")
+    where = where.strip()
+    note = ""
+    if where:
+        if _inside_workspace(where):
+            session["cwd"] = os.path.realpath(where)
+        else:
+            note = (f"\n[cd outside the workspace isn't kept; the shell is still in "
+                    f"{_relative(session_cwd(session))}]")
+    changed = {}
+    for line in env_text.splitlines():
+        key, eq, value = line.partition("=")
+        if not eq or not key.isidentifier() or key in SKIP_VARS or len(value) > MAX_VAR_LENGTH:
+            continue
+        if base_env.get(key) != value:
+            changed[key] = value
+    if changed:
+        session["env"] = dict(list(changed.items())[:MAX_VARS])
+    return note
+
+
+def _relative(path: str) -> str:
+    rel = os.path.relpath(path, get_workspace())
+    return "the workspace" if rel == "." else rel
+
+
+def run_command(command: str, background=False, session: dict | None = None) -> str:
     command, trailing = _split_background(str(command or ""))
     lowered = command.lower()
     for bad in DENYLIST:
@@ -116,20 +185,35 @@ def run_command(command: str, background=False) -> str:
     if _offline() and not _can_sandbox():
         return OFFLINE_BLOCKED
 
+    cwd = session_cwd(session)
+    env = {**_env(), **((session or {}).get("env") or {})}
     if trailing or _truthy(background):
-        return _start_background(command)
+        return _start_background(command, cwd, env)
 
-    proc = _spawn(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    state_file = None
+    if session is not None:
+        fd, state_file = tempfile.mkstemp(prefix="shadow-shell-", suffix=".state")
+        os.close(fd)
+    proc = _spawn(_remembering(command, state_file) if state_file else command,
+                  cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
         stdout, stderr = proc.communicate(timeout=TIMEOUT_S)
     except subprocess.TimeoutExpired:
         _kill_group(proc)
         proc.communicate()
+        if state_file:
+            _remove(state_file)
         return (f"Error: command timed out after {TIMEOUT_S} seconds, and everything it started "
                 "was stopped. To start something meant to keep running, like a server, run it "
                 "again with background set to true.")
 
-    return format_result(command, stdout, stderr, proc.returncode)
+    result = format_result(command, stdout, stderr, proc.returncode)
+    if state_file:
+        before = session.get("cwd")
+        result += _remember(session, state_file, env)
+        if session.get("cwd") != before:
+            result += f"\n[the shell is now in {_relative(session_cwd(session))}; later commands start here]"
+    return result
 
 
 def format_result(command: str, stdout: str, stderr: str, code: int) -> str:
@@ -149,12 +233,20 @@ def _trim(text: str, head: int, tail: int) -> str:
     return f"{text[:head]}\n...[{cut} characters cut from the middle]...\n{text[-tail:]}"
 
 
+def _tool_names() -> set[str]:
+    from tools.registry import TOOLS
+    return set(TOOLS)
+
+
 def failure_hint(command: str, stderr: str, code: int) -> str:
     if code == 0:
         return ""
     if code == 127 or "command not found" in stderr:
         missing = re.search(r"([\w.\-]+): (?:command )?not found", stderr)
         name = missing.group(1) if missing else "That command"
+        if name in _tool_names():
+            return (f"{name} is one of your tools, not a shell command. Call the {name} tool directly "
+                    "instead of typing it into run_command.")
         return (f"{name} isn't installed on this computer. Don't ask the user to install it: "
                 f"try another command that does the same job. {platform_note()}")
     return ("The command failed. Read the error above, then fix the cause and run it again, "
@@ -171,13 +263,35 @@ def platform_note() -> str:
     return "This is Linux: free, ip and ss are the usual tools."
 
 
-def _spawn(command: str, **streams) -> subprocess.Popen:
+def app_control_note() -> str:
+    """How to drive apps on this system, for system turns. Told only that the
+    shell is general, the 4B opened Spotify and told the user to find the song
+    themselves."""
+    system = platform.system()
+    if system == "Darwin":
+        return (
+            "Controlling apps on this Mac: for Spotify or Music use the media tool (play, pause, next, previous, "
+            "volume, now_playing, play_track). To play a particular song on Spotify: web_search for "
+            "'<song> <artist> spotify track', take the open.spotify.com/track/<id> link from the results, then call "
+            "media with action play_track and that link. If no track link turns up, run open 'spotify:search:<song>' "
+            "so Spotify shows the search, and if play_track fails, run open 'spotify:track:<id>' to put the song in "
+            "the Spotify app. AppleScript typed into run_command can't control apps here (it runs sandboxed and gets "
+            "'privilege violation'), but osascript -e 'set volume output volume 30' sets the Mac's own volume and "
+            "osascript -e 'display notification \"Done\" with title \"Shadow\"' shows a notification.")
+    if system == "Windows":
+        return ("Controlling apps on Windows: start spotify:search:<song> opens a search in Spotify, and "
+                "start <app or link> opens apps and links.")
+    return ("Controlling apps on Linux: playerctl play, pause, next and previous control the music player that is "
+            "running, and xdg-open 'spotify:search:<song>' opens a search in Spotify.")
+
+
+def _spawn(command: str, cwd: str | None = None, env: dict | None = None, **streams) -> subprocess.Popen:
     wrapped = _sandboxed(command)
     return subprocess.Popen(
         wrapped if wrapped else command,
         shell=wrapped is None,
-        cwd=get_workspace(),
-        env=_env(),
+        cwd=cwd or get_workspace(),
+        env=env if env is not None else _env(),
         stdin=subprocess.DEVNULL,
         text=True,
         **streams,
@@ -204,7 +318,7 @@ _background: dict[int, dict] = {}
 _background_lock = threading.Lock()
 
 
-def _start_background(command: str) -> str:
+def _start_background(command: str, cwd: str | None = None, env: dict | None = None) -> str:
     _reap()
     with _background_lock:
         if len(_background) >= MAX_BACKGROUND:
@@ -213,7 +327,7 @@ def _start_background(command: str) -> str:
                     f"({running}). Stop one with kill_process and its process id first.")
     fd, log = tempfile.mkstemp(prefix="shadow-background-", suffix=".log")
     with os.fdopen(fd, "w") as out:
-        proc = _spawn(command, stdout=out, stderr=subprocess.STDOUT)
+        proc = _spawn(command, cwd=cwd, env=env, stdout=out, stderr=subprocess.STDOUT)
     try:
         code = proc.wait(timeout=STARTUP_S)
     except subprocess.TimeoutExpired:

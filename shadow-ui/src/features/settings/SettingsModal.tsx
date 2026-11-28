@@ -199,7 +199,8 @@ function ToolsSection({ data, save }: SectionProps) {
     <div>
       <Note>
         <strong className="font-medium text-ink">Ask</strong> makes Shadow stop and check with you in the chat before
-        using a tool, showing exactly what it wants to do. Choosing "Always allow" there switches the tool to On.
+        using a tool, showing exactly what it wants to do. Choosing "Always allow" there switches the tool to On, or for
+        a command, allows just that kind of command.
       </Note>
 
       <div className="mt-3 flex items-center gap-2 rounded-md border border-line bg-panel-alt px-3 py-1.5 transition-colors focus-within:border-signal">
@@ -263,6 +264,33 @@ function ToolsSection({ data, save }: SectionProps) {
           </div>
         );
       })}
+
+      {!needle && (
+        <div>
+          <GroupTitle>Commands you always allow</GroupTitle>
+          {(data.profile.allowed_commands ?? []).length === 0 ? (
+            <Note>
+              None yet. When Shadow asks to run a command, "Always allow" on the card adds that kind of command here,
+              like <code className="font-mono">npm test</code>, so it runs without asking next time.
+            </Note>
+          ) : (
+            <div className="divide-y divide-line">
+              {(data.profile.allowed_commands as string[]).map((rule) => (
+                <Row key={rule} label={<code className="font-mono text-[13px]">{rule}</code>} description="Runs without asking, unless web or mail content is in the turn.">
+                  <SmallButton
+                    danger
+                    onClick={() =>
+                      save({ allowed_commands: (data.profile.allowed_commands as string[]).filter((r) => r !== rule) })
+                    }
+                  >
+                    Remove
+                  </SmallButton>
+                </Row>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
