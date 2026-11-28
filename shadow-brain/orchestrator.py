@@ -147,7 +147,8 @@ def shell_note(session: dict) -> str:
     where = os.path.relpath(session_cwd(session), get_workspace())
     place = "the workspace" if where == "." else f"{where} (inside the workspace)"
     return (f"run_command keeps its folder and exported variables between calls in this chat, like an open "
-            f"terminal: after cd, later commands start there. It is in {place} now.")
+            f"terminal: after cd, later commands start there. It is in {place} now. The file tools still take "
+            f"paths from the workspace itself, like myapp/index.js.")
 
 
 def gate_for_web(allowed: list[str], ask: list[str]) -> list[str]:

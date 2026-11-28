@@ -30,7 +30,9 @@ def _tool(fn, schema, danger="safe", preview=None, session=False):
 
 TOOLS = {
     "read_file": _tool(files.read_file,
-        _schema("read_file", "Read a text file inside the workspace.", {"path": S}, ["path"])),
+        _schema("read_file", "Read a text file inside the workspace. For a big file, read part of it with "
+                "start_line and end_line.",
+                {"path": S, "start_line": {"type": "integer"}, "end_line": {"type": "integer"}}, ["path"])),
     "write_file": _tool(files.write_file,
         _schema("write_file", "Create a new file or fully overwrite one. For small changes use edit_file instead.",
                 {"path": S, "content": S}, ["path", "content"]), "caution"),
@@ -51,7 +53,8 @@ TOOLS = {
         _schema("find_files", "Find files by name anywhere in the workspace. Supports wildcards like '*.py'.",
                 {"pattern": S}, ["pattern"])),
     "search_text": _tool(files.search_text,
-        _schema("search_text", "Find which files contain some text. Returns file, line number and the line.",
+        _schema("search_text", "Find which files contain some text. Returns file, line number and the line, "
+                "with the lines around it when there are only a few matches.",
                 {"query": S, "path": S}, ["query"])),
     "run_command": _tool(shell.run_command,
         _schema("run_command", "Run a shell command in the workspace. Returns output and exit code. "
