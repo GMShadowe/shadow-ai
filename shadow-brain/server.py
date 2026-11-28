@@ -1157,8 +1157,8 @@ def delete_conversation(cid: str):
 
 @app.post("/permission/{pid}")
 def answer_permission(pid: str, body: PermissionAnswer):
-    if body.decision not in ("allow", "deny", "always"):
-        raise HTTPException(status_code=400, detail="Decision must be allow, deny or always.")
+    if body.decision not in ("allow", "deny", "always", "always_command"):
+        raise HTTPException(status_code=400, detail="Decision must be allow, deny, always or always_command.")
     if not permissions.resolve(pid, body.decision):
         raise HTTPException(status_code=404, detail="This request has expired.")
     return {"ok": True}
@@ -1270,6 +1270,7 @@ class _Partial:
             self.text = ""
             self.tools.append({"kind": "permission", "id": event["id"], "name": event["name"],
                                "args": event["args"], "preview": event.get("preview"),
+                               "rule": event.get("rule"),
                                "decision": None})
         elif kind == "permission_result":
             for t in self.tools:
