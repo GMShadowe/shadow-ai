@@ -25,6 +25,7 @@ import storage
 from orchestrator import handle_turn, stream_turn, LOG_PATH
 import cool
 import custom
+from connectors import mail as mail_account
 import providers
 import export
 import preview
@@ -60,6 +61,7 @@ TOOL_GROUPS = {
     "Computer": ["run_command", "kill_process", "open_app", "system_info"],
     "Web": ["web_search", "fetch_url", "http_request", "show_images"],
     "Screen": ["show_list", "show_chart"],
+    "Mail": ["mail_search", "mail_read", "mail_draft", "mail_send"],
     "Self": ["about_me"],
 }
 
@@ -785,6 +787,60 @@ def models_needed(tier: str = TIER_ORDER[0]):
     return {"wanted": wanted,
             "missing": [m for m in wanted if not _have_model(m, installed)],
             "ollama_up": True}
+
+
+class MailAccountRequest(BaseModel):
+    provider: str
+    address: str
+    password: str | None = None
+    imap_host: str | None = None
+    imap_port: int | None = None
+    smtp_host: str | None = None
+    smtp_port: int | None = None
+
+
+def _mail_presets() -> list[dict]:
+    return [{"id": k, **v} for k, v in mail_account.PRESETS.items()]
+
+
+@app.get("/connectors")
+def connectors():
+    try:
+        account = mail_account.public()
+        problem = None
+    except mail_account.MailError as e:
+        account, problem = None, str(e)
+    return {"mail": account, "mail_problem": problem, "mail_presets": _mail_presets()}
+
+
+@app.put("/connectors/mail")
+def save_mail(body: MailAccountRequest):
+    """Signs in first and stores nothing that can't. It reaches the mail
+    server, so offline mode refuses it."""
+    if offline():
+        raise HTTPException(status_code=403, detail="Blocked: offline mode is on, so Shadow can't reach your mail "
+                                                    "server. Turn it off in Settings - Privacy to add an account.")
+    try:
+        account, status = mail_account.save(body.model_dump())
+    except mail_account.MailError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    return {"mail": account, "status": status}
+
+
+@app.post("/connectors/mail/test")
+def test_mail():
+    if offline():
+        raise HTTPException(status_code=403, detail="Blocked: offline mode is on.")
+    try:
+        return {"status": mail_account.check()}
+    except mail_account.MailError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@app.delete("/connectors/mail")
+def remove_mail():
+    mail_account.remove()
+    return {"mail": None}
 
 
 @app.get("/models/custom")
