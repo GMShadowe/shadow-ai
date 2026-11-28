@@ -94,31 +94,43 @@ SUBCOMMANDS = {
 }
 
 
-CD_WORKSPACE = re.compile(r"""^cd\s+('[^']*'|"[^"]*"|[^\s'"]+)\s*&&\s*(.+)$""", re.S)
+CD_THEN = re.compile(r"""^cd\s+('[^']*'|"[^"]*"|[^\s'"&;|]+)\s*(?:&&\s*(.+))?$""", re.S)
 
 
-def _without_cd_to_workspace(command: str) -> str:
-    """Commands already run in the workspace, so "cd <workspace> && ls" is "ls"."""
-    match = CD_WORKSPACE.match(command)
-    if match and os.path.realpath(match.group(1).strip("'\"")) == os.path.realpath(get_workspace()):
-        return match.group(2).strip()
-    return command
+def _folder(target: str, cwd: str) -> str | None:
+    """Where a cd would land, if that is a folder inside the workspace."""
+    if ".." in target.split("/") or "~" in target or "$" in target:
+        return None
+    path = os.path.realpath(os.path.join(cwd, target))
+    workspace = os.path.realpath(get_workspace())
+    return path if os.path.isdir(path) and _under(path, workspace) else None
 
 
-def is_read_only(command: str) -> bool:
-    command = _without_cd_to_workspace(str(command or "").strip())
+def is_read_only(command: str, cwd: str | None = None) -> bool:
+    """cwd is where the chat's shell is now; relative paths are judged from
+    there. A cd that stays inside the workspace only moves the shell."""
+    command = str(command or "").strip()
+    cwd = cwd or get_workspace()
+    match = CD_THEN.match(command)
+    if match:
+        landed = _folder(match.group(1).strip("'\""), cwd)
+        if landed is None:
+            return False
+        if not match.group(2):
+            return True
+        command, cwd = match.group(2).strip(), landed
     if not command or SHELL_SYNTAX.search(command):
         return False
     pieces = command.split("|")
     if any(not p.strip() for p in pieces):
         return False
     try:
-        return all(_piece_ok(shlex.split(p)) for p in pieces)
+        return all(_piece_ok(shlex.split(p), cwd) for p in pieces)
     except ValueError:
         return False
 
 
-def _piece_ok(words: list[str]) -> bool:
+def _piece_ok(words: list[str], cwd: str) -> bool:
     if not words:
         return False
     name, args = words[0], words[1:]
@@ -137,16 +149,17 @@ def _piece_ok(words: list[str]) -> bool:
     # A flag can carry a path ("--file=/etc/passwd", "-f/etc/passwd").
     if any(a.startswith("-") and "/" in a for a in args):
         return False
-    return all(_stays_inside(a) for a in args if not a.startswith("-"))
+    return all(_stays_inside(a, cwd) for a in args if not a.startswith("-"))
 
 
-def _stays_inside(arg: str) -> bool:
+def _stays_inside(arg: str, cwd: str) -> bool:
     if ".." in arg.split("/") or re.search(r"(^|/)\.[*?\[]", arg):
         return False
     workspace = os.path.realpath(get_workspace())
     if arg.startswith("/") and not _under(os.path.normpath(arg), workspace):
         return False
-    matches = glob.glob(os.path.join(workspace, arg)) if re.search(r"[*?\[]", arg) else [os.path.join(workspace, arg)]
+    base = os.path.realpath(cwd)
+    matches = glob.glob(os.path.join(base, arg)) if re.search(r"[*?\[]", arg) else [os.path.join(base, arg)]
     for path in matches:
         if os.path.lexists(path) and not _under(os.path.realpath(path), workspace):
             return False

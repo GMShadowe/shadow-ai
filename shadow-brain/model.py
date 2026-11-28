@@ -13,7 +13,8 @@ import usage
 from config import load_tier_config
 import assistants
 from tools.read_only import is_read_only
-from tools.registry import get_schemas, call_tool, preview
+from tools.shell import session_cwd
+from tools.registry import SESSION_KEY, get_schemas, call_tool, preview
 from tools.state import UNTRUSTED_TOOLS
 
 MODEL_NAME = load_tier_config()["base_model"]  # default, used by the terminal chat
@@ -91,7 +92,7 @@ TIMED_OUT = (
 )
 
 
-def looks_only(name: str, args: dict, allowed: set[str]) -> bool:
+def looks_only(name: str, args: dict, allowed: set[str], cwd: str | None = None) -> bool:
     """A read-only command runs without asking, except on a turn where web
     content can arrive: a page could ask for a file to be read and sent on."""
     if name != "run_command" or allowed & set(UNTRUSTED_TOOLS):
@@ -99,7 +100,7 @@ def looks_only(name: str, args: dict, allowed: set[str]) -> bool:
     background = args.get("background")
     if background is True or str(background).strip().lower() in {"true", "yes", "1"}:
         return False
-    return is_read_only(args.get("command", ""))
+    return is_read_only(args.get("command", ""), cwd)
 
 
 def _chat_stream(model, messages, schemas, temperature, provider=None):
@@ -174,7 +175,7 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                  max_steps: int = 6, temperature: float | None = None,
                  model_name: str | None = None, ask_tools: list[str] | None = None,
                  provider: dict | None = None, aid: str | None = None,
-                 question: dict | None = None):
+                 question: dict | None = None, session: dict | None = None):
     model = model_name or MODEL_NAME
     allowed = set(tool_names or [])
     ask = set(ask_tools or [])
@@ -265,7 +266,7 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                 messages.append({"role": "tool", "tool_name": name, "content": bad_args})
                 continue
 
-            if name in ask and not looks_only(name, args, allowed):
+            if name in ask and not looks_only(name, args, allowed, session_cwd(session)):
                 pid = permissions.create()
                 event = {"type": "permission", "id": pid, "name": name, "args": args}
                 affects = preview(name, args)
@@ -287,7 +288,8 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                     continue
 
             yield {"type": "tool_start", "name": name, "args": args}
-            result = call_tool(name, args)
+            args = {k: v for k, v in args.items() if k != SESSION_KEY}
+            result = call_tool(name, {**args, SESSION_KEY: session} if session is not None else args)
             yield {"type": "tool_end", "name": name, "result": result}
             messages.append({"role": "tool", "tool_name": name, "content": result})
 
