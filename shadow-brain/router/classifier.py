@@ -24,6 +24,10 @@ EXPLICIT = {
                "on my laptop", "running processes", "what processes", "which processes",
                "what's running", "whats running", "uptime", "ip address", "my ip", "mac address",
                "this computer been on", "my wifi", "which port", "what port", "on port", "using port", "listening on"],
+    "mail": ["my email", "my emails", "my mail", "my inbox", "the inbox", "unread email", "unread mail",
+             "new emails", "any emails", "an email", "email from", "emails from", "mail from", "email to",
+             "reply to the email", "draft an email", "draft a reply", "send an email", "send a mail",
+             "write an email", "did they reply", "did he reply", "did she reply", "check my mail", "check mail"],
     "files": ["what kind of file", "what type of file", "type of file is", "file type of"],
 }
 FILE_WORDS = ["file", "folder", "directory"]

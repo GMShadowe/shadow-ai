@@ -12,7 +12,7 @@ from assistants import get_profile
 from config import load_tier_config, EFFORT_STEPS, get_workspace, max_steps
 from settings import get_settings
 from memory import long_term
-from tools.state import WEB_TOOLS, offline, tool_state
+from tools.state import UNTRUSTED_TOOLS, offline, tool_state
 from tools.shell import platform_note
 
 STALE_KNOWLEDGE = (
@@ -200,7 +200,7 @@ def turn_facts(effort: str | None = None, allowed: list[str] | None = None,
         if ask:
             lines.append("Also callable now, but each use needs the user's approval: " + ", ".join(ask) + ". "
                          + ASK_HOW)
-            if "run_command" in ask and not set(allowed) & set(WEB_TOOLS):
+            if "run_command" in ask and not set(allowed) & set(UNTRUSTED_TOOLS):
                 lines.append(LOOKING_IS_FREE)
         if "run_command" in allowed:
             lines.append(shell_facts())
