@@ -11,6 +11,7 @@ from datetime import datetime
 from model import stream_model
 from router.classifier import classify_detailed, display_tools, is_remember
 from adapters.registry import get_adapter
+from tools.plan import checklist, unfinished
 from memory.short_term import ShortTermMemory
 from memory import long_term, saver
 from tools.registry import call_tool
@@ -555,6 +556,9 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
         turn_note += "\n\n" + mail_kept_out
     if "run_command" in allowed:
         turn_note += "\n\n" + shell_note(memory.session)
+    if "plan" in allowed and unfinished(memory.session):
+        turn_note += ("\n\nYour task list from earlier in this chat:\n" + checklist(memory.session["plan"]) +
+                      "\nIf the user wants you to carry on, continue from the next step and keep the list up to date.")
     if any(t in allowed for t in UNTRUSTED_TOOLS):
         turn_note += "\n\n" + UNTRUSTED_NOTE
     for name in display:

@@ -1,7 +1,7 @@
 """Every tool Shadow has, in one place. Each entry has the function
 to run and the schema the model sees. Adapters pick a subset."""
 
-from tools import files, shell, web, desktop, meta, display, skill_tools, mail
+from tools import files, shell, web, desktop, meta, display, skill_tools, mail, plan
 
 
 def _schema(name: str, description: str, props: dict, required: list[str]) -> dict:
@@ -114,6 +114,12 @@ TOOLS = {
                 "id of the message being answered, if any.",
                 {"to": S, "subject": S, "body": S, "reply_to": S}, ["to", "body"]),
         "dangerous", preview=mail.describe_send),
+    "plan": _tool(plan.plan,
+        _schema("plan", "Write down the steps of a task with several parts, then call again with done raised "
+                "as you finish each one. Send the whole list every time.",
+                {"steps": {"type": "array", "items": S, "description": "2 to 10 short steps, in order"},
+                 "done": {"type": "integer", "description": "how many steps from the top are finished"}},
+                ["steps"]), session=True),
     "about_me": _tool(meta.about_me,
         _schema("about_me", "Get full details about yourself: your model, settings, every tool and its state, memory count and limits. Use this when the user asks what you can do.", {}, [])),
 }
