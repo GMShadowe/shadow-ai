@@ -22,8 +22,10 @@ STRINGS = {"type": "array", "items": S}
 NUMBERS = {"type": "array", "items": {"type": "number"}}
 
 
-def _tool(fn, schema, danger="safe", preview=None):
-    return {"fn": fn, "schema": schema, "danger": danger, "preview": preview}
+def _tool(fn, schema, danger="safe", preview=None, session=False):
+    """session: the tool keeps state for the chat it runs in (call_tool
+    passes it the chat's dict; the model never sees or sends it)."""
+    return {"fn": fn, "schema": schema, "danger": danger, "preview": preview, "session": session}
 
 
 TOOLS = {
@@ -56,7 +58,7 @@ TOOLS = {
                 "Set background to true for something meant to keep running, like a server: it starts, "
                 "you get its process id and what it printed in its first seconds, and it keeps running.",
                 {"command": S, "background": {"type": "boolean"}}, ["command"]), "caution",
-                preview=shell.describe),
+                preview=shell.describe, session=True),
     "kill_process": _tool(desktop.kill_process,
         _schema("kill_process", "Stop a running process by its exact name or its process id.",
                 {"target": S}, ["target"]), "dangerous", preview=desktop.describe_kill),
@@ -133,11 +135,15 @@ def preview(name: str, arguments: dict) -> str | None:
         return f"Couldn't work out what this would affect: {e}"
 
 
+SESSION_KEY = "__session__"
+
+
 def call_tool(name: str, arguments: dict) -> str:
     if name not in TOOLS:
         return f"Error: unknown tool '{name}'."
 
-    arguments = arguments or {}
+    arguments = dict(arguments or {})
+    session = arguments.pop(SESSION_KEY, None)
     params = TOOLS[name]["schema"]["function"]["parameters"]
     expected = list(params["properties"].keys())
 
@@ -149,6 +155,8 @@ def call_tool(name: str, arguments: dict) -> str:
     # Ignore any extra arguments the model made up.
     arguments = {k: v for k, v in arguments.items() if k in params["properties"]}
 
+    if TOOLS[name].get("session"):
+        arguments["session"] = session if isinstance(session, dict) else None
     try:
         result = TOOLS[name]["fn"](**arguments)
         if result is None:

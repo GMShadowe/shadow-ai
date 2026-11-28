@@ -139,6 +139,16 @@ UNTRUSTED_NOTE = (
 )
 
 
+def shell_note(session: dict) -> str:
+    """The shell is a terminal left open for the chat; the 4B wrote
+    "cd x && ..." on every call while it wasn't."""
+    from tools.shell import session_cwd
+    where = os.path.relpath(session_cwd(session), get_workspace())
+    place = "the workspace" if where == "." else f"{where} (inside the workspace)"
+    return (f"run_command keeps its folder and exported variables between calls in this chat, like an open "
+            f"terminal: after cd, later commands start there. It is in {place} now.")
+
+
 def gate_for_web(allowed: list[str], ask: list[str]) -> list[str]:
     if not any(t in allowed for t in UNTRUSTED_TOOLS):
         return []
@@ -543,6 +553,8 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
         turn_note += "\n\n" + no_tools_reason
     if mail_kept_out:
         turn_note += "\n\n" + mail_kept_out
+    if "run_command" in allowed:
+        turn_note += "\n\n" + shell_note(memory.session)
     if any(t in allowed for t in UNTRUSTED_TOOLS):
         turn_note += "\n\n" + UNTRUSTED_NOTE
     for name in display:
@@ -625,7 +637,7 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     for event in stream_model(working, allowed or None, steps,
                               merge_temperature(adapters), tier_cfg["base_model"], ask,
                               tier_cfg if tier_cfg.get("custom") else None, aid,
-                              question=user_message):
+                              question=user_message, session=memory.session):
         kind = event["type"]
         if kind == "stats":
             timing.add_step(event)
