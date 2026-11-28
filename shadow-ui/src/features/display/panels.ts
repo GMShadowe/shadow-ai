@@ -1,5 +1,5 @@
 import type { Message, ToolEntry } from "@/types";
-import { parseResults } from "./searchParse";
+import { parseResults, searchLabel } from "./searchParse";
 
 /* Turns a finished tool call into the data a card draws, or null.
 
@@ -132,7 +132,7 @@ export function stagePanel(message: Message | undefined): Panel | null {
   if (!results) return null;
   return {
     kind: "list",
-    title: `Results for “${clean(search.args?.query)}”`,
+    title: `Results for “${clean(searchLabel(search.args))}”`,
     items: results.map((r) => ({ title: r.title, detail: hostOf(r.url), href: r.url })),
   };
 }
