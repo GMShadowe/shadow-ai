@@ -1,7 +1,9 @@
 """Web tools: search the web, and read a page as plain text."""
 
+import json
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
 
 import netguard
@@ -56,9 +58,61 @@ def _text_search(ddgs, query: str) -> list[dict]:
     return []
 
 
-def web_search(query: str) -> str:
+MAX_QUERIES = 4
+MAX_PAGES = 3
+# Search engines rate-limit a burst: three searches sent in the same instant
+# all came back empty where one alone answered. Starts are spread a little.
+STAGGER = 0.4
+
+
+def _as_list(single, many, limit: int) -> list[str]:
+    """One value or a list of them, as the model sent it: a list, a JSON list
+    in a string, or one string. Blanks and repeats go."""
+    items = many if many is not None else single
+    if isinstance(items, str):
+        text = items.strip()
+        if text.startswith("["):
+            try:
+                items = json.loads(text)
+            except ValueError:
+                items = [text]
+        else:
+            items = [text]
+    out = []
+    for item in items or []:
+        item = str(item).strip()
+        if item and item not in out:
+            out.append(item)
+    return out[:limit]
+
+
+def _together(fn, items: list[str], header) -> str:
+    """Runs fn on every item at once and prints each result under its own
+    header, in the order asked."""
+    if len(items) == 1:
+        return fn(items[0])
+    def staggered(pair):
+        index, item = pair
+        time.sleep(index * STAGGER)
+        return fn(item)
+
+    with ThreadPoolExecutor(max_workers=len(items)) as pool:
+        results = list(pool.map(staggered, enumerate(items)))
+    return "\n\n".join(f"{header(item)}\n{result}" for item, result in zip(items, results))
+
+
+def web_search(query: str = "", queries=None) -> str:
+    """Several searches run at the same time, so a question with parts takes
+    one step instead of one step per part."""
     if offline():
         return OFFLINE
+    wanted = _as_list(query, queries, MAX_QUERIES)
+    if not wanted:
+        return "Error: give web_search at least one query."
+    return _together(_search_one, wanted, lambda q: f'Results for "{q}":')
+
+
+def _search_one(query: str) -> str:
     try:
         from ddgs import DDGS
     except ImportError:
@@ -84,14 +138,38 @@ MAX_PAGE_BYTES = 2_000_000
 MAX_RESPONSE_BYTES = 1_000_000
 
 
-def fetch_url(url: str) -> str:
+SHADOW_HEADERS = {"User-Agent": "Shadow/0.1"}
+# Bot defences differ by site and by the minute: one college site refused
+# Shadow's agent and took a browser's, another did the opposite. A refusal
+# gets one more try as a browser.
+BROWSER_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+                  "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+}
+REFUSED = {403, 429}
+
+
+def fetch_url(url: str = "", urls=None) -> str:
+    """Up to three pages read at the same time. With several, each is cut
+    shorter so they fit together."""
     if offline():
         return OFFLINE
+    wanted = _as_list(url, urls, MAX_PAGES)
+    if not wanted:
+        return "Error: give fetch_url a url."
+    limit = MAX_PAGE_TEXT if len(wanted) == 1 else MAX_PAGE_TEXT * 2 // 3
+    return _together(lambda u: _fetch_one(u, limit), wanted, lambda u: f"Page {u}:")
+
+
+def _fetch_one(url: str, limit: int) -> str:
     if not isinstance(url, str) or not url.startswith(("http://", "https://")):
         return "Error: URL must start with http:// or https://"
     try:
-        resp = netguard.request("GET", url, headers={"User-Agent": "Shadow/0.1"},
-                                max_bytes=MAX_PAGE_BYTES, timeout=15)
+        resp = netguard.request("GET", url, headers=SHADOW_HEADERS, max_bytes=MAX_PAGE_BYTES, timeout=15)
+        if resp.status in REFUSED:
+            resp = netguard.request("GET", url, headers=BROWSER_HEADERS, max_bytes=MAX_PAGE_BYTES, timeout=15)
     except netguard.Blocked as e:
         return f"Blocked: {e}. fetch_url only reads public web pages."
     except Exception as e:
@@ -99,7 +177,7 @@ def fetch_url(url: str) -> str:
     if resp.status >= 400:
         return f"Error fetching {url}: the site answered HTTP {resp.status}."
 
-    return readable(resp.text())
+    return readable(resp.text(), limit)
 
 
 MAX_PAGE_TEXT = 6000
@@ -175,7 +253,7 @@ def _tidy(parts: list[str]) -> str:
     return "\n".join(lines)
 
 
-def readable(html: str) -> str:
+def readable(html: str, limit: int = MAX_PAGE_TEXT) -> str:
     parser = _Readable()
     try:
         parser.feed(html)
@@ -188,7 +266,7 @@ def readable(html: str) -> str:
     if not text:
         return f"{title}\n\n(page had no readable text)" if title else "(page had no readable text)"
     out = f"{title}\n\n{text}" if title else text
-    return out[:MAX_PAGE_TEXT] + ("\n[page cut off here]" if len(out) > MAX_PAGE_TEXT else "")
+    return out[:limit] + ("\n[page cut off here]" if len(out) > limit else "")
 
 
 def http_request(url: str, method: str = "GET", body: str = "") -> str:
