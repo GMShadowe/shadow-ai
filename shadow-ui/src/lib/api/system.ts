@@ -78,3 +78,9 @@ export const getTask = (tid: string) => request(`/tasks/${enc(tid)}`, "Couldn't 
 export const stopTask = (tid: string) => request(`/tasks/${enc(tid)}/stop`, "Couldn't stop that task", { method: "POST" });
 export const dismissTask = (tid: string) =>
   request(`/tasks/${enc(tid)}`, "Couldn't clear that task", { method: "DELETE" });
+
+/* The newspaper: today's issue, the archive, and making a new one (a
+   background task). */
+export const getNewspaper = () => request("/newspaper", "Couldn't load the paper");
+export const getNewspaperIssue = (date: string) => request(`/newspaper/${enc(date)}`, "Couldn't load that issue");
+export const makeNewspaper = (chat: string | null) => send("POST", "/newspaper", { chat }, "Couldn't start the paper");

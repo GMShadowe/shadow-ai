@@ -27,7 +27,7 @@ function ended(task: Json) {
 
 /* What this chat left running, under the conversation: a chip per task with
    its state, port and clock; one opens to show its output as it arrives. */
-export default function TaskTray({ chatId, busy }: { chatId: string; busy: boolean }) {
+export default function TaskTray({ chatId, busy, onOpenPaper }: { chatId: string; busy: boolean; onOpenPaper?: () => void }) {
   const [list, setList] = useState<Json[]>([]);
   const [open, setOpen] = useState<string | null>(null);
   const [detail, setDetail] = useState<Json>(null);
@@ -147,7 +147,11 @@ export default function TaskTray({ chatId, busy }: { chatId: string; busy: boole
             >
               <button
                 type="button"
-                onClick={() => setOpen(open === task.id ? null : task.id)}
+                onClick={() =>
+                  task.kind === "newspaper" && task.status === "exited" && onOpenPaper
+                    ? onOpenPaper()
+                    : setOpen(open === task.id ? null : task.id)
+                }
                 aria-expanded={open === task.id}
                 className="flex min-w-0 items-center gap-1.5 rounded-full text-left enabled:active:scale-[0.98]"
                 title={`${task.title} · ${ended(task)}`}
@@ -155,7 +159,11 @@ export default function TaskTray({ chatId, busy }: { chatId: string; busy: boole
                 <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT[task.status] ?? "bg-ink-muted"}`} />
                 <span className="max-w-[22ch] truncate font-mono text-[11.5px] text-ink/90">{task.title}</span>
                 <span className="shrink-0 font-mono text-[11px] tabular-nums text-ink-muted">
-                  {task.status === "running" ? clock(now / 1000 - task.started) : ended(task)}
+                  {task.status === "running"
+                    ? clock(now / 1000 - task.started)
+                    : task.kind === "newspaper" && task.status === "exited"
+                      ? "ready · open"
+                      : ended(task)}
                 </span>
               </button>
               {(task.ports ?? []).map((port: number) => (
