@@ -60,3 +60,13 @@ export async function speak(text: string, signal?: AbortSignal) {
 }
 
 export const getTtsStatus = () => request("/tts/status", "Couldn't check the voice");
+
+/* The mail account. The password only ever goes *to* the brain; it comes back
+   as a hint like "…abcd". Saving signs in first, so a wrong password stores
+   nothing. */
+export const getConnectors = () => request("/connectors", "Couldn't load connectors");
+export const saveMailAccount = (body: unknown) => send("PUT", "/connectors/mail", body, "Couldn't add that mail account");
+export const testMailAccount = () =>
+  request("/connectors/mail/test", "Couldn't reach your mail server", { method: "POST" });
+export const removeMailAccount = () =>
+  request("/connectors/mail", "Couldn't remove the mail account", { method: "DELETE" });
