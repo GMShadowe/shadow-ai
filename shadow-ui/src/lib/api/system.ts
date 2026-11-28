@@ -70,3 +70,17 @@ export const testMailAccount = () =>
   request("/connectors/mail/test", "Couldn't reach your mail server", { method: "POST" });
 export const removeMailAccount = () =>
   request("/connectors/mail", "Couldn't remove the mail account", { method: "DELETE" });
+
+/* Background tasks a chat started: shell commands left running, finished
+   ones with how they ended. */
+export const getChatTasks = (cid: string) => request(`/conversations/${enc(cid)}/tasks`, "Couldn't load background tasks");
+export const getTask = (tid: string) => request(`/tasks/${enc(tid)}`, "Couldn't read that task");
+export const stopTask = (tid: string) => request(`/tasks/${enc(tid)}/stop`, "Couldn't stop that task", { method: "POST" });
+export const dismissTask = (tid: string) =>
+  request(`/tasks/${enc(tid)}`, "Couldn't clear that task", { method: "DELETE" });
+
+/* The newspaper: today's issue, the archive, and making a new one (a
+   background task). */
+export const getNewspaper = () => request("/newspaper", "Couldn't load the paper");
+export const getNewspaperIssue = (date: string) => request(`/newspaper/${enc(date)}`, "Couldn't load that issue");
+export const makeNewspaper = (chat: string | null) => send("POST", "/newspaper", { chat }, "Couldn't start the paper");

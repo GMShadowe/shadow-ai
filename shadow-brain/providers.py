@@ -95,11 +95,14 @@ def keep_alive() -> str:
 
 
 def ollama_chat(model: str, messages: list[dict], schemas=None, temperature: float | None = None,
-                stream: bool = False):
+                stream: bool = False, fmt: dict | None = None):
+    """fmt is a JSON schema the reply must follow (Ollama's structured output)."""
     kwargs = {"model": model, "messages": messages, "think": False, "stream": stream,
               "options": ollama_options(temperature), "keep_alive": keep_alive()}
     if schemas:
         kwargs["tools"] = schemas
+    if fmt:
+        kwargs["format"] = fmt
     return ollama_client().chat(**kwargs)
 
 

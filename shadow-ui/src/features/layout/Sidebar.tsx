@@ -9,6 +9,7 @@ import {
   GearIcon,
   LogoMark,
   MicIcon,
+  NewspaperIcon,
   PencilIcon,
   SearchIcon,
   SidebarIcon,
@@ -288,6 +289,8 @@ interface SidebarProps {
   conversations: Conversation[];
   activeId: string;
   voiceOpen: boolean;
+  paperOpen?: boolean;
+  onNewspaper?: () => void;
   assistantName: string;
   modelLabel?: string;
   connected: boolean;
@@ -317,6 +320,8 @@ export default function Sidebar({
   conversations,
   activeId,
   voiceOpen,
+  paperOpen = false,
+  onNewspaper,
   assistantName,
   modelLabel,
   connected,
@@ -461,6 +466,9 @@ export default function Sidebar({
           <NavRow icon={ComposeIcon} label="New chat" keys={`${modKey} ⇧ O`} onClick={done(onNew)} expanded={expanded} />
           <NavRow icon={SearchIcon} label="Search chats" keys={`${modKey} K`} onClick={done(onSearch)} expanded={expanded} />
           <NavRow icon={MicIcon} label="Voice mode" onClick={done(onVoice)} expanded={expanded} active={voiceOpen} />
+          {onNewspaper && (
+            <NavRow icon={NewspaperIcon} label="Newspaper" onClick={done(onNewspaper)} expanded={expanded} active={paperOpen} />
+          )}
           <NavRow icon={AssistantIcon} label="Assistants" onClick={done(onAssistants)} expanded={expanded} />
         </nav>
 
