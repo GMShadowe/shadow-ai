@@ -3,6 +3,7 @@ import type { Json } from "@/lib/api/client";
 import { addCalendar, removeCalendar, testCalendar } from "@/lib/api";
 import { CalendarIcon } from "@/components/icons";
 import { GroupTitle, Note, Row, SmallButton } from "./controls";
+import CalendarAppSource from "./CalendarAppSource";
 
 const FIELD =
   "mt-0.5 w-full rounded-md border border-line bg-panel-alt px-2.5 py-1.5 text-[13px] text-ink placeholder:text-ink-muted focus:border-signal focus:outline-none";
@@ -30,12 +31,14 @@ export default function CalendarConnector({
   help,
   max,
   offline,
+  calendarApp,
 }: {
   initial: Json[];
   problem: string | null;
   help: Record<string, string>;
   max: number;
   offline: boolean;
+  calendarApp?: Json;
 }) {
   const [held, setHeld] = useState<Json[]>(initial);
   const [statuses, setStatuses] = useState<Record<string, Json>>({});
@@ -70,12 +73,14 @@ export default function CalendarConnector({
     <div>
       <GroupTitle>Calendars</GroupTitle>
       <Note>
-        Shadow reads your calendars through their private iCal address, straight from the calendar's server, so it can
-        tell you what's on and when you're free. Anyone with that address can read the calendar, so Shadow keeps it in a
-        file only you can open and never shows it again. On a Mac, Shadow can also add, move and delete events in these
-        same calendars through the Calendar app, if their account is added there, and asks you before every change. With a model that sends
-        the conversation out, calendars are off.
+        {calendarApp?.available
+          ? "Shadow reads and changes your calendars through the Mac's Calendar app, so any account added to this Mac works with nothing to paste, and asks you before every change. You can also add a calendar by its private iCal link, read straight from its server."
+          : "Shadow reads your calendars through their private iCal link, straight from the calendar's server, so it can tell you what's on and when you're free."}{" "}
+        Anyone with an iCal link can read that calendar, so Shadow keeps it in a file only you can open and never shows it
+        again. With a model that sends the conversation out, calendars are off.
       </Note>
+
+      {calendarApp?.available && <CalendarAppSource initial={calendarApp} />}
 
       {problem && <div className="mt-2 text-xs text-danger">{problem}</div>}
 
@@ -119,7 +124,7 @@ export default function CalendarConnector({
           <SmallButton disabled={offline} onClick={() => setAdding(true)}>
             <span className="flex items-center gap-1.5">
               <CalendarIcon width={14} height={14} />
-              {held.length ? "Add another calendar" : "Add a calendar"}
+              {held.length ? "Add another calendar by link" : "Add a calendar by link"}
             </span>
           </SmallButton>
           {offline && <div className="mt-1.5 text-[11px] text-ink-muted">Turn offline mode off to add one.</div>}
