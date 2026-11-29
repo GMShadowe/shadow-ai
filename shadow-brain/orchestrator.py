@@ -367,6 +367,13 @@ DISPLAY_NOTES = {
         "message or a tool result this turn; if they are approximate, say so in the title. "
         "Then reply in a sentence or two - don't list the numbers again."
     ),
+    "show_quiz": (
+        "The user wants a quiz. If they named a file or a link, read it first and take every question "
+        "and answer from it, with its name as source. Otherwise ask only about facts you are sure of. "
+        "Make 5 questions unless they asked for a number, each with one clearly right option, and put "
+        "it on their screen with show_quiz. Then say in one sentence that it's ready - never write the "
+        "questions or answers in your reply."
+    ),
     "show_images": (
         "The user asked to see pictures. Call show_images with a short search query, then reply in "
         "one sentence. You can't see the pictures, so don't describe them."

@@ -101,3 +101,8 @@ export const rateReply = ({ conversationId, messageId, rating, reasonCode, reaso
     },
     "Couldn't save that rating",
   );
+
+/* The options picked on a quiz card, by the call's place in the reply's
+   tools, so a reopened chat shows what was answered. */
+export const saveQuizAnswers = (messageId: string, index: number, answers: (number | null)[]) =>
+  send("POST", `/messages/${enc(messageId)}/quiz`, { index, answers }, "Couldn't save your answers");

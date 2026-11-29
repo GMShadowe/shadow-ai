@@ -2,8 +2,9 @@ import type { Panel } from "../panels";
 import ChartCard from "./ChartCard";
 import ImagesCard from "./ImagesCard";
 import ListCard from "./ListCard";
+import QuizCard, { type QuizPlace } from "./QuizCard";
 
-export default function DisplayCard({ panel }: { panel: Panel | null }) {
+export default function DisplayCard({ panel, place }: { panel: Panel | null; place?: QuizPlace }) {
   if (!panel) return null;
   switch (panel.kind) {
     case "list":
@@ -12,5 +13,7 @@ export default function DisplayCard({ panel }: { panel: Panel | null }) {
       return <ChartCard panel={panel} />;
     case "images":
       return <ImagesCard panel={panel} />;
+    case "quiz":
+      return <QuizCard panel={panel} place={place} />;
   }
 }

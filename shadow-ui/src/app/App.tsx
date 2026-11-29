@@ -334,6 +334,7 @@ export default function App() {
                       onEdit={runner.editLast}
                       onRate={runner.rate}
                       onOpenSettings={openSettings}
+                      onAsk={(text) => runner.send(text)}
                     />
                   </div>
 

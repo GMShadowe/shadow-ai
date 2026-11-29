@@ -156,6 +156,7 @@ interface MessageListProps {
   onEdit: (text: string) => void;
   onRate: (messageId: string, payload: { rating: Rating; reasonCode: string | null; reason: string }) => Promise<void>;
   onOpenSettings: (section?: string) => void;
+  onAsk?: (text: string) => void;
 }
 
 export default function MessageList({
@@ -168,6 +169,7 @@ export default function MessageList({
   onEdit,
   onRate,
   onOpenSettings,
+  onAsk,
 }: MessageListProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
@@ -298,6 +300,7 @@ export default function MessageList({
               onEdit={onEdit}
               onRate={(payload) => onRate(m.id, payload)}
               onOpenSettings={onOpenSettings}
+              onAsk={onAsk}
             />
           </div>
         ))}
