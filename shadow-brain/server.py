@@ -26,6 +26,7 @@ from orchestrator import handle_turn, stream_turn, LOG_PATH
 import cool
 import custom
 import tasks as background_tasks
+from connectors import calendar_app, calendars
 from connectors import mail as mail_account
 import providers
 import export
@@ -63,6 +64,7 @@ TOOL_GROUPS = {
     "Web": ["web_search", "fetch_url", "http_request", "show_images"],
     "Screen": ["show_list", "show_chart", "show_quiz"],
     "Mail": ["mail_search", "mail_read", "mail_draft", "mail_send"],
+    "Calendar": ["calendar_events", "calendar_add", "calendar_move", "calendar_delete"],
     "Self": ["about_me", "calculate"],
 }
 
@@ -880,7 +882,47 @@ def connectors():
         problem = None
     except mail_account.MailError as e:
         account, problem = None, str(e)
-    return {"mail": account, "mail_problem": problem, "mail_presets": _mail_presets()}
+    try:
+        held, calendar_problem = calendars.public(), None
+    except calendars.CalendarError as e:
+        held, calendar_problem = [], str(e)
+    return {"mail": account, "mail_problem": problem, "mail_presets": _mail_presets(),
+            "calendars": held, "calendar_problem": calendar_problem, "calendar_help": calendars.HELP,
+            "max_calendars": calendars.MAX_CALENDARS, "calendar_app": _calendar_app()}
+
+
+def _calendar_app() -> dict:
+    try:
+        return {**calendars.app_config(), "available": calendar_app.available()}
+    except calendars.CalendarError as e:
+        return {"on": False, "names": None, "default": "", "available": calendar_app.available(), "problem": str(e)}
+
+
+@app.get("/connectors/calendar-app")
+def calendar_app_calendars():
+    """The Mac's calendars, for picking which Shadow reads. Asking makes macOS
+    show its Automation prompt the first time."""
+    if not calendar_app.available():
+        raise HTTPException(status_code=400, detail="The Calendar app is only on a Mac.")
+    try:
+        return {"calendars": calendar_app.list_calendars()}
+    except calendar_app.AppError as e:
+        raise HTTPException(status_code=400, detail=str(e)[:1].upper() + str(e)[1:]) from e
+
+
+class CalendarAppRequest(BaseModel):
+    on: bool
+    names: list[str] | None = None
+    default: str = ""
+
+
+@app.put("/connectors/calendar-app")
+def set_calendar_app(body: CalendarAppRequest):
+    try:
+        calendars.set_app(body.on, body.names, body.default)
+    except calendars.CalendarError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    return {"calendar_app": _calendar_app()}
 
 
 @app.put("/connectors/mail")
@@ -911,6 +953,42 @@ def test_mail():
 def remove_mail():
     mail_account.remove()
     return {"mail": None}
+
+
+class CalendarRequest(BaseModel):
+    name: str | None = None
+    url: str
+
+
+@app.post("/connectors/calendars")
+def add_calendar(body: CalendarRequest):
+    """Reads the calendar first and stores nothing that can't be read."""
+    if offline():
+        raise HTTPException(status_code=403, detail="Blocked: offline mode is on, so Shadow can't read the "
+                                                    "calendar. Turn it off in Settings - Privacy to add one.")
+    try:
+        held, status = calendars.add(body.name or "", body.url)
+    except calendars.CalendarError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    return {"calendars": held, "status": status}
+
+
+@app.post("/connectors/calendars/{cid}/test")
+def test_calendar(cid: str):
+    if offline():
+        raise HTTPException(status_code=403, detail="Blocked: offline mode is on.")
+    try:
+        return {"status": calendars.check(cid)}
+    except calendars.CalendarError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@app.delete("/connectors/calendars/{cid}")
+def remove_calendar(cid: str):
+    try:
+        return {"calendars": calendars.remove(cid)}
+    except calendars.CalendarError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
 
 @app.get("/models/custom")

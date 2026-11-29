@@ -28,6 +28,17 @@ def data_dir(tmp_path, monkeypatch):
     # Cool mode follows the machine when unset; the tests mustn't.
     import cool
     monkeypatch.setattr(cool, "_default", False)
+    # The real Calendar app holds the user's own events. A test that wants
+    # it turns it on and stubs what it answers.
+    from connectors import calendar_app
+
+    def no_calendar_app(*args, **kwargs):
+        raise AssertionError("a test reached the real Calendar app")
+
+    monkeypatch.setattr(calendar_app, "available", lambda: False)
+    monkeypatch.setattr(calendar_app, "_run", no_calendar_app)
+    from tools import mac_calendar
+    monkeypatch.setattr(mac_calendar, "_run", no_calendar_app)
     return data
 
 
