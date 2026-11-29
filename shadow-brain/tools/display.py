@@ -1,5 +1,5 @@
 """Things Shadow puts on screen when the user asks to see them: a list, a
-chart, pictures.
+chart, pictures, a quiz.
 
 The data travels as data. The model passes items and numbers as tool
 arguments, they are checked here, and the UI draws the card from those same
@@ -20,6 +20,9 @@ from tools.state import offline
 MAX_ITEMS = 30
 MAX_POINTS = 24
 MAX_IMAGES = 6
+MAX_QUESTIONS = 10
+MAX_OPTIONS = 5
+LETTER_RE = re.compile(r"^\(?([A-Ea-e])[).:]?$")
 
 SHOWN = ("It is on the user's screen now. Don't repeat it in your reply: say in a sentence "
          "or two what it shows, or answer their question about it.")
@@ -101,6 +104,71 @@ def show_chart(title: str, labels, values, unit: str = "", kind: str = "bar") ->
         return f"Error: {e}."
     kind = kind if kind in ("bar", "line") else "bar"
     return f"Shown: a {kind} chart titled \"{_text(title, 120)}\" with {len(points)} points. {SHOWN}"
+
+
+def _listed(value, name: str) -> list:
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except json.JSONDecodeError:
+            raise ValueError(f"{name} must be a list")
+    if not isinstance(value, list):
+        raise ValueError(f"{name} must be a list")
+    return value
+
+
+def answer_index(answer, options: list[str]) -> int | None:
+    """Which option the answer names: its text, or its letter (A, b), c:).
+    A bare number is refused, because 1 could mean the first or the second."""
+    text = _text(answer, 300)
+    if not text or isinstance(answer, (int, float)):
+        return None
+    lowered = [o.lower() for o in options]
+    if text.lower() in lowered:
+        return lowered.index(text.lower())
+    letter = LETTER_RE.match(text)
+    if letter and ord(letter.group(1).upper()) - 65 < len(options):
+        return ord(letter.group(1).upper()) - 65
+    return None
+
+
+def quiz_questions(questions) -> list[dict]:
+    """Questions as [{question, options, answer, explain}], answer being the
+    index of the right option. Raises ValueError the model can act on."""
+    questions = _listed(questions, "questions")
+    if not questions:
+        raise ValueError("questions must be a non-empty list of {question, options, answer, explain}")
+    out = []
+    for n, q in enumerate(questions[:MAX_QUESTIONS], 1):
+        if not isinstance(q, dict):
+            raise ValueError(f"question {n} must be an object with question, options and answer")
+        question = _text(q.get("question"), 300)
+        options = [_text(o, 160) for o in _listed(q.get("options"), f"question {n}'s options")][:MAX_OPTIONS]
+        options = [o for o in options if o]
+        if not question:
+            raise ValueError(f"question {n} has no question text")
+        if len(options) < 2:
+            raise ValueError(f"question {n} needs at least 2 options")
+        if len({o.lower() for o in options}) != len(options):
+            raise ValueError(f"question {n} has the same option twice")
+        right = answer_index(q.get("answer"), options)
+        if right is None:
+            raise ValueError(f"question {n}'s answer must be the exact text of one of its options, "
+                             f"got {q.get('answer')!r}")
+        out.append({"question": question, "options": options, "answer": right,
+                    "explain": _text(q.get("explain"), 300)})
+    return out
+
+
+def show_quiz(title: str, questions, source: str = "") -> str:
+    try:
+        rows = quiz_questions(questions)
+    except ValueError as e:
+        return f"Error: {e}."
+    return (f"Shown: a quiz titled \"{_text(title, 120)}\" with {len(rows)} questions. It is on the user's "
+            "screen now, with the answers hidden until they pick one. Don't write the questions or the "
+            "answers in your reply: say in a sentence that it's ready. When they finish, the card can send "
+            "you their score and the ones they missed.")
 
 
 def show_images(query: str, count: int = 4) -> str:

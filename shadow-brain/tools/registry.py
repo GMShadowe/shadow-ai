@@ -20,6 +20,9 @@ LIST_ITEMS = {"type": "array", "items": {"type": "object", "properties": {
     "title": S, "detail": S}, "required": ["title"]}}
 STRINGS = {"type": "array", "items": S}
 NUMBERS = {"type": "array", "items": {"type": "number"}}
+QUIZ_QUESTIONS = {"type": "array", "items": {"type": "object", "properties": {
+    "question": S, "options": STRINGS, "answer": S, "explain": S},
+    "required": ["question", "options", "answer"]}}
 
 
 def _tool(fn, schema, danger="safe", preview=None, session=False):
@@ -92,6 +95,11 @@ TOOLS = {
         _schema("show_list", "Put a list on the user's screen. Use it when they ask for a list. Each item has a "
                 "short title and a one-line detail. Only real items you know or got from a tool.",
                 {"title": S, "items": LIST_ITEMS}, ["title", "items"])),
+    "show_quiz": _tool(display.show_quiz,
+        _schema("show_quiz", "Put a multiple-choice quiz on the user's screen. Each question has 2 to 4 "
+                "options, answer is the exact text of the right option, explain is one line on why. "
+                "source names where the questions came from (a file, a page), empty if from your own knowledge.",
+                {"title": S, "questions": QUIZ_QUESTIONS, "source": S}, ["title", "questions"])),
     "show_chart": _tool(display.show_chart,
         _schema("show_chart", "Put a chart on the user's screen. labels and values must be the same length. "
                 "kind is 'bar' to compare things or 'line' for change over time. Only real numbers.",

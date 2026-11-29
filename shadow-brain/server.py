@@ -44,7 +44,7 @@ from settings import SettingsError, get_settings, update_settings
 from tools.state import default_state, offline, tool_state
 from hardware import fits, get_hardware, recommend_tier
 from adapters.registry import list_adapters
-from tools import shell
+from tools import display, shell
 from tools.registry import TOOLS
 
 from memory import long_term, saver
@@ -61,7 +61,7 @@ TOOL_GROUPS = {
               "list_dir", "find_files", "search_text"],
     "Computer": ["run_command", "kill_process", "open_app", "system_info", "media"],
     "Web": ["web_search", "fetch_url", "http_request", "show_images"],
-    "Screen": ["show_list", "show_chart"],
+    "Screen": ["show_list", "show_chart", "show_quiz"],
     "Mail": ["mail_search", "mail_read", "mail_draft", "mail_send"],
     "Self": ["about_me", "calculate"],
 }
@@ -271,6 +271,11 @@ class FeedbackRequest(BaseModel):
     rating: str | None = None       # "up", "down", or null to clear it
     reason_code: str | None = None  # only meaningful on a dislike
     reason: str = ""
+
+
+class QuizAnswers(BaseModel):
+    index: int
+    answers: list[int | None]
 
 
 class PermissionAnswer(BaseModel):
@@ -1550,6 +1555,29 @@ def rate_reply(body: FeedbackRequest):
         "rating_reason_label": feedback.REASONS.get(body.reason_code or "") or None,
     })
     return {"ok": True, "rating": body.rating, "stored": record is not None, "stats": feedback.stats()}
+
+
+@app.post("/messages/{mid}/quiz")
+def save_quiz_answers(mid: str, body: QuizAnswers):
+    """The options picked on a quiz card, kept in the reply's meta so a
+    reopened chat shows what was answered instead of a fresh quiz."""
+    message = storage.get_message(mid)
+    if message is None:
+        raise HTTPException(status_code=404, detail="That reply isn't saved yet. Try again in a moment.")
+    tools = message["meta"].get("tools") or []
+    call = tools[body.index] if 0 <= body.index < len(tools) else None
+    if not call or call.get("name") != "show_quiz":
+        raise HTTPException(status_code=400, detail="There's no quiz at that place in this reply.")
+    try:
+        questions = display.quiz_questions((call.get("args") or {}).get("questions"))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=f"That quiz couldn't be read: {e}.") from e
+    if len(body.answers) > len(questions) or any(
+            a is not None and not 0 <= a < len(q["options"]) for a, q in zip(body.answers, questions)):
+        raise HTTPException(status_code=400, detail="Those answers don't fit this quiz.")
+    saved = {**(message["meta"].get("quiz") or {}), str(body.index): body.answers}
+    storage.update_message(mid, meta_patch={"quiz": saved})
+    return {"ok": True, "quiz": saved}
 
 
 @app.get("/feedback")
