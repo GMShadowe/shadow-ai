@@ -62,8 +62,6 @@ def feed(monkeypatch):
         return netguard.Response(status=200, url=url, body=body)
 
     monkeypatch.setattr(netguard, "request", request)
-    from tools import mac_calendar
-    monkeypatch.setattr(mac_calendar, "app_names", lambda: ["Work", "Home"])
     monkeypatch.setenv("TZ", "Asia/Kolkata")
     import time
     time.tzset()
@@ -82,10 +80,12 @@ def test_repeating_events_are_expanded_and_cancelled_ones_dropped(feed):
 
 
 def test_adding_says_whether_this_mac_can_change_it(feed, monkeypatch):
-    monkeypatch.setattr("platform.system", lambda: "Darwin")
+    from connectors import calendar_app
+    monkeypatch.setattr(calendar_app, "available", lambda: True)
+    monkeypatch.setattr(calendar_app, "list_calendars", lambda: [{"name": "Work", "writable": True}])
     assert calendars.add("", URL)[1]["app_calendar"] == "Work"
     assert calendars.add("Mine", "webcal://example.com/b.ics")[1]["app_calendar"] == "Work"
-    monkeypatch.setattr("tools.mac_calendar.app_names", lambda: ["Home"])
+    monkeypatch.setattr(calendar_app, "list_calendars", lambda: [{"name": "Home", "writable": True}])
     assert "only read it" in calendars.check(calendars.public()[0]["id"])["app_problem"]
 
 
@@ -122,10 +122,11 @@ def test_the_tool_lists_a_day(feed, monkeypatch):
     assert agenda.calendar_events("someday").startswith("Error")
 
 
-def test_no_calendar_and_offline_say_so(monkeypatch):
+def test_no_calendar_and_offline_say_so(feed, monkeypatch):
     assert "Settings - Connectors" in agenda.calendar_events()
-    monkeypatch.setattr(agenda, "offline", lambda: True)
-    assert agenda.calendar_events().startswith("Blocked: offline mode")
+    calendars.add("", URL)
+    monkeypatch.setattr("tools.state.offline", lambda: True)
+    assert "Work: offline mode is on" in agenda.calendar_events()
 
 
 def test_calendar_phrases_route_to_calendar():

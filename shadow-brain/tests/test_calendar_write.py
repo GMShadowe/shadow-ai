@@ -11,26 +11,30 @@ from memory.short_term import ShortTermMemory
 from orchestrator import gate_for_web, handle_turn
 from router.classifier import _explicit_routes
 from tests.helpers import quiet_turn
-from connectors import calendars
+from connectors import calendar_app, calendars
 from tools import mac_calendar as cal
 from tools.state import DANGEROUS_DEFAULT_ASK
 
 TODAY = date(2026, 11, 29)
+REAL_RUN = cal._run
 
 
 @pytest.fixture
-def calendar_app(monkeypatch):
+def mac_app(monkeypatch):
     runs = []
     answer = {"code": 0, "out": "Work", "err": ""}
 
     def run(args, input=None, **kwargs):
-        if input == cal.NAMES:
-            return types.SimpleNamespace(returncode=0, stdout=answer["names"], stderr="")
         runs.append({"args": args, "script": input})
         return types.SimpleNamespace(returncode=answer["code"], stdout=answer["out"], stderr=answer["err"])
 
-    answer["names"] = "Calendar\nme@gmail.com\nHome"
+    answer["names"] = ["Calendar", "me@gmail.com", "Home"]
+    monkeypatch.setattr(cal, "_run", REAL_RUN)
+    monkeypatch.setattr(calendar_app, "available", lambda: True)
+    monkeypatch.setattr(calendar_app, "list_calendars",
+                        lambda: [{"name": n, "writable": True} for n in answer["names"]] + [{"name": "Holidays", "writable": False}])
     calendars._save([{"id": "a1", "name": "Work", "url": "https://e.com/a.ics", "source": "me@gmail.com"}])
+    calendars.set_app(False, None, "")
 
     monkeypatch.setattr(cal.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(cal.subprocess, "run", run)
@@ -48,8 +52,8 @@ def test_times_are_read_the_ways_the_model_writes_them():
         cal._moment("2026-12-02 25:00", TODAY)
 
 
-def test_the_models_words_are_arguments_never_script(calendar_app):
-    runs, _ = calendar_app
+def test_the_models_words_are_arguments_never_script(mac_app):
+    runs, _ = mac_app
     title = 'Lunch" & (do shell script "id") & "'
     said = cal.calendar_add(title, "tomorrow 13:00", calendar="Work")
     assert said.startswith("Added") and "Mon 30 Nov 13:00-14:00" in said
@@ -58,23 +62,23 @@ def test_the_models_words_are_arguments_never_script(calendar_app):
     assert sent["args"][2:] == ["me@gmail.com", title, "2026", "11", "30", "46800", "2026", "11", "30", "50400", "0", "", ""]
 
 
-def test_a_day_alone_is_an_all_day_event(calendar_app):
-    runs, _ = calendar_app
+def test_a_day_alone_is_an_all_day_event(mac_app):
+    runs, _ = mac_app
     said = cal.calendar_add("Holiday", "2026-12-24", end="2026-12-25")
     assert "Thu 24 Dec to Fri 25 Dec, all day" in said
     assert runs[0]["args"][2:] == ["me@gmail.com", "Holiday", "2026", "12", "24", "0", "2026", "12", "26", "0", "1", "", ""]
 
 
-def test_bad_times_never_reach_calendar(calendar_app):
-    runs, _ = calendar_app
+def test_bad_times_never_reach_calendar(mac_app):
+    runs, _ = mac_app
     assert cal.calendar_add("x", "tomorrow 15:00", end="14:00").startswith("Error: the end must be after")
     assert cal.calendar_add("", "tomorrow 15:00").startswith("Error")
     assert cal.calendar_move("x", "today", "friday").startswith("Error: new_start needs a time")
     assert runs == []
 
 
-def test_calendars_answers_are_explained(calendar_app):
-    _, answer = calendar_app
+def test_calendars_answers_are_explained(mac_app):
+    _, answer = mac_app
     answer.update(code=1, err="execution error: NOTFOUND (-2700)")
     assert "calendar_events" in cal.calendar_delete("Dentist", "tuesday")
     answer.update(err="execution error: MANY 10:00 Standup; 15:00 Standup;  (-2700)")
@@ -83,8 +87,8 @@ def test_calendars_answers_are_explained(calendar_app):
     assert "Automation" in cal.calendar_add("x", "tomorrow 9:00")
 
 
-def test_moving_keeps_the_length_unless_told(calendar_app):
-    runs, answer = calendar_app
+def test_moving_keeps_the_length_unless_told(mac_app):
+    runs, answer = mac_app
     answer["out"] = "Standup now 11:00-11:30"
     assert cal.calendar_move("Standup", "monday", "monday 11:00", at="10:00").startswith("Moved: Standup now 11:00")
     assert runs[0]["script"] == cal.MOVE
@@ -92,20 +96,30 @@ def test_moving_keeps_the_length_unless_told(calendar_app):
                                    "2026", "11", "30", "-1"]
 
 
-def test_writes_go_only_to_a_calendar_shadow_reads(calendar_app):
-    runs, answer = calendar_app
-    answer["names"] = "Calendar\nHome"
+def test_writes_go_only_to_a_calendar_shadow_reads(mac_app):
+    runs, answer = mac_app
+    answer["names"] = ["Calendar", "Home"]
     said = cal.calendar_add("Lunch", "tomorrow 13:00")
-    assert "isn't in the Mac's Calendar app" in said and "Internet Accounts" in said and runs == []
-    assert "isn't one of the user's calendars" in cal.calendar_add("Lunch", "tomorrow 13:00", calendar="Home")
-    calendars._save([])
-    assert "Settings - Connectors" in cal.calendar_delete("Lunch", "tomorrow")
+    assert "Internet Accounts" in said and runs == []
+    calendars.set_app(True, ["Home"], "")
+    assert "isn't a calendar Shadow can change" in cal.calendar_add("Lunch", "tomorrow 13:00", calendar="Calendar")
+    assert cal.calendar_add("Lunch", "tomorrow 13:00").startswith("Added")
+    assert runs[-1]["args"][2] == "Home"
 
 
-def test_the_card_says_what_allow_would_do():
-    calendars._save([{"id": "a1", "name": "Work", "url": "https://e.com/a.ics", "source": "me@gmail.com"}])
+def test_new_events_go_to_the_default_picked(mac_app):
+    runs, _ = mac_app
+    calendars.set_app(True, None, "Home")
+    assert cal.changeable() == ["Home", "Calendar", "me@gmail.com"]
+    cal.calendar_add("Lunch", "tomorrow 13:00")
+    assert runs[-1]["args"][2] == "Home"
+    cal.calendar_add("Lunch", "tomorrow 13:00", calendar="Work")
+    assert runs[-1]["args"][2] == "me@gmail.com"
+
+
+def test_the_card_says_what_allow_would_do(mac_app):
     assert cal.describe_add("Dentist", "2026-12-01 09:00", "09:30", location="Clinic") == \
-        'Adds "Dentist" to your Work calendar: Tue 01 Dec 09:00-09:30 at Clinic.'
+        'Adds "Dentist" to your me@gmail.com calendar: Tue 01 Dec 09:00-09:30 at Clinic.'
     assert "may be told it was cancelled" in cal.describe_delete("Dentist", "tuesday")
 
 
