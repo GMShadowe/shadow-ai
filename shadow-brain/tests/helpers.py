@@ -14,7 +14,7 @@ def redirect_data(data: str, setattr=setattr) -> None:
     import settings
     import skills
     import usage
-    from connectors import mail
+    from connectors import calendars, mail
     from tools import files, shell
 
     setattr(assistants, "ASSISTANTS_DIR", os.path.join(data, "assistants"))
@@ -30,6 +30,8 @@ def redirect_data(data: str, setattr=setattr) -> None:
     setattr(shell, "DATA_DIR", data)
     setattr(skills, "ADDED_DIR", os.path.join(data, "skills"))
     setattr(mail, "PATH", os.path.join(data, "mail.json"))
+    setattr(calendars, "PATH", os.path.join(data, "calendar.json"))
+    calendars._cache.clear()
     from newspaper import paper
     setattr(paper, "DATA_DIR", os.path.join(data, "newspaper"))
 
