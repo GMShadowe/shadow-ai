@@ -8,6 +8,7 @@ RULES = {
     "system": ["run ", "command", "terminal", "install", "open ", "launch", "app",
                "ram", "cpu", "disk", "system info", "my computer", "my mac"],
     "mail": ["email", "e-mail", "inbox", "unread", "my mail", "draft a", "reply to"],
+    "calendar": ["calendar", "my schedule", "agenda", "meeting", "am i free", "appointment"],
     "files": ["file", "folder", "directory", "rename", "move ", "organize", "read ",
               "find ", "where is", "contains"],
 }
