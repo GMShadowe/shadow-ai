@@ -39,7 +39,10 @@ EXPLICIT = {
                  "what's on tomorrow", "whats on tomorrow", "what's on this week", "my meetings", "any meetings",
                  "my next meeting", "next meeting", "am i free", "am i busy", "do i have anything",
                  "what do i have today", "what do i have tomorrow", "what do i have on", "my events",
-                 "meetings today", "meetings tomorrow", "busy tomorrow", "free tomorrow", "free on"],
+                 "meetings today", "meetings tomorrow", "busy tomorrow", "free tomorrow", "free on",
+                 "to my calendar", "in my calendar", "add an event", "create an event", "new event",
+                 "schedule a meeting", "set up a meeting", "book a meeting", "move my meeting",
+                 "cancel my meeting", "delete the event", "reschedule"],
     "files": ["what kind of file", "what type of file", "type of file is", "file type of"],
 }
 FILE_WORDS = ["file", "folder", "directory"]
