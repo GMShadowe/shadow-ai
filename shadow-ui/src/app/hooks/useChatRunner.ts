@@ -207,7 +207,7 @@ export function useChatRunner({ active, options, setActiveId, setConversations, 
     const now = Date.now();
     if (now - lastWarm.current < WARM_EVERY_MS) return;
     lastWarm.current = now;
-    warmRouter().catch((e) => console.warn("[router] couldn't warm:", (e as Error).message));
+    warmRouter(options.model).catch((e) => console.warn("[router] couldn't warm:", (e as Error).message));
   }
 
   function abortAll() {
