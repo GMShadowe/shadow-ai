@@ -210,18 +210,37 @@ def add(name: str, url: str) -> tuple[list[dict], dict]:
     if len(held) >= MAX_CALENDARS:
         raise CalendarError(f"Shadow reads up to {MAX_CALENDARS} calendars. Remove one first.")
     cal = _fetch(url)
-    entry = {"id": secrets.token_hex(4), "name": _name(name, cal), "url": url}
+    entry = {"id": secrets.token_hex(4), "name": _name(name, cal), "url": url,
+             "source": re.sub(r"\s+", " ", str(cal.get("X-WR-CALNAME") or "")).strip()[:200]}
     _save(held + [entry])
     with _lock:
         _cache[entry["id"]] = (time.monotonic(), cal)
-    return public(), {"id": entry["id"], "name": entry["name"], "next_week": _upcoming(cal)}
+    return public(), {"id": entry["id"], "name": entry["name"], "next_week": _upcoming(cal), **_on_this_mac(entry)}
+
+
+def _on_this_mac(entry: dict) -> dict:
+    """Whether the Calendar app holds this calendar, so Shadow can change it.
+    Asking makes macOS show its Automation prompt, which is the moment to."""
+    import platform
+    if platform.system() != "Darwin":
+        return {}
+    from tools import mac_calendar
+    try:
+        names = mac_calendar.app_names()
+    except mac_calendar.NoTarget as e:
+        return {"app_calendar": None, "app_problem": str(e)}
+    found = mac_calendar.match(entry, names)
+    return {"app_calendar": found,
+            "app_problem": None if found else "Not in the Mac's Calendar app, so Shadow can only read it. Add the "
+                                              "account in System Settings - Internet Accounts to change it here."}
 
 
 def check(cid: str) -> dict:
     entry = next((c for c in _load() if c["id"] == cid), None)
     if not entry:
         raise CalendarError("That calendar isn't added any more.")
-    return {"id": cid, "name": entry["name"], "next_week": _upcoming(_calendar(entry, fresh=True))}
+    return {"id": cid, "name": entry["name"], "next_week": _upcoming(_calendar(entry, fresh=True)),
+            **_on_this_mac(entry)}
 
 
 def remove(cid: str) -> list[dict]:
