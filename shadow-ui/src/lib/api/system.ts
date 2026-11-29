@@ -23,6 +23,8 @@ export const clearLog = () => request("/data/log", "Couldn't clear the log", { m
 export const listMemory = () => request("/memory", "Couldn't load memory");
 export const deleteMemory = (id: string) =>
   request(`/memory/${enc(id)}`, "Couldn't delete that memory", { method: "DELETE" });
+export const editMemory = (id: string, patch: { text?: string; core?: boolean }) =>
+  send("PATCH", `/memory/${enc(id)}`, patch, "Couldn't change that memory");
 export const clearMemory = () => request("/memory", "Couldn't clear memory", { method: "DELETE" });
 
 export const getGreetings = () => request<{ greetings?: string[] }>("/greetings", "Couldn't load greetings");
