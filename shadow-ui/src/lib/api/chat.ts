@@ -72,7 +72,8 @@ export const stopChat = (conversationId: string | null) =>
 
 /* Laya is slow for its first prediction after under a minute idle. Typing
    is the warning that a message is coming, so it gets warmed then. */
-export const warmRouter = () => send("POST", "/router/warm", undefined, "Couldn't warm the router");
+export const warmRouter = (model: string | null) =>
+  send("POST", "/router/warm", { model }, "Couldn't warm the router");
 
 export const answerPermission = (id: string, decision: string) =>
   send("POST", `/permission/${enc(id)}`, { decision }, "Couldn't send your answer");
