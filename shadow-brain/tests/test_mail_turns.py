@@ -38,4 +38,4 @@ def test_a_byok_model_gets_no_mail_tools(monkeypatch):
     fake, _ = quiet_turn(monkeypatch, "Your mail stays on this computer with this model.")
     handle_turn("check my inbox", ShortTermMemory(), tier=tier)
     assert not set(seen[0]) & {"mail_search", "mail_read", "mail_draft", "mail_send"}
-    assert "the mail tools are off" in system_text(fake.seen[0])
+    assert "the mail and calendar tools are off" in system_text(fake.seen[0])

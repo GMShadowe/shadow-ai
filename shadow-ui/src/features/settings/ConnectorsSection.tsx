@@ -3,6 +3,7 @@ import type { Json } from "@/lib/api/client";
 import { getConnectors, removeMailAccount, saveMailAccount, testMailAccount } from "@/lib/api";
 import { MailIcon } from "@/components/icons";
 import { GroupTitle, Note, Pill, Row, SmallButton } from "./controls";
+import CalendarConnector from "./CalendarConnector";
 
 const FIELD =
   "mt-0.5 w-full rounded-md border border-line bg-panel-alt px-2.5 py-1.5 text-[13px] text-ink placeholder:text-ink-muted focus:border-signal focus:outline-none";
@@ -198,6 +199,15 @@ export default function ConnectorsSection({ offline }: { offline: boolean }) {
           </div>
         </div>
       )}
+
+      <CalendarConnector
+        initial={state.calendars ?? []}
+        problem={state.calendar_problem}
+        help={state.calendar_help ?? {}}
+        max={state.max_calendars ?? 5}
+        calendarApp={state.calendar_app}
+        offline={offline}
+      />
     </div>
   );
 }
