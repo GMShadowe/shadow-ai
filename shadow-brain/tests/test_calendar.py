@@ -62,6 +62,8 @@ def feed(monkeypatch):
         return netguard.Response(status=200, url=url, body=body)
 
     monkeypatch.setattr(netguard, "request", request)
+    from tools import mac_calendar
+    monkeypatch.setattr(mac_calendar, "app_names", lambda: ["Work", "Home"])
     monkeypatch.setenv("TZ", "Asia/Kolkata")
     import time
     time.tzset()
@@ -77,6 +79,14 @@ def test_repeating_events_are_expanded_and_cancelled_ones_dropped(feed):
     assert problems == []
     assert titles == [("30 00:00", "Holiday"), ("30 10:00", "Standup"), ("01 09:00", "Dentist"),
                       ("14 10:00", "Standup")]
+
+
+def test_adding_says_whether_this_mac_can_change_it(feed, monkeypatch):
+    monkeypatch.setattr("platform.system", lambda: "Darwin")
+    assert calendars.add("", URL)[1]["app_calendar"] == "Work"
+    assert calendars.add("Mine", "webcal://example.com/b.ics")[1]["app_calendar"] == "Work"
+    monkeypatch.setattr("tools.mac_calendar.app_names", lambda: ["Home"])
+    assert "only read it" in calendars.check(calendars.public()[0]["id"])["app_problem"]
 
 
 def test_the_address_is_kept_like_a_password(feed):
