@@ -16,6 +16,9 @@ numpy==2.5.4
 # Tools
 ddgs==9.16.0
 psutil==7.2.2
+# Calendars: reading .ics feeds, with repeating events expanded.
+icalendar==7.3.2
+recurring-ical-events==3.8.2
 
 # Voice mode (speech to text). Both run locally; the whisper weights are
 # downloaded once, like an Ollama model pull.
