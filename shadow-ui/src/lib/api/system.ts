@@ -71,6 +71,15 @@ export const testMailAccount = () =>
 export const removeMailAccount = () =>
   request("/connectors/mail", "Couldn't remove the mail account", { method: "DELETE" });
 
+/* Calendars, read through their private iCal addresses. The address goes to
+   the brain once and only its host comes back. */
+export const addCalendar = (body: { name: string; url: string }) =>
+  send("POST", "/connectors/calendars", body, "Couldn't add that calendar");
+export const testCalendar = (id: string) =>
+  request(`/connectors/calendars/${encodeURIComponent(id)}/test`, "Couldn't read that calendar", { method: "POST" });
+export const removeCalendar = (id: string) =>
+  request(`/connectors/calendars/${encodeURIComponent(id)}`, "Couldn't remove that calendar", { method: "DELETE" });
+
 /* Background tasks a chat started: shell commands left running, finished
    ones with how they ended. */
 export const getChatTasks = (cid: string) => request(`/conversations/${enc(cid)}/tasks`, "Couldn't load background tasks");
