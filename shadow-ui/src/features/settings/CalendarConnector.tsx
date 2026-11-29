@@ -19,8 +19,8 @@ function upcoming(status: Json) {
   return ` · ${n === 0 ? "nothing" : n === 1 ? "1 event" : `${n} events`} in the next 7 days`;
 }
 
-/* Calendars read through their private iCal addresses. Read-only: Shadow
-   can say what's on but never change it. The address is a credential, so it
+/* Calendars read through their private iCal addresses; changes go through
+   the Mac's Calendar app in the brain, not through these. The address is a credential, so it
    goes to the brain once and only the host comes back. */
 export default function CalendarConnector({
   initial,
@@ -69,9 +69,10 @@ export default function CalendarConnector({
       <GroupTitle>Calendars</GroupTitle>
       <Note>
         Shadow reads your calendars through their private iCal address, straight from the calendar's server, so it can
-        tell you what's on and when you're free. It can't add or move anything. Anyone with that address can read the
-        calendar, so Shadow keeps it in a file only you can open and never shows it again. With a model that sends the
-        conversation out, calendars are off.
+        tell you what's on and when you're free. Anyone with that address can read the calendar, so Shadow keeps it in a
+        file only you can open and never shows it again. On a Mac, Shadow can also add, move and delete events through
+        the Calendar app, in any account you've added there, and asks you before every change. With a model that sends
+        the conversation out, calendars are off.
       </Note>
 
       {problem && <div className="mt-2 text-xs text-danger">{problem}</div>}
