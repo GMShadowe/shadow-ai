@@ -26,7 +26,7 @@ from orchestrator import handle_turn, stream_turn, LOG_PATH
 import cool
 import custom
 import tasks as background_tasks
-from connectors import calendars
+from connectors import calendar_app, calendars
 from connectors import mail as mail_account
 import providers
 import export
@@ -883,7 +883,41 @@ def connectors():
         held, calendar_problem = [], str(e)
     return {"mail": account, "mail_problem": problem, "mail_presets": _mail_presets(),
             "calendars": held, "calendar_problem": calendar_problem, "calendar_help": calendars.HELP,
-            "max_calendars": calendars.MAX_CALENDARS}
+            "max_calendars": calendars.MAX_CALENDARS, "calendar_app": _calendar_app()}
+
+
+def _calendar_app() -> dict:
+    try:
+        return {**calendars.app_config(), "available": calendar_app.available()}
+    except calendars.CalendarError as e:
+        return {"on": False, "names": None, "default": "", "available": calendar_app.available(), "problem": str(e)}
+
+
+@app.get("/connectors/calendar-app")
+def calendar_app_calendars():
+    """The Mac's calendars, for picking which Shadow reads. Asking makes macOS
+    show its Automation prompt the first time."""
+    if not calendar_app.available():
+        raise HTTPException(status_code=400, detail="The Calendar app is only on a Mac.")
+    try:
+        return {"calendars": calendar_app.list_calendars()}
+    except calendar_app.AppError as e:
+        raise HTTPException(status_code=400, detail=str(e)[:1].upper() + str(e)[1:]) from e
+
+
+class CalendarAppRequest(BaseModel):
+    on: bool
+    names: list[str] | None = None
+    default: str = ""
+
+
+@app.put("/connectors/calendar-app")
+def set_calendar_app(body: CalendarAppRequest):
+    try:
+        calendars.set_app(body.on, body.names, body.default)
+    except calendars.CalendarError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    return {"calendar_app": _calendar_app()}
 
 
 @app.put("/connectors/mail")
