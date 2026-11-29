@@ -28,6 +28,9 @@ def data_dir(tmp_path, monkeypatch):
     # Cool mode follows the machine when unset; the tests mustn't.
     import cool
     monkeypatch.setattr(cool, "_default", False)
+    # A summary timer firing mid-suite would call a real model.
+    from memory import recent
+    monkeypatch.setattr(recent, "QUIET_SECONDS", 3600)
     return data
 
 
