@@ -1,7 +1,7 @@
 """Every tool Shadow has, in one place. Each entry has the function
 to run and the schema the model sees. Adapters pick a subset."""
 
-from tools import files, shell, web, desktop, meta, display, skill_tools, calc, mail, plan, media, agenda
+from tools import files, shell, web, desktop, meta, display, skill_tools, calc, mail, plan, media, agenda, mac_calendar
 
 
 def _schema(name: str, description: str, props: dict, required: list[str]) -> dict:
@@ -130,6 +130,22 @@ TOOLS = {
                 {"start": {"type": "string", "description": "today, tomorrow, a weekday like friday, or YYYY-MM-DD"},
                  "days": {"type": "integer", "description": "how many days from start, 1 to 31 (7 for a week)"},
                  "query": {"type": "string", "description": "only events with these words, e.g. dentist"}}, [])),
+    "calendar_add": _tool(mac_calendar.calendar_add,
+        _schema("calendar_add", "Add an event to the user's calendar through the Mac's Calendar app. start is "
+                "'YYYY-MM-DD HH:MM' or like 'tomorrow 15:00'; a day alone is an all-day event. end is a time or "
+                "date and time; left out, the event is an hour long. calendar is its name, left out for the default.",
+                {"title": S, "start": S, "end": S, "calendar": S, "location": S, "notes": S}, ["title", "start"]),
+        "caution", preview=mac_calendar.describe_add),
+    "calendar_move": _tool(mac_calendar.calendar_move,
+        _schema("calendar_move", "Move an event to a new time. title and day are as calendar_events gave them; at "
+                "is its current start time when several share the title. new_end left out keeps its length.",
+                {"title": S, "day": S, "new_start": S, "new_end": S, "at": S, "calendar": S},
+                ["title", "day", "new_start"]), "caution", preview=mac_calendar.describe_move),
+    "calendar_delete": _tool(mac_calendar.calendar_delete,
+        _schema("calendar_delete", "Delete one event. title and day are as calendar_events gave them; at is its "
+                "start time when several share the title.",
+                {"title": S, "day": S, "at": S, "calendar": S}, ["title", "day"]),
+        "dangerous", preview=mac_calendar.describe_delete),
     "task_output": _tool(shell.task_output,
         _schema("task_output", "See what a background task has printed since it started, and whether it has "
                 "finished. wait (up to 25 seconds) holds on for it to finish first.",
