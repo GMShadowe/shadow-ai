@@ -1,7 +1,7 @@
 """Every tool Shadow has, in one place. Each entry has the function
 to run and the schema the model sees. Adapters pick a subset."""
 
-from tools import files, shell, web, desktop, meta, display, skill_tools, calc, mail, plan, media
+from tools import files, shell, web, desktop, meta, display, skill_tools, calc, mail, plan, media, agenda
 
 
 def _schema(name: str, description: str, props: dict, required: list[str]) -> dict:
@@ -124,6 +124,12 @@ TOOLS = {
                 "id of the message being answered, if any.",
                 {"to": S, "subject": S, "body": S, "reply_to": S}, ["to", "body"]),
         "dangerous", preview=mail.describe_send),
+    "calendar_events": _tool(agenda.calendar_events,
+        _schema("calendar_events", "Read the user's calendars: every event from a day, for a number of days, "
+                "with times, places and notes. Read-only.",
+                {"start": {"type": "string", "description": "today, tomorrow, a weekday like friday, or YYYY-MM-DD"},
+                 "days": {"type": "integer", "description": "how many days from start, 1 to 31 (7 for a week)"},
+                 "query": {"type": "string", "description": "only events with these words, e.g. dentist"}}, [])),
     "task_output": _tool(shell.task_output,
         _schema("task_output", "See what a background task has printed since it started, and whether it has "
                 "finished. wait (up to 25 seconds) holds on for it to finish first.",
