@@ -35,6 +35,11 @@ EXPLICIT = {
              "new emails", "any emails", "an email", "email from", "emails from", "mail from", "email to",
              "reply to the email", "draft an email", "draft a reply", "send an email", "send a mail",
              "write an email", "did they reply", "did he reply", "did she reply", "check my mail", "check mail"],
+    "calendar": ["my calendar", "my schedule", "my agenda", "on my calendar", "what's on today", "whats on today",
+                 "what's on tomorrow", "whats on tomorrow", "what's on this week", "my meetings", "any meetings",
+                 "my next meeting", "next meeting", "am i free", "am i busy", "do i have anything",
+                 "what do i have today", "what do i have tomorrow", "what do i have on", "my events",
+                 "meetings today", "meetings tomorrow", "busy tomorrow", "free tomorrow", "free on"],
     "files": ["what kind of file", "what type of file", "type of file is", "file type of"],
 }
 FILE_WORDS = ["file", "folder", "directory"]
