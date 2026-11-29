@@ -16,7 +16,9 @@ const SOURCES: { id: string; label: string }[] = [
 function upcoming(status: Json) {
   const n = status?.next_week;
   if (n == null) return "";
-  return ` · ${n === 0 ? "nothing" : n === 1 ? "1 event" : `${n} events`} in the next 7 days`;
+  const count = ` · ${n === 0 ? "nothing" : n === 1 ? "1 event" : `${n} events`} in the next 7 days`;
+  if (status.app_calendar) return `${count} · changes go to “${status.app_calendar}” in Calendar`;
+  return status.app_problem ? `${count} · ${status.app_problem}` : count;
 }
 
 /* Calendars read through their private iCal addresses; changes go through
@@ -70,8 +72,8 @@ export default function CalendarConnector({
       <Note>
         Shadow reads your calendars through their private iCal address, straight from the calendar's server, so it can
         tell you what's on and when you're free. Anyone with that address can read the calendar, so Shadow keeps it in a
-        file only you can open and never shows it again. On a Mac, Shadow can also add, move and delete events through
-        the Calendar app, in any account you've added there, and asks you before every change. With a model that sends
+        file only you can open and never shows it again. On a Mac, Shadow can also add, move and delete events in these
+        same calendars through the Calendar app, if their account is added there, and asks you before every change. With a model that sends
         the conversation out, calendars are off.
       </Note>
 
