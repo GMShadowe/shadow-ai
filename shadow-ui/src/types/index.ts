@@ -61,6 +61,8 @@ export interface Message {
   resumed?: boolean;
   error?: Failure | null;
   rating?: Rating;
+  /** Options picked on this reply's quiz cards, by tool index. */
+  quiz?: Record<string, (number | null)[]>;
   rating_reason?: string | null;
   rating_reason_code?: string | null;
   /** What the turn is waiting on right now, from a status event. */

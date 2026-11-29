@@ -120,6 +120,7 @@ interface MessageProps {
   onEdit: (text: string) => void;
   onRate?: (payload: { rating: Rating; reasonCode: string | null; reason: string }) => Promise<void>;
   onOpenSettings: (section?: string) => void;
+  onAsk?: (text: string) => void;
 }
 
 export default function Message({
@@ -133,6 +134,7 @@ export default function Message({
   onEdit,
   onRate,
   onOpenSettings,
+  onAsk,
 }: MessageProps) {
   const [editing, setEditing] = useState(false);
   const [zoomed, setZoomed] = useState<string | null>(null);
@@ -278,7 +280,18 @@ export default function Message({
       )}
 
       {panels.some(Boolean) && (
-        <div className="space-y-3">{panels.map((panel, i) => panel && <DisplayCard key={i} panel={panel} />)}</div>
+        <div className="space-y-3">
+          {panels.map(
+            (panel, i) =>
+              panel && (
+                <DisplayCard
+                  key={i}
+                  panel={panel}
+                  place={{ messageId: message.id, index: i, saved: message.quiz?.[String(i)], onAsk, busy }}
+                />
+              ),
+          )}
+        </div>
       )}
 
       {waiting && (

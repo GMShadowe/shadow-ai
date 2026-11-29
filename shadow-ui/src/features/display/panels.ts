@@ -24,12 +24,20 @@ export interface ImageItem {
   source?: string;
 }
 
+export interface QuizQuestion {
+  question: string;
+  options: string[];
+  answer: number;
+  explain: string;
+}
+
 export type Panel =
   | { kind: "list"; title: string; items: ListItem[] }
   | { kind: "chart"; chart: "line" | "bar"; title: string; unit: string; points: ChartPoint[] }
-  | { kind: "images"; title: string; images: ImageItem[] };
+  | { kind: "images"; title: string; images: ImageItem[] }
+  | { kind: "quiz"; title: string; source: string; questions: QuizQuestion[] };
 
-export const DISPLAY_TOOLS = new Set(["show_list", "show_chart", "show_images"]);
+export const DISPLAY_TOOLS = new Set(["show_list", "show_chart", "show_images", "show_quiz"]);
 
 const REFUSED = /^(Error|Blocked|Internal error|No pictures)/;
 
@@ -99,6 +107,33 @@ function imagesPanel(args: Record<string, unknown>, result: string): Panel | nul
   }
 }
 
+/* The same reading as tools/display.answer_index: the option's text, or its
+   letter. The brain refused anything else, so a miss here means a malformed call. */
+export function answerIndex(answer: unknown, options: string[]): number | null {
+  if (typeof answer !== "string") return null;
+  const text = clean(answer).toLowerCase();
+  const found = options.findIndex((o) => o.toLowerCase() === text);
+  if (found >= 0) return found;
+  const letter = /^\(?([a-e])[).:]?$/.exec(text);
+  const index = letter ? letter[1].charCodeAt(0) - 97 : -1;
+  return index >= 0 && index < options.length ? index : null;
+}
+
+function quizPanel(args: Record<string, unknown>): Panel | null {
+  const questions: QuizQuestion[] = [];
+  for (const raw of asArray(args.questions).slice(0, 10)) {
+    if (!raw || typeof raw !== "object") return null;
+    const q = raw as Record<string, unknown>;
+    const options = asArray(q.options).map(clean).filter(Boolean).slice(0, 5);
+    const answer = answerIndex(q.answer, options);
+    if (!clean(q.question) || options.length < 2 || answer === null) return null;
+    questions.push({ question: clean(q.question), options, answer, explain: clean(q.explain) });
+  }
+  return questions.length
+    ? { kind: "quiz", title: clean(args.title) || "Quiz", source: clean(args.source), questions }
+    : null;
+}
+
 export function panelFor(call: ToolEntry | undefined): Panel | null {
   if (!call || call.kind === "permission" || call.result === null || call.result === undefined) return null;
   const result = String(call.result);
@@ -107,6 +142,7 @@ export function panelFor(call: ToolEntry | undefined): Panel | null {
   if (call.name === "show_list") return listPanel(args);
   if (call.name === "show_chart") return chartPanel(args);
   if (call.name === "show_images") return imagesPanel(args, result);
+  if (call.name === "show_quiz") return quizPanel(args);
   return null;
 }
 
