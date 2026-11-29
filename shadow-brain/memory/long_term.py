@@ -1,5 +1,9 @@
 """Long-term memory: facts stored as embeddings in the active
-assistant's memory.db, searched by meaning. Local embeddings via Ollama."""
+assistant's memory.db, searched by meaning. Local embeddings via Ollama.
+
+A core fact (name, city, work, how replies should be) is in every prompt and
+never searched for. The rest is searched only when a message asks for it
+(orchestrator.wants_memories) or the model calls search_memory."""
 
 import json
 import sqlite3
@@ -16,6 +20,12 @@ from assistants import memory_db_path
 EMBED_MODEL = "nomic-embed-text"
 TOP_K = 5                # how many memories to pull per query
 MIN_SCORE = 0.42
+MAX_CORE = 12            # every core fact is in every prompt
+MAX_TEXT = 300
+
+
+class MemoryEditError(ValueError):
+    pass
 
 
 def _now() -> str:
@@ -44,6 +54,9 @@ def init() -> None:
                 created_at TEXT NOT NULL
             )
         """)
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(memories)")}
+        if "core" not in columns:
+            conn.execute("ALTER TABLE memories ADD COLUMN core INTEGER NOT NULL DEFAULT 0")
 
 
 def _embed(text: str) -> list[float] | None:
@@ -77,8 +90,14 @@ def _similarities(vec: list[float], blobs: list[bytes]) -> np.ndarray:
         return np.where(norms > 0, stored @ query / norms, 0.0)
 
 
-def add(text: str, source: str = "user", aid: str | None = None) -> bool:
-    text = text.strip()
+def _core_count(conn) -> int:
+    return conn.execute("SELECT COUNT(*) FROM memories WHERE core = 1").fetchone()[0]
+
+
+def add(text: str, source: str = "user", aid: str | None = None, core: bool = False) -> bool:
+    """core is a suggestion: once MAX_CORE facts are core, a new one is kept
+    as an ordinary fact instead."""
+    text = text.strip()[:MAX_TEXT]
     if not text:
         return False
     vec = _embed(text)
@@ -89,16 +108,51 @@ def add(text: str, source: str = "user", aid: str | None = None) -> bool:
         blobs = [row["embedding"] for row in conn.execute("SELECT embedding FROM memories")]
         if (_similarities(vec, blobs) > 0.95).any():
             return False
+        core = bool(core) and _core_count(conn) < MAX_CORE
         conn.execute(
-            "INSERT INTO memories (id, text, embedding, source, created_at) VALUES (?, ?, ?, ?, ?)",
-            (uuid.uuid4().hex, text, _pack(vec), source, _now()),
+            "INSERT INTO memories (id, text, embedding, source, created_at, core) VALUES (?, ?, ?, ?, ?, ?)",
+            (uuid.uuid4().hex, text, _pack(vec), source, _now(), int(core)),
         )
     return True
 
 
-def search(query: str, k: int = TOP_K, aid: str | None = None) -> list[str]:
+def core(aid: str | None = None) -> list[str]:
     with _db(aid) as conn:
-        rows = conn.execute("SELECT text, embedding FROM memories").fetchall()
+        rows = conn.execute("SELECT text FROM memories WHERE core = 1 ORDER BY created_at").fetchall()
+    return [r["text"] for r in rows]
+
+
+def update(mid: str, text: str | None = None, core: bool | None = None) -> dict:
+    """An edit from Settings. A new text is embedded again, so it is found by
+    what it says now. Raises MemoryEditError with what to do instead."""
+    with _db() as conn:
+        row = conn.execute("SELECT * FROM memories WHERE id = ?", (mid,)).fetchone()
+        if row is None:
+            raise MemoryEditError("That memory is gone. Reload the list.")
+        if core and not row["core"] and _core_count(conn) >= MAX_CORE:
+            raise MemoryEditError(f"{MAX_CORE} facts are already core. Unpin one first.")
+    if text is not None:
+        text = text.strip()[:MAX_TEXT]
+        if not text:
+            raise MemoryEditError("A memory can't be empty. Delete it instead.")
+        if text != row["text"]:
+            vec = _embed(text)
+            if vec is None:
+                raise MemoryEditError("The embedding model didn't answer, so the change wasn't saved. Is Ollama running?")
+            with _db() as conn:
+                conn.execute("UPDATE memories SET text = ?, embedding = ? WHERE id = ?", (text, _pack(vec), mid))
+    if core is not None:
+        with _db() as conn:
+            conn.execute("UPDATE memories SET core = ? WHERE id = ?", (int(core), mid))
+    with _db() as conn:
+        out = conn.execute("SELECT id, text, source, created_at, core FROM memories WHERE id = ?", (mid,)).fetchone()
+    return {**dict(out), "core": bool(out["core"])}
+
+
+def search(query: str, k: int = TOP_K, aid: str | None = None) -> list[str]:
+    """Ordinary facts only: core ones are already in the prompt."""
+    with _db(aid) as conn:
+        rows = conn.execute("SELECT text, embedding FROM memories WHERE core = 0").fetchall()
     if not rows:
         return []
     vec = _embed(query)
@@ -112,9 +166,9 @@ def search(query: str, k: int = TOP_K, aid: str | None = None) -> list[str]:
 def all_memories() -> list[dict]:
     with _db() as conn:
         rows = conn.execute(
-            "SELECT id, text, source, created_at FROM memories ORDER BY created_at DESC"
+            "SELECT id, text, source, created_at, core FROM memories ORDER BY core DESC, created_at DESC"
         ).fetchall()
-    return [dict(r) for r in rows]
+    return [{**dict(r), "core": bool(r["core"])} for r in rows]
 
 
 def delete(mid: str) -> None:

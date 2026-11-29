@@ -17,10 +17,26 @@ Do NOT remember: one-off requests, questions, small talk, anything about you
 
 User message: "{text}"
 
-Reply with a JSON array of short fact strings, written in third person
-("Uses Python", "Building an app called Shadow"). If nothing is worth
-remembering, reply with an empty array [].
+Reply with a JSON array. Each item is {{"fact": "...", "core": true|false}},
+the fact short and in third person ("Uses Python", "Building an app called
+Shadow"). core is true only for who the user is: their name, where they live,
+what they do or study, and how they want replies written. Everything else is
+false. If nothing is worth remembering, reply with an empty array [].
 Reply with ONLY the JSON array, nothing else."""
+
+
+class Fact(str):
+    """A fact's text, carrying whether the model thought it core."""
+    core = False
+
+
+def _fact(item) -> Fact | None:
+    text, core = (item.get("fact"), item.get("core") is True) if isinstance(item, dict) else (item, False)
+    if not isinstance(text, str) or not text.strip():
+        return None
+    fact = Fact(text.strip())
+    fact.core = core
+    return fact
 
 
 def _ask(cfg: dict, prompt: str) -> str:
@@ -39,7 +55,7 @@ def _ask(cfg: dict, prompt: str) -> str:
     return resp.message.content or ""
 
 
-def extract_facts(user_text: str, tier: str | None = None) -> list[str]:
+def extract_facts(user_text: str, tier: str | None = None) -> list[Fact]:
     try:
         cfg = load_tier_config(tier)
         content = _ask(cfg, PROMPT.format(text=user_text[:800])).strip()
@@ -57,4 +73,4 @@ def extract_facts(user_text: str, tier: str | None = None) -> list[str]:
         return []
     if not isinstance(facts, list):
         return []
-    return [f.strip() for f in facts if isinstance(f, str) and f.strip()][:5]
+    return [f for f in map(_fact, facts) if f][:5]
