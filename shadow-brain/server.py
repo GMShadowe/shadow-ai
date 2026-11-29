@@ -1688,20 +1688,28 @@ def chat_stream(req: ChatRequest):
     return _claimed(cid, setup)
 
 
+class WarmRequest(BaseModel):
+    model: str | None = None
+
+
 @app.post("/router/warm")
-def warm_router():
+def warm_router(body: WarmRequest | None = None):
     """Called by the composer when someone starts typing. Laya slows to its
     cold speed after under a minute idle, so a discarded prediction now means
     the message they're writing is routed at warm speed. Returns at once; the
     prediction runs on a thread."""
     from router import laya_router
     router = laya_router.warm_in_background() if get_settings()["router"] == "laya" else "not used"
-    return {"state": router, "model": _warm_model()}
+    return {"state": router, "model": _warm_model(body.model if body else None)}
 
 
-def _warm_model() -> str:
+def _warm_model(picked: str | None) -> str:
+    """Loads the model the next message will use: the one picked in the
+    composer, which is sent with the message, else the assistant's own. It
+    used to load the assistant's always, so picking Default still loaded the
+    9B and the message then waited for the 4B."""
     try:
-        cfg = load_tier_config(assistants.get_profile()["model"])
+        cfg = load_tier_config(picked or assistants.get_profile()["model"])
     except ValueError as e:
         print(f"[model] nothing to load ahead: {e}")
         return "unknown"

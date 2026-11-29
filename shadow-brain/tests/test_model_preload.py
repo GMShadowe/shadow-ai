@@ -43,4 +43,15 @@ def test_an_unloaded_model_is_loaded_with_the_chat_options(monkeypatch):
 def test_byok_is_never_preloaded(client, monkeypatch):
     import server
     monkeypatch.setattr(server, "load_tier_config", lambda name=None: {"kind": "byok", "base_model": "gpt"})
-    assert server._warm_model() == "not used"
+    assert server._warm_model(None) == "not used"
+
+
+def test_the_model_picked_in_the_composer_is_the_one_loaded(client, monkeypatch):
+    import server
+    loaded = []
+    monkeypatch.setattr(server.providers, "preload", lambda model: loaded.append(model) or "loading")
+    client.post("/router/warm", json={"model": "plus"})
+    client.post("/router/warm", json={"model": None})
+    import config
+    assert loaded == [config.load_tier_config("plus")["base_model"],
+                      config.load_tier_config(server.assistants.get_profile()["model"])["base_model"]]
