@@ -137,7 +137,11 @@ on run argv
 end run
 """
 
-NAMES = 'tell application "Calendar" to get name of every calendar whose writable is true'
+NAMES = """
+set AppleScript's text item delimiters to linefeed
+tell application "Calendar" to set found to name of every calendar whose writable is true
+return found as text
+"""
 
 
 class Unclear(Exception):
@@ -205,14 +209,62 @@ def _run(script: str, args: list[str]) -> tuple[bool, str]:
 
 def _calendar_names() -> str:
     ok, said = _run(NAMES, [])
-    return said if ok else "(couldn't list them)"
+    return ", ".join(said.splitlines()) if ok else "(couldn't list them)"
+
+
+class NoTarget(Exception):
+    pass
+
+
+def app_names() -> list[str]:
+    ok, said = _run(NAMES, [])
+    if not ok:
+        raise NoTarget(_explain(said, "", "").removeprefix("Error: "))
+    return [n for n in said.splitlines() if n.strip()]
+
+
+def match(entry: dict, names: list[str]) -> str | None:
+    """The Calendar app's name for a calendar Shadow reads. Google's feed is
+    named the way Calendar shows that calendar, so the feed's own name is
+    tried first, then the name the user gave it."""
+    lowered = {n.strip().lower(): n for n in names}
+    for wanted in (entry.get("source"), entry.get("name")):
+        if wanted and wanted.strip().lower() in lowered:
+            return lowered[wanted.strip().lower()]
+    return None
+
+
+def _targets(calendar: str) -> list[str]:
+    """Only the calendars Shadow reads can be changed, so what it writes is
+    what it reads back. Writing anywhere else (the Mac's default calendar is
+    often iCloud) made an event the user's calendar never showed."""
+    from connectors import calendars
+    held = calendars.calendars()
+    if not held:
+        raise NoTarget("no calendar is added in Settings - Connectors, so Shadow couldn't read back what it "
+                       "writes. Tell the user to add their calendar there first.")
+    wanted = str(calendar or "").strip().lower()
+    if wanted:
+        chosen = [c for c in held if wanted in (c["name"].lower(), str(c.get("source") or "").lower())]
+        if not chosen:
+            raise NoTarget(f"'{calendar}' isn't one of the user's calendars. They are: "
+                           f"{', '.join(c['name'] for c in held)}. Leave calendar out to use {held[0]['name']}.")
+        held = chosen
+    names = app_names()
+    found = [m for m in (match(c, names) for c in held) if m]
+    if not found:
+        which = ", ".join(c["name"] for c in held)
+        raise NoTarget(f"{which} isn't in the Mac's Calendar app, so Shadow can't change it. Tell the user to add "
+                       "that account in System Settings - Internet Accounts, or to make the change in their "
+                       f"calendar app. The Calendar app has: {', '.join(names) or 'no calendars that can be changed'}.")
+    return found
 
 
 def _explain(said: str, calendar: str, title: str) -> str:
     if "-1743" in said or "Not authorized" in said:
         return "Error: " + NOT_ALLOWED
     if "NOCAL" in said:
-        return f"Error: there's no calendar called '{calendar}'. The ones that can be changed are: {_calendar_names()}."
+        return f"Error: the Calendar app has no calendar called '{calendar}'. It has: {_calendar_names()}."
     if "READONLY" in said:
         return f"Error: '{calendar}' can't be changed (it's read-only). The ones that can: {_calendar_names()}."
     if "NOTFOUND" in said:
@@ -270,6 +322,23 @@ def _when(first: date, s1: int, last: date, s2: int, all_day: bool) -> str:
     return f"{first.strftime('%a %d %b')} {hm(s1)}-{tail}"
 
 
+def _in_turn(script: str, calendar: str, args: list[str]) -> tuple[bool, str]:
+    """Runs a find-then-change script on each calendar Shadow reads until
+    one holds the event."""
+    try:
+        targets = _targets(calendar)
+    except NoTarget as e:
+        return False, f"Error: {e}"
+    said = "NOTFOUND"
+    for target in targets:
+        ok, said = _run(script, [target, *args])
+        if ok:
+            return True, said
+        if "NOTFOUND" not in said:
+            break
+    return False, _explain(said, targets[-1], args[0])
+
+
 def calendar_add(title: str, start: str, end: str = "", calendar: str = "", location: str = "", notes: str = "") -> str:
     refused = _mac_only()
     if refused:
@@ -281,10 +350,14 @@ def calendar_add(title: str, start: str, end: str = "", calendar: str = "", loca
         first, s1, last, s2, all_day = _window(start, end, date.today())
     except Unclear as e:
         return f"Error: {e}."
-    ok, said = _run(ADD, [_flat(calendar, 100), title, *_parts(first, s1), *_parts(last, s2),
+    try:
+        target = _targets(calendar)[0]
+    except NoTarget as e:
+        return f"Error: {e}"
+    ok, said = _run(ADD, [target, title, *_parts(first, s1), *_parts(last, s2),
                           "1" if all_day else "0", _flat(location, 200), str(notes or "")[:2000]])
     if not ok:
-        return _explain(said, calendar, title)
+        return _explain(said, target, title)
     _forget_cached()
     return (f"Added '{title}' to {said or 'the calendar'}: {_when(first, s1, last, s2, all_day)}. "
             "It can take a few minutes to show in calendar_events.")
@@ -316,9 +389,9 @@ def calendar_move(title: str, day: str, new_start: str, new_end: str = "", at: s
         return f"Error: {e}."
     if not title:
         return "Error: give the title of the event to move."
-    ok, said = _run(MOVE, [_flat(calendar, 100), title, *_parts(on, exact), *_parts(start_day, start_secs), *end])
+    ok, said = _in_turn(MOVE, calendar, [title, *_parts(on, exact), *_parts(start_day, start_secs), *end])
     if not ok:
-        return _explain(said, calendar, title)
+        return said
     _forget_cached()
     return f"Moved: {said}, {start_day.strftime('%a %d %b')}."
 
@@ -337,11 +410,20 @@ def calendar_delete(title: str, day: str, at: str = "", calendar: str = "") -> s
             raise Unclear("at must be a time like 15:00")
     except Unclear as e:
         return f"Error: {e}."
-    ok, said = _run(DELETE, [_flat(calendar, 100), title, *_parts(on, exact)])
+    ok, said = _in_turn(DELETE, calendar, [title, *_parts(on, exact)])
     if not ok:
-        return _explain(said, calendar, title)
+        return said
     _forget_cached()
     return f"Deleted {said} on {on.strftime('%a %d %b')}."
+
+
+def _first_calendar() -> str:
+    from connectors import calendars
+    try:
+        held = calendars.calendars()
+    except calendars.CalendarError:
+        held = []
+    return f"your {held[0]['name']} calendar" if held else "your calendar"
 
 
 def describe_add(title: str = "", start: str = "", end: str = "", calendar: str = "", location: str = "",
@@ -351,7 +433,7 @@ def describe_add(title: str = "", start: str = "", end: str = "", calendar: str 
     except Unclear as e:
         return f"This can't run as written: {e}."
     where = f" at {_flat(location, 80)}" if str(location or "").strip() else ""
-    return f"Adds \"{_flat(title, 120)}\" to {calendar or 'your default calendar'}: {when}{where}."
+    return f"Adds \"{_flat(title, 120)}\" to {calendar or _first_calendar()}: {when}{where}."
 
 
 def describe_move(title: str = "", day: str = "", new_start: str = "", new_end: str = "", at: str = "",
@@ -362,4 +444,4 @@ def describe_move(title: str = "", day: str = "", new_start: str = "", new_end: 
 
 def describe_delete(title: str = "", day: str = "", at: str = "", calendar: str = "") -> str:
     return (f"Deletes \"{_flat(title, 120)}\" on {day}{f' at {at}' if at else ''} from "
-            f"{calendar or 'your calendars'}. Anyone invited may be told it was cancelled.")
+            f"{calendar or 'the calendars Shadow reads'}. Anyone invited may be told it was cancelled.")

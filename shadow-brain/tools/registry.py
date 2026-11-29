@@ -133,7 +133,8 @@ TOOLS = {
     "calendar_add": _tool(mac_calendar.calendar_add,
         _schema("calendar_add", "Add an event to the user's calendar through the Mac's Calendar app. start is "
                 "'YYYY-MM-DD HH:MM' or like 'tomorrow 15:00'; a day alone is an all-day event. end is a time or "
-                "date and time; left out, the event is an hour long. calendar is its name, left out for the default.",
+                "date and time; left out, the event is an hour long. calendar is the name of one of the user's "
+                "calendars, left out for the first one.",
                 {"title": S, "start": S, "end": S, "calendar": S, "location": S, "notes": S}, ["title", "start"]),
         "caution", preview=mac_calendar.describe_add),
     "calendar_move": _tool(mac_calendar.calendar_move,
