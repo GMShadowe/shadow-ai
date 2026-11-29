@@ -18,7 +18,9 @@ UNTRUSTED_TOOLS = WEB_TOOLS + ["mail_search", "mail_read", "calendar_events"]
 # Everything that reaches past this computer, so offline mode blocks it.
 # Changing a calendar goes through the Calendar app on this computer, which
 # syncs on its own; only reading one fetches from its server.
-OUTBOUND_TOOLS = WEB_TOOLS + MAIL_TOOLS + ["calendar_events"]
+# calendar_events reads the Mac's Calendar app offline and skips only the
+# calendars added by link, so it isn't here either.
+OUTBOUND_TOOLS = WEB_TOOLS + MAIL_TOOLS
 # A profile without an entry for these asks.
 DANGEROUS_DEFAULT_ASK = {"delete_file", "delete_dir", "http_request", "kill_process", "run_command",
                          "open_app", "add_skill", "mail_draft", "mail_send",

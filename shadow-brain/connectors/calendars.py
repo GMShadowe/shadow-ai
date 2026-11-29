@@ -20,6 +20,7 @@ import icalendar
 import recurring_ical_events
 
 import netguard
+from connectors import calendar_app
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PATH = os.path.join(BASE_DIR, "data", "calendar.json")
@@ -46,24 +47,53 @@ class CalendarError(Exception):
     """Something the user can act on, worded for them."""
 
 
-def _load() -> list[dict]:
+def _file() -> dict:
     if not os.path.exists(PATH):
-        return []
+        return {}
     try:
         with open(PATH, encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, ValueError) as e:
         raise CalendarError(f"Couldn't read {os.path.basename(PATH)}: {e}. Remove the calendars and add them again.") from e
-    found = data.get("calendars") if isinstance(data, dict) else None
+    return data if isinstance(data, dict) else {}
+
+
+def _load() -> list[dict]:
+    found = _file().get("calendars")
     return [c for c in found if isinstance(c, dict) and c.get("url")] if isinstance(found, list) else []
 
 
+def app_config() -> dict:
+    """The Mac's Calendar app as a source: on unless turned off, every
+    calendar unless some were picked (names), and where new events go."""
+    raw = _file().get("app")
+    raw = raw if isinstance(raw, dict) else {}
+    names = raw.get("names")
+    return {"on": calendar_app.available() and raw.get("on", True) is not False,
+            "names": [str(n) for n in names] if isinstance(names, list) else None,
+            "default": str(raw.get("default") or "")}
+
+
+def set_app(on: bool, names: list[str] | None, default: str) -> dict:
+    if names is not None:
+        names = [re.sub(r"\s+", " ", str(n)).strip()[:200] for n in names if str(n).strip()][:50]
+    _write(_load(), {"on": bool(on), "names": names, "default": str(default or "").strip()[:200]})
+    return app_config()
+
+
 def _save(calendars: list[dict]) -> None:
+    _write(calendars, _file().get("app"))
+
+
+def _write(calendars: list[dict], app: dict | None) -> None:
     os.makedirs(os.path.dirname(PATH), exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(PATH), prefix=".calendar-", suffix=".json")
+    data = {"calendars": calendars}
+    if app is not None:
+        data["app"] = app
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump({"calendars": calendars}, f, ensure_ascii=False, indent=2)
+            json.dump(data, f, ensure_ascii=False, indent=2)
         # The addresses read the calendars, so only this user may read them.
         os.chmod(tmp, 0o600)
         os.replace(tmp, PATH)
@@ -80,7 +110,7 @@ def calendars() -> list[dict]:
 
 def configured() -> bool:
     try:
-        return bool(_load())
+        return bool(_load()) or app_config()["on"]
     except CalendarError as e:
         print(f"[calendar] {e}")
         return False
@@ -179,8 +209,22 @@ def _events_of(cal: icalendar.Calendar, name: str, start: date, end: date) -> li
 def events(start: date, end: date) -> tuple[list[dict], list[str]]:
     """Every event between two days across the calendars, soonest first, and
     a line for each calendar that couldn't be read."""
-    found, problems = [], []
+    from tools.state import offline
+    found, problems, read_in_app = [], [], []
+    app = app_config()
+    if app["on"] and app["names"] != []:
+        try:
+            names = calendar_app.list_calendars()
+            read_in_app = [c["name"] for c in names if app["names"] is None or c["name"] in app["names"]]
+            found += calendar_app.read(app["names"], start, end)
+        except calendar_app.AppError as e:
+            problems.append(f"the Calendar app: {e}")
     for entry in _load():
+        if _matching(entry, read_in_app):
+            continue
+        if offline():
+            problems.append(f"{entry['name']}: offline mode is on, and this calendar is read from its server")
+            continue
         try:
             found += _events_of(_calendar(entry), entry["name"], start, end)
         except CalendarError as e:
@@ -218,18 +262,28 @@ def add(name: str, url: str) -> tuple[list[dict], dict]:
     return public(), {"id": entry["id"], "name": entry["name"], "next_week": _upcoming(cal), **_on_this_mac(entry)}
 
 
+def _matching(entry: dict, names: list[str]) -> str | None:
+    """The Calendar app's name for a calendar added by link. Google's feed is
+    named the way Calendar shows that calendar, so the feed's own name is
+    tried first, then the name the user gave it. A calendar read both ways
+    is read once, from the app."""
+    lowered = {n.strip().lower(): n for n in names}
+    for wanted in (entry.get("source"), entry.get("name")):
+        if wanted and wanted.strip().lower() in lowered:
+            return lowered[wanted.strip().lower()]
+    return None
+
+
 def _on_this_mac(entry: dict) -> dict:
     """Whether the Calendar app holds this calendar, so Shadow can change it.
     Asking makes macOS show its Automation prompt, which is the moment to."""
-    import platform
-    if platform.system() != "Darwin":
+    if not calendar_app.available():
         return {}
-    from tools import mac_calendar
     try:
-        names = mac_calendar.app_names()
-    except mac_calendar.NoTarget as e:
+        names = [c["name"] for c in calendar_app.list_calendars() if c["writable"]]
+    except calendar_app.AppError as e:
         return {"app_calendar": None, "app_problem": str(e)}
-    found = mac_calendar.match(entry, names)
+    found = _matching(entry, names)
     return {"app_calendar": found,
             "app_problem": None if found else "Not in the Mac's Calendar app, so Shadow can only read it. Add the "
                                               "account in System Settings - Internet Accounts to change it here."}
