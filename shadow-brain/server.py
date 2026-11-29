@@ -47,7 +47,7 @@ from adapters.registry import list_adapters
 from tools import display, shell
 from tools.registry import TOOLS
 
-from memory import long_term, saver
+from memory import long_term, recent, saver
 
 VERSION = "0.1.0"
 MAX_IMAGES = 4
@@ -575,6 +575,8 @@ def write_settings(patch: dict = Body(...)):
             update_settings(settings_patch)
         if profile_patch:
             assistants.update_profile(profile_patch)
+            if profile_patch.get("recent_chats") is False:
+                recent.forget(assistants.active_id())
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     if patch.get("router") == "laya":
@@ -1167,6 +1169,7 @@ def privacy_report():
 @app.delete("/data/chats")
 def clear_chats():
     removed = storage.delete_all_conversations()
+    recent.forget(assistants.active_id())
     _clear_sessions()
     return {"ok": True, "removed": removed}
 
@@ -1226,6 +1229,7 @@ def rename_conversation(cid: str, body: RenameRequest):
 @app.delete("/conversations/{cid}")
 def delete_conversation(cid: str):
     storage.delete_conversation(cid)
+    recent.forget_chat(assistants.active_id(), cid)
     _drop_session(cid)
     return {"ok": True}
 
@@ -1709,6 +1713,13 @@ def reset(conversation_id: str):
 @app.get("/memory")
 def list_memory():
     return {"memories": long_term.all_memories(), "count": long_term.count(), "max_core": long_term.MAX_CORE}
+
+
+@app.get("/memory/recent")
+def recent_chats():
+    """What a new chat is told about the last ones. Shown, never edited."""
+    aid = assistants.active_id()
+    return {"on": recent.enabled(aid), "chats": recent.load(aid)[:recent.KEEP]}
 
 
 @app.patch("/memory/{mid}")

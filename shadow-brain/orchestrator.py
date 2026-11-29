@@ -14,7 +14,7 @@ from adapters.registry import get_adapter
 from newspaper import paper as newspaper
 from tools.plan import checklist, unfinished
 from memory.short_term import ShortTermMemory
-from memory import long_term, saver
+from memory import long_term, recent, saver
 from tools.registry import call_tool
 from config import load_tier_config, max_steps, EFFORT_STEPS, default_effort, get_workspace
 from assistants import active_id, get_profile
@@ -278,7 +278,7 @@ def _core_memories(aid: str | None) -> list[str]:
         return []
 
 
-def stable_prompt(tier=None, profile=None) -> str:
+def stable_prompt(tier=None, profile=None, recent_chats: list[dict] | None = None) -> str:
     """Everything in the system prompt that stays the same for a whole chat.
     It comes first, before the conversation, so Ollama can keep the
     conversation it already read; turn_prompt goes after it."""
@@ -298,6 +298,8 @@ def stable_prompt(tier=None, profile=None) -> str:
     if core:
         prompt += ("\n\nWhat you always know about the user (background, as above):\n"
                    + "\n".join(f"- {m}" for m in core))
+    if recent_chats:
+        prompt += "\n\n" + recent.prompt_block(recent_chats)
     if p["custom_instructions"]:
         prompt += ("\n\nThe user's personal instructions. Follow them unless they conflict "
                    f"with the honesty rules above:\n{p['custom_instructions']}")
@@ -449,6 +451,14 @@ RECALL_RE = re.compile(
 
 def wants_memories(text: str) -> bool:
     return bool(RECALL_RE.search(text or ""))
+
+
+def _recent_for(aid: str, cid: str | None) -> list[dict]:
+    try:
+        return recent.for_chat(aid, cid)
+    except Exception as e:
+        print(f"[recent] couldn't read the last chats' summaries: {e}")
+        return []
 
 
 def _has_memories(aid: str) -> bool:
@@ -614,7 +624,11 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
         allowed.append("search_memory")
 
     tools_used: list[dict] = []
-    stable = stable_prompt(tier, profile)
+    # Read once per chat and kept, so another chat's new summary can't change
+    # this chat's prompt and make Ollama read it all again.
+    if "recent" not in memory.session:
+        memory.session["recent"] = _recent_for(aid, memory.session.get("chat"))
+    stable = stable_prompt(tier, profile, memory.session["recent"])
     turn_note = turn_prompt(adapters, blocked, ask, len(images), effort,
                             allowed, skill, profile, user_input, previous)
     if no_tools_reason:
@@ -756,6 +770,7 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     log_turn(user_input, route_label, decision, reply, len(images),
              skill["name"] if skill else None)
 
+    recent.later(memory.session.get("chat"), aid, tier)
     if is_remember(user_input):
         saver.remember(user_input, tier, aid)
     elif profile.get("auto_memory"):
