@@ -107,6 +107,7 @@ export async function fakeBrain(page: Page): Promise<FakeBrain> {
     if (method === "GET" && path === "/conversations") {
       return json(route, [...chats.values()].map((c) => ({ id: c.id, title: c.title, updated_at: new Date().toISOString() })));
     }
+    if (method === "GET" && /^\/conversations\/[^/]+\/notes$/.test(path)) return json(route, { notes: [], max: 12 });
     const oneChat = /^\/conversations\/([^/]+)$/.exec(path);
     if (method === "GET" && oneChat) {
       const chat = chats.get(decodeURIComponent(oneChat[1]));

@@ -4,11 +4,12 @@ import IconButton from "@/components/ui/IconButton";
 import { EFFORTS } from "@/features/composer/RunPicker";
 import { openWorkspaceFile } from "@/lib/api";
 import type { Message, ModelInfo } from "@/types";
+import ChatNotes from "./ChatNotes";
 
 /* The inspector: a column on the right of the workspace that says what this
    chat is running on and what it has done - the model and its effort
-   budget, how the last reply was routed and how many steps it took, and
-   every file and link the chat has touched. Docked on wide windows, a
+   budget, how the last reply was routed and how many steps it took, the
+   notes it keeps about itself, and every file and link the chat has touched. Docked on wide windows, a
    drawer over the chat on narrow ones. */
 
 function Section({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
@@ -42,6 +43,7 @@ function host(url: string) {
 }
 
 interface InspectorProps {
+  chatId: string;
   messages: Message[] | null;
   model: ModelInfo | undefined;
   effort: string;
@@ -51,7 +53,7 @@ interface InspectorProps {
   onClose: () => void;
 }
 
-export default function Inspector({ messages, model, effort, offline, sources, onToggleOffline, onClose }: InspectorProps) {
+export default function Inspector({ chatId, messages, model, effort, offline, sources, onToggleOffline, onClose }: InspectorProps) {
   const [failed, setFailed] = useState<string | null>(null);
   const list = messages ?? [];
   const replies = list.filter((m) => m.role === "assistant");
@@ -152,6 +154,10 @@ export default function Inspector({ messages, model, effort, offline, sources, o
             )}
           </Section>
         )}
+
+        <Section title="Chat memory">
+          <ChatNotes chatId={list.length > 0 ? chatId : null} version={replies.filter((m) => !m.streaming).length} />
+        </Section>
 
         <Section title="Files" aside={sources.files.length || undefined}>
           {sources.files.length === 0 ? (
