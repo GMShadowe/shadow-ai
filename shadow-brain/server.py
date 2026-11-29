@@ -64,7 +64,7 @@ TOOL_GROUPS = {
     "Web": ["web_search", "fetch_url", "http_request", "show_images"],
     "Screen": ["show_list", "show_chart"],
     "Mail": ["mail_search", "mail_read", "mail_draft", "mail_send"],
-    "Calendar": ["calendar_events"],
+    "Calendar": ["calendar_events", "calendar_add", "calendar_move", "calendar_delete"],
     "Self": ["about_me", "calculate"],
 }
 
