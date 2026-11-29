@@ -77,6 +77,10 @@ export const addCalendar = (body: { name: string; url: string }) =>
   send("POST", "/connectors/calendars", body, "Couldn't add that calendar");
 export const testCalendar = (id: string) =>
   request(`/connectors/calendars/${encodeURIComponent(id)}/test`, "Couldn't read that calendar", { method: "POST" });
+export const getCalendarAppCalendars = () =>
+  request("/connectors/calendar-app", "Couldn't ask the Calendar app for its calendars");
+export const setCalendarApp = (body: { on: boolean; names: string[] | null; default: string }) =>
+  send("PUT", "/connectors/calendar-app", body, "Couldn't save the Calendar app settings");
 export const removeCalendar = (id: string) =>
   request(`/connectors/calendars/${encodeURIComponent(id)}`, "Couldn't remove that calendar", { method: "DELETE" });
 

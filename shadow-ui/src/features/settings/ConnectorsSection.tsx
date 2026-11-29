@@ -205,6 +205,7 @@ export default function ConnectorsSection({ offline }: { offline: boolean }) {
         problem={state.calendar_problem}
         help={state.calendar_help ?? {}}
         max={state.max_calendars ?? 5}
+        calendarApp={state.calendar_app}
         offline={offline}
       />
     </div>
