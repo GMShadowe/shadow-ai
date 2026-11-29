@@ -6,10 +6,10 @@ Like the media tool it runs outside run_command's sandbox, which refuses
 Apple Events. The scripts are fixed: everything the model sends arrives as
 osascript's argv and is only ever compared or stored, never run.
 
-Reading stays with connectors/calendars.py: Calendar's AppleScript finds only
-the first occurrence of a repeating event, so "what's on Monday" would miss a
-weekly meeting. For the same reason a single occurrence of a repeating event
-can't be moved or deleted here.
+Reading is connectors/calendar_app.py. Calendar's scripting sees a repeating
+event only as its first occurrence, which the reader works around by
+expanding the rule itself; a change can't, so one occurrence of a repeating
+event can't be moved or deleted here.
 """
 
 import platform
@@ -137,11 +137,6 @@ on run argv
 end run
 """
 
-NAMES = """
-set AppleScript's text item delimiters to linefeed
-tell application "Calendar" to set found to name of every calendar whose writable is true
-return found as text
-"""
 
 
 class Unclear(Exception):
@@ -207,57 +202,63 @@ def _run(script: str, args: list[str]) -> tuple[bool, str]:
     return True, done.stdout.strip()
 
 
+def _writable() -> list[str]:
+    from connectors import calendar_app
+    try:
+        return [c["name"] for c in calendar_app.list_calendars() if c["writable"]]
+    except calendar_app.AppError as e:
+        raise NoTarget(str(e)) from e
+
+
 def _calendar_names() -> str:
-    ok, said = _run(NAMES, [])
-    return ", ".join(said.splitlines()) if ok else "(couldn't list them)"
+    try:
+        return ", ".join(_writable()) or "none that can be changed"
+    except NoTarget:
+        return "(couldn't list them)"
 
 
 class NoTarget(Exception):
     pass
 
 
-def app_names() -> list[str]:
-    ok, said = _run(NAMES, [])
-    if not ok:
-        raise NoTarget(_explain(said, "", "").removeprefix("Error: "))
-    return [n for n in said.splitlines() if n.strip()]
-
-
-def match(entry: dict, names: list[str]) -> str | None:
-    """The Calendar app's name for a calendar Shadow reads. Google's feed is
-    named the way Calendar shows that calendar, so the feed's own name is
-    tried first, then the name the user gave it."""
-    lowered = {n.strip().lower(): n for n in names}
-    for wanted in (entry.get("source"), entry.get("name")):
-        if wanted and wanted.strip().lower() in lowered:
-            return lowered[wanted.strip().lower()]
-    return None
+def changeable() -> list[str]:
+    """The calendars Shadow may change: the Calendar app's calendars it reads
+    (all of them, or the ones picked in Settings), plus any added by link
+    that the app also holds. Only what Shadow reads, so what it writes is
+    what it reads back: writing to the Mac's default calendar once put an
+    event in iCloud that the user's Google calendar never showed."""
+    from connectors import calendars
+    app = calendars.app_config()
+    writable = _writable()
+    out = [n for n in writable if app["on"] and (app["names"] is None or n in app["names"])]
+    for entry in calendars.calendars():
+        found = calendars._matching(entry, writable)
+        if found and found not in out:
+            out.append(found)
+    if app["default"] in out:
+        out.remove(app["default"])
+        out.insert(0, app["default"])
+    return out
 
 
 def _targets(calendar: str) -> list[str]:
-    """Only the calendars Shadow reads can be changed, so what it writes is
-    what it reads back. Writing anywhere else (the Mac's default calendar is
-    often iCloud) made an event the user's calendar never showed."""
-    from connectors import calendars
-    held = calendars.calendars()
-    if not held:
-        raise NoTarget("no calendar is added in Settings - Connectors, so Shadow couldn't read back what it "
-                       "writes. Tell the user to add their calendar there first.")
+    allowed = changeable()
+    if not allowed:
+        raise NoTarget("none of the calendars Shadow reads can be changed on this Mac. Tell the user to turn on "
+                       "the Calendar app in Settings - Connectors, or add the account in System Settings - "
+                       "Internet Accounts, or to make the change in their calendar app.")
     wanted = str(calendar or "").strip().lower()
-    if wanted:
-        chosen = [c for c in held if wanted in (c["name"].lower(), str(c.get("source") or "").lower())]
-        if not chosen:
-            raise NoTarget(f"'{calendar}' isn't one of the user's calendars. They are: "
-                           f"{', '.join(c['name'] for c in held)}. Leave calendar out to use {held[0]['name']}.")
-        held = chosen
-    names = app_names()
-    found = [m for m in (match(c, names) for c in held) if m]
-    if not found:
-        which = ", ".join(c["name"] for c in held)
-        raise NoTarget(f"{which} isn't in the Mac's Calendar app, so Shadow can't change it. Tell the user to add "
-                       "that account in System Settings - Internet Accounts, or to make the change in their "
-                       f"calendar app. The Calendar app has: {', '.join(names) or 'no calendars that can be changed'}.")
-    return found
+    if not wanted:
+        return allowed
+    from connectors import calendars
+    for entry in calendars.calendars():
+        if wanted in (entry["name"].lower(), str(entry.get("source") or "").lower()):
+            wanted = (calendars._matching(entry, allowed) or wanted).lower()
+    chosen = [n for n in allowed if n.lower() == wanted]
+    if not chosen:
+        raise NoTarget(f"'{calendar}' isn't a calendar Shadow can change. These are: {', '.join(allowed)}. "
+                       f"Leave calendar out to use {allowed[0]}.")
+    return chosen
 
 
 def _explain(said: str, calendar: str, title: str) -> str:
@@ -418,12 +419,11 @@ def calendar_delete(title: str, day: str, at: str = "", calendar: str = "") -> s
 
 
 def _first_calendar() -> str:
-    from connectors import calendars
     try:
-        held = calendars.calendars()
-    except calendars.CalendarError:
-        held = []
-    return f"your {held[0]['name']} calendar" if held else "your calendar"
+        allowed = changeable()
+    except NoTarget:
+        allowed = []
+    return f"your {allowed[0]} calendar" if allowed else "your calendar"
 
 
 def describe_add(title: str = "", start: str = "", end: str = "", calendar: str = "", location: str = "",
