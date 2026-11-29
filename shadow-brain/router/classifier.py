@@ -94,6 +94,9 @@ IMAGES_RE = re.compile(
     re.I,
 )
 
+QUIZ_RE = re.compile(
+    r"\b(quiz(?:zes)?|mcqs?|multiple[- ]choice|practice questions|test me|test my knowledge)\b", re.I)
+
 
 # Playing a particular song needs its link from the web: Spotify plays a
 # track by its id and can't search by name from a script.
@@ -117,6 +120,10 @@ def display_tools(text: str, has_images: bool = False) -> list[str]:
         # for in plain chat, the model had nothing to draw it from and
         # (rightly) refused rather than inventing them.
         wanted += ["show_chart", "web_search"]
+    if QUIZ_RE.search(text):
+        wanted.append("show_quiz")
+        if LINK_RE.search(text):
+            wanted.append("fetch_url")
     # With a picture attached, "image" is about that picture.
     if not has_images and IMAGES_RE.search(text):
         wanted.append("show_images")
