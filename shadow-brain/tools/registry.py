@@ -149,6 +149,10 @@ TOOLS = {
                 {"steps": {"type": "array", "items": S, "description": "2 to 10 short steps, in order"},
                  "done": {"type": "integer", "description": "how many steps from the top are finished"}},
                 ["steps"]), session=True),
+    "search_memory": _tool(meta.search_memory,
+        _schema("search_memory", "Search what you remember about the user, by meaning. Use it when the message "
+                "needs something about them you don't see in your instructions, like their plans or preferences.",
+                {"query": S}, ["query"])),
     "about_me": _tool(meta.about_me,
         _schema("about_me", "Get full details about yourself: your model, settings, every tool and its state, memory count and limits. Use this when the user asks what you can do.", {}, [])),
 }

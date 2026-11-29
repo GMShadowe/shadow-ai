@@ -15,7 +15,13 @@ def test_short_small_talk_gets_no_memories():
 def test_messages_about_the_user_still_do():
     assert wants_memories("whats my name")
     assert wants_memories("do you know my name?")
-    assert wants_memories("plan a dinner menu for friends this weekend")
+    assert wants_memories("what do i usually eat? I told you last week")
+    assert wants_memories("suggest a laptop for me")
+
+
+def test_a_task_that_doesnt_ask_about_the_user_searches_nothing():
+    assert not wants_memories("plan a dinner menu for friends this weekend")
+    assert not wants_memories("fix the bug in my code")
 
 
 def test_a_greeting_reaches_the_model_without_remembered_facts(monkeypatch):

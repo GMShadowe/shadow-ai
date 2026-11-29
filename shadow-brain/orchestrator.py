@@ -270,6 +270,14 @@ def add_skill_tools(allowed: list[str], ask: list[str], blocked: list[str],
             ask.append(name)
 
 
+def _core_memories(aid: str | None) -> list[str]:
+    try:
+        return long_term.core(aid)
+    except Exception as e:
+        print(f"[memory] couldn't read core memories: {e}")
+        return []
+
+
 def stable_prompt(tier=None, profile=None) -> str:
     """Everything in the system prompt that stays the same for a whole chat.
     It comes first, before the conversation, so Ollama can keep the
@@ -286,6 +294,10 @@ def stable_prompt(tier=None, profile=None) -> str:
         prompt += ("\n\nOffline mode is on, so the web tools are blocked and nothing can leave this computer. "
                    "If the user asks for something from the internet, say plainly that offline mode is on "
                    "and that they can turn it off in Settings - Privacy. Never guess the answer instead.")
+    core = _core_memories(p.get("id"))
+    if core:
+        prompt += ("\n\nWhat you always know about the user (background, as above):\n"
+                   + "\n".join(f"- {m}" for m in core))
     if p["custom_instructions"]:
         prompt += ("\n\nThe user's personal instructions. Follow them unless they conflict "
                    f"with the honesty rules above:\n{p['custom_instructions']}")
@@ -422,15 +434,29 @@ def carried_adapters(routed: list[dict], sticky: list[dict], tools_used: list[di
     return names
 
 
-ABOUT_THE_USER = {"my", "me", "mine", "i", "i'm", "im", "myself", "about"}
+# Ordinary memories are searched only when a message points at the user or the
+# past. Searching every message dragged stored facts into answers that had
+# nothing to do with them; what always matters is core and already in the prompt.
+RECALL_RE = re.compile(
+    r"\b(?:remember(?:ed)?|recall|(?:you|u) know (?:me|my|what|who|where|that i)|"
+    r"(?:i|i've|ive) (?:told|said|mentioned)|told you|last time|earlier|"
+    r"what(?:'s| is| are| was| were)? my|whats my|who am i|about me|for me|"
+    r"(?:do|did) i (?:like|prefer|use|have|own|want|need|usually)|"
+    r"my (?:usual|favou?rites?|name|job|plan|plans|goals?|preferences?)|as usual|like always)\b",
+    re.I,
+)
 
 
 def wants_memories(text: str) -> bool:
-    """A greeting like "hi lol" matches whatever is stored at a low score, and
-    the model then talks about it. Short messages get memories only when they
-    are about the user."""
-    words = re.findall(r"[\w']+", (text or "").lower())
-    return len(words) > 3 or bool(ABOUT_THE_USER & set(words))
+    return bool(RECALL_RE.search(text or ""))
+
+
+def _has_memories(aid: str) -> bool:
+    try:
+        return long_term.count(aid) > 0
+    except Exception as e:
+        print(f"[memory] couldn't count memories: {e}")
+        return False
 
 
 def _loaded(model: str) -> bool:
@@ -583,6 +609,9 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     # provider to refuse the whole request.
     if not no_tools_reason and "about_me" not in allowed and tool_state("about_me", profile) != "off":
         allowed.append("about_me")
+    if (not no_tools_reason and "search_memory" not in allowed
+            and tool_state("search_memory", profile) != "off" and _has_memories(aid)):
+        allowed.append("search_memory")
 
     tools_used: list[dict] = []
     stable = stable_prompt(tier, profile)

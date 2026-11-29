@@ -206,13 +206,15 @@ def turn_facts(effort: str | None = None, allowed: list[str] | None = None,
             lines.append(shell_facts())
         # A plain-chat message gets no tools at all. Say so, or the model
         # either claims it ran something or argues with its own about_me.
-        if not [t for t in on + list(ask or []) if t != "about_me"]:
+        if not [t for t in on + list(ask or []) if t not in ("about_me", "search_memory")]:
             lines.append(NO_TOOLS)
 
     try:
         n = long_term.count(profile.get("id"))
         if n:
-            lines.append(f"You remember {n} thing(s) about the user long-term; relevant ones are shown below when they apply.")
+            lines.append(f"You remember {n} thing(s) about the user long-term. The ones that always matter are in your "
+                         "instructions; if this message needs something else about the user that you don't see, "
+                         "call search_memory.")
     except Exception as e:
         print(f"[memory] couldn't count memories: {e}")
 
