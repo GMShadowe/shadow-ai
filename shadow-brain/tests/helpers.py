@@ -41,15 +41,18 @@ def call(name: str, arguments) -> Call:
 def scripted(*steps):
     queue = list(steps)
     seen = []
+    tools = []
 
     def fake(model, messages, schemas, temperature, provider=None):
         seen.append([dict(m) for m in messages])
+        tools.append([s["function"]["name"] for s in schemas or []])
         step = queue.pop(0) if queue else "done"
         if isinstance(step, str):
             return iter([Chunk(Msg(content=step))])
         return iter([Chunk(Msg(tool_calls=step))])
 
     fake.seen = seen
+    fake.tools = tools
     return fake
 
 
@@ -63,7 +66,7 @@ def quiet_turn(monkeypatch, *steps, facts=None):
     import providers
     monkeypatch.setattr(providers, "is_loaded", lambda name: True)
     monkeypatch.setattr(long_term, "search", lambda q, k=5, aid=None: [])
-    monkeypatch.setattr(long_term, "add", lambda text, source="user", aid=None: saved.append((text, source)) or True)
+    monkeypatch.setattr(long_term, "add", lambda text, source="user", aid=None, core=False: saved.append((text, source)) or True)
     monkeypatch.setattr(extract, "extract_facts", lambda text, tier=None: list(facts or []))
     return fake, saved
 

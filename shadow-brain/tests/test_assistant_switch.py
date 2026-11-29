@@ -41,7 +41,7 @@ def test_memories_go_to_the_pinned_assistant(monkeypatch):
     other = assistants.create("Nova")["id"]
     _, _ = quiet_turn(monkeypatch, "Noted.", facts=["Uses vim"])
     added = []
-    monkeypatch.setattr(long_term, "add", lambda text, source="user", aid=None: added.append(aid) or True)
+    monkeypatch.setattr(long_term, "add", lambda text, source="user", aid=None, core=False: added.append(aid) or True)
 
     import model
     real = model._chat_stream
