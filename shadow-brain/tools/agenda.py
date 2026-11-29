@@ -1,5 +1,5 @@
-"""calendar_events: what's on the user's calendars, read through
-connectors/calendars.py.
+"""calendar_events: what's on the user's calendars - the Mac's Calendar app
+and any added by link - read through connectors/calendars.py.
 
 An invitation can be sent by anyone, so its title and notes were written by
 strangers: calendar_events counts as untrusted content
@@ -10,10 +10,7 @@ import re
 from datetime import date, datetime, timedelta
 
 from connectors import calendars
-from tools.state import offline
 
-OFFLINE = ("Blocked: offline mode is on, and the calendars are read from their servers. "
-           "Tell the user they can turn offline mode off in Settings - Privacy.")
 MAX_DAYS = 31
 MAX_EVENTS = 60
 WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
@@ -64,10 +61,9 @@ def _matches(e: dict, query: str) -> bool:
 
 
 def calendar_events(start: str = "today", days: int = 1, query: str = "") -> str:
-    if offline():
-        return OFFLINE
     if not calendars.configured():
-        return "Error: no calendar is added. Tell the user to add one in Settings - Connectors."
+        return ("Error: Shadow has no calendar to read. Tell the user to turn on the Calendar app or add a "
+                "calendar by link in Settings - Connectors.")
     today = date.today()
     first = _day(start, today)
     if first is None:
