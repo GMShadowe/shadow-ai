@@ -11,6 +11,7 @@ from memory.short_term import ShortTermMemory
 from orchestrator import gate_for_web, handle_turn
 from router.classifier import _explicit_routes
 from tests.helpers import quiet_turn
+from connectors import calendars
 from tools import mac_calendar as cal
 from tools.state import DANGEROUS_DEFAULT_ASK
 
@@ -23,8 +24,13 @@ def calendar_app(monkeypatch):
     answer = {"code": 0, "out": "Work", "err": ""}
 
     def run(args, input=None, **kwargs):
+        if input == cal.NAMES:
+            return types.SimpleNamespace(returncode=0, stdout=answer["names"], stderr="")
         runs.append({"args": args, "script": input})
         return types.SimpleNamespace(returncode=answer["code"], stdout=answer["out"], stderr=answer["err"])
+
+    answer["names"] = "Calendar\nme@gmail.com\nHome"
+    calendars._save([{"id": "a1", "name": "Work", "url": "https://e.com/a.ics", "source": "me@gmail.com"}])
 
     monkeypatch.setattr(cal.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(cal.subprocess, "run", run)
@@ -49,14 +55,14 @@ def test_the_models_words_are_arguments_never_script(calendar_app):
     assert said.startswith("Added") and "Mon 30 Nov 13:00-14:00" in said
     sent = runs[0]
     assert sent["script"] == cal.ADD and sent["args"][:2] == ["osascript", "-"]
-    assert sent["args"][2:] == ["Work", title, "2026", "11", "30", "46800", "2026", "11", "30", "50400", "0", "", ""]
+    assert sent["args"][2:] == ["me@gmail.com", title, "2026", "11", "30", "46800", "2026", "11", "30", "50400", "0", "", ""]
 
 
 def test_a_day_alone_is_an_all_day_event(calendar_app):
     runs, _ = calendar_app
     said = cal.calendar_add("Holiday", "2026-12-24", end="2026-12-25")
     assert "Thu 24 Dec to Fri 25 Dec, all day" in said
-    assert runs[0]["args"][2:] == ["", "Holiday", "2026", "12", "24", "0", "2026", "12", "26", "0", "1", "", ""]
+    assert runs[0]["args"][2:] == ["me@gmail.com", "Holiday", "2026", "12", "24", "0", "2026", "12", "26", "0", "1", "", ""]
 
 
 def test_bad_times_never_reach_calendar(calendar_app):
@@ -82,13 +88,24 @@ def test_moving_keeps_the_length_unless_told(calendar_app):
     answer["out"] = "Standup now 11:00-11:30"
     assert cal.calendar_move("Standup", "monday", "monday 11:00", at="10:00").startswith("Moved: Standup now 11:00")
     assert runs[0]["script"] == cal.MOVE
-    assert runs[0]["args"][2:] == ["", "Standup", "2026", "11", "30", "36000", "2026", "11", "30", "39600",
+    assert runs[0]["args"][2:] == ["me@gmail.com", "Standup", "2026", "11", "30", "36000", "2026", "11", "30", "39600",
                                    "2026", "11", "30", "-1"]
 
 
+def test_writes_go_only_to_a_calendar_shadow_reads(calendar_app):
+    runs, answer = calendar_app
+    answer["names"] = "Calendar\nHome"
+    said = cal.calendar_add("Lunch", "tomorrow 13:00")
+    assert "isn't in the Mac's Calendar app" in said and "Internet Accounts" in said and runs == []
+    assert "isn't one of the user's calendars" in cal.calendar_add("Lunch", "tomorrow 13:00", calendar="Home")
+    calendars._save([])
+    assert "Settings - Connectors" in cal.calendar_delete("Lunch", "tomorrow")
+
+
 def test_the_card_says_what_allow_would_do():
+    calendars._save([{"id": "a1", "name": "Work", "url": "https://e.com/a.ics", "source": "me@gmail.com"}])
     assert cal.describe_add("Dentist", "2026-12-01 09:00", "09:30", location="Clinic") == \
-        'Adds "Dentist" to your default calendar: Tue 01 Dec 09:00-09:30 at Clinic.'
+        'Adds "Dentist" to your Work calendar: Tue 01 Dec 09:00-09:30 at Clinic.'
     assert "may be told it was cancelled" in cal.describe_delete("Dentist", "tuesday")
 
 
