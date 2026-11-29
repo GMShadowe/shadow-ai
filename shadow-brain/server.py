@@ -63,7 +63,7 @@ TOOL_GROUPS = {
     "Web": ["web_search", "fetch_url", "http_request", "show_images"],
     "Screen": ["show_list", "show_chart", "show_quiz"],
     "Mail": ["mail_search", "mail_read", "mail_draft", "mail_send"],
-    "Self": ["about_me", "calculate"],
+    "Self": ["about_me", "search_memory", "calculate"],
 }
 
 @asynccontextmanager
@@ -271,6 +271,11 @@ class FeedbackRequest(BaseModel):
     rating: str | None = None       # "up", "down", or null to clear it
     reason_code: str | None = None  # only meaningful on a dislike
     reason: str = ""
+
+
+class MemoryEdit(BaseModel):
+    text: str | None = None
+    core: bool | None = None
 
 
 class QuizAnswers(BaseModel):
@@ -1703,7 +1708,15 @@ def reset(conversation_id: str):
 
 @app.get("/memory")
 def list_memory():
-    return {"memories": long_term.all_memories(), "count": long_term.count()}
+    return {"memories": long_term.all_memories(), "count": long_term.count(), "max_core": long_term.MAX_CORE}
+
+
+@app.patch("/memory/{mid}")
+def edit_memory(mid: str, body: MemoryEdit):
+    try:
+        return {"memory": long_term.update(mid, body.text, body.core), "max_core": long_term.MAX_CORE}
+    except long_term.MemoryEditError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
 
 @app.delete("/memory/{mid}")
