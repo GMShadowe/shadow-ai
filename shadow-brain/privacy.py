@@ -65,6 +65,30 @@ def _mail_row(off: bool) -> dict:
             "active": active, "reason": reason, "state": None}
 
 
+def _calendar_row(off: bool) -> dict:
+    from connectors import calendars
+    try:
+        held = calendars.public()
+    except calendars.CalendarError as e:
+        held, broken = [], str(e)
+    else:
+        broken = None
+    host = ", ".join(calendars.hosts()) or "your calendar's server"
+    if broken:
+        active, reason = False, broken
+    elif not held:
+        active, reason = False, "No calendar added"
+    elif off:
+        active, reason = False, "Offline mode is on"
+    else:
+        names = ", ".join(c["name"] for c in held)
+        active, reason = True, f"When you ask about your plans ({names}); read-only"
+    return {"id": "calendar", "label": "calendar", "host": host,
+            "what": "Reads your calendars through their private iCal addresses, straight from their servers. "
+                    "Never with a model that sends the conversation out.",
+            "active": active, "reason": reason, "state": None}
+
+
 def outbound(log_path: str) -> list[dict]:
     """Every call that can reach the internet, and whether it can happen now."""
     profile = get_profile()
@@ -130,6 +154,7 @@ def outbound(log_path: str) -> list[dict]:
     })
 
     rows.append(_mail_row(off))
+    rows.append(_calendar_row(off))
     from newspaper import feeds
     rows.append({
         "id": "newspaper", "label": "newspaper", "host": ", ".join(feeds.hosts()),
