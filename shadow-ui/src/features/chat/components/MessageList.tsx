@@ -157,6 +157,8 @@ interface MessageListProps {
   onRate: (messageId: string, payload: { rating: Rating; reasonCode: string | null; reason: string }) => Promise<void>;
   onOpenSettings: (section?: string) => void;
   onAsk?: (text: string) => void;
+  /** Nothing is saved, so nothing can be re-run, edited or rated. */
+  anonymous?: boolean;
 }
 
 export default function MessageList({
@@ -170,6 +172,7 @@ export default function MessageList({
   onRate,
   onOpenSettings,
   onAsk,
+  anonymous = false,
 }: MessageListProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
@@ -294,8 +297,9 @@ export default function MessageList({
               onPermission={onPermission}
               reasons={reasons}
               busy={busy}
-              canRegenerate={settled && m.id === lastAssistant?.id && m.id === tail?.id}
-              canEdit={settled && m.id === lastUser?.id}
+              canRegenerate={!anonymous && settled && m.id === lastAssistant?.id && m.id === tail?.id}
+              canEdit={!anonymous && settled && m.id === lastUser?.id}
+              unsaved={anonymous}
               onRegenerate={onRegenerate}
               onEdit={onEdit}
               onRate={(payload) => onRate(m.id, payload)}

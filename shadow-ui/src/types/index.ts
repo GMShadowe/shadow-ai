@@ -87,6 +87,8 @@ export interface Conversation {
   saved: boolean;
   updatedAt: string | null;
   voice?: boolean;
+  /** Never saved, never in the chat list, and memory is left alone. */
+  anonymous?: boolean;
 }
 
 export interface ModelInfo {

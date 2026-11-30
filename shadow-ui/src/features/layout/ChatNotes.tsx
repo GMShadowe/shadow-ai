@@ -84,7 +84,7 @@ function NoteRow({ note, onChanged, onError }: { note: Json; onChanged: () => vo
   );
 }
 
-export default function ChatNotes({ chatId, version }: { chatId: string | null; version: number }) {
+export default function ChatNotes({ chatId, version, anonymous = false }: { chatId: string | null; version: number; anonymous?: boolean }) {
   const [loaded, setLoaded] = useState<{ chat: string | null; notes: Json[]; max: number }>({ chat: null, notes: [], max: 12 });
   const notes = loaded.chat === chatId ? loaded.notes : [];
   const [draft, setDraft] = useState("");
@@ -92,7 +92,7 @@ export default function ChatNotes({ chatId, version }: { chatId: string | null; 
   const [reload, setReload] = useState(0);
 
   useEffect(() => {
-    if (!chatId) return;
+    if (!chatId || anonymous) return;
     let live = true;
     const load = () =>
       listChatNotes(chatId)
@@ -108,9 +108,13 @@ export default function ChatNotes({ chatId, version }: { chatId: string | null; 
       live = false;
       window.clearInterval(poll);
     };
-  }, [chatId, version, reload]);
+  }, [chatId, version, reload, anonymous]);
 
   const refresh = () => setReload((n) => n + 1);
+
+  if (anonymous) {
+    return <p className="text-[12.5px] leading-normal text-ink-faint">An anonymous chat keeps no notes, and Shadow can't see your memories in it.</p>;
+  }
 
   async function add() {
     if (!chatId || !draft.trim()) return;

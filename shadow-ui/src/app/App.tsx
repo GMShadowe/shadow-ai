@@ -167,6 +167,14 @@ export default function App() {
     reloadGreetings();
   }
 
+  function startAnonymous() {
+    chats.startAnonymous();
+    if (small()) setSidebarOpen(false);
+    setVoiceOpen(false);
+    setPaperOpen(false);
+    requestAnimationFrame(() => composerRef.current?.focus());
+  }
+
   function startNew() {
     chats.startNew();
     if (small()) setSidebarOpen(false);
@@ -239,12 +247,13 @@ export default function App() {
   }
 
   const busy = runner.pendingId !== null || !connected;
+  const listed = chats.conversations.filter((c) => !c.anonymous);
 
   return (
     <PreviewProvider>
       <div className="relative flex h-full bg-sidebar text-ink">
         <Sidebar
-          conversations={chats.conversations}
+          conversations={listed}
           activeId={active.id}
           voiceOpen={voiceOpen}
           assistantName={assistantName}
@@ -311,6 +320,8 @@ export default function App() {
                     onExport={(format) => chats.exportOne(active.id, format)}
                     onDelete={() => chats.remove(active.id)}
                     onNew={startNew}
+                    anonymous={!!active.anonymous}
+                    onAnonymous={startAnonymous}
                   />
 
                   {/* One list and one prompt bar, always in the same place in the
@@ -319,6 +330,7 @@ export default function App() {
                       Switching chats cross-fades the list. */}
                   <div key={active.id} className="animate-fade flex min-h-0 flex-1 flex-col">
                     <MessageList
+                      anonymous={!!active.anonymous}
                       messages={active.messages}
                       empty={
                         <div className="relative flex min-h-0 flex-1 flex-col items-center justify-end px-6 pb-8">
@@ -383,6 +395,7 @@ export default function App() {
                 >
                   <Inspector
                     chatId={active.id}
+                    anonymous={!!active.anonymous}
                     messages={active.messages}
                     model={currentModel}
                     effort={effort}
@@ -399,6 +412,7 @@ export default function App() {
                   >
                     <Inspector
                       chatId={active.id}
+                      anonymous={!!active.anonymous}
                       messages={active.messages}
                       model={currentModel}
                       effort={effort}
@@ -418,7 +432,7 @@ export default function App() {
           open={history.open}
           instant={history.instant}
           onClose={closeHistory}
-          conversations={chats.conversations}
+          conversations={listed}
           activeId={active.id}
           onSelect={(id) => {
             setVoiceOpen(false);

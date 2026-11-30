@@ -47,6 +47,7 @@ function host(url: string) {
 
 interface InspectorProps {
   chatId: string;
+  anonymous?: boolean;
   messages: Message[] | null;
   model: ModelInfo | undefined;
   effort: string;
@@ -56,7 +57,7 @@ interface InspectorProps {
   onClose: () => void;
 }
 
-export default function Inspector({ chatId, messages, model, effort, offline, sources, onToggleOffline, onClose }: InspectorProps) {
+export default function Inspector({ chatId, anonymous = false, messages, model, effort, offline, sources, onToggleOffline, onClose }: InspectorProps) {
   const [failed, setFailed] = useState<string | null>(null);
   const [zoomed, setZoomed] = useState<string | null>(null);
   const list = messages ?? [];
@@ -81,7 +82,7 @@ export default function Inspector({ chatId, messages, model, effort, offline, so
 
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <Section title="Chat memory">
-          <ChatNotes chatId={list.length > 0 ? chatId : null} version={replies.filter((m) => !m.streaming).length} />
+          <ChatNotes anonymous={anonymous} chatId={list.length > 0 ? chatId : null} version={replies.filter((m) => !m.streaming).length} />
         </Section>
 
         <Section title="Running on">
