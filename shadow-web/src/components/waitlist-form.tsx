@@ -62,7 +62,7 @@ export function WaitlistForm() {
   }
 
   return (
-    <form name="waitlist" onSubmit={submit} onFocus={start} className="mt-6 flex max-w-lg flex-col gap-4">
+    <form name="waitlist" onSubmit={submit} onFocus={start} className="mt-6 flex max-w-lg flex-col gap-3 sm:gap-4">
       <input type="hidden" name="form-name" value="waitlist" />
       <p hidden>
         <label>
@@ -126,7 +126,20 @@ export function WaitlistForm() {
       {state === "error" && (
         <p role="alert" className="m-0 text-sm text-[#f0705f]">That didn&apos;t go through. Check your connection and try again.</p>
       )}
-      <p className="m-0 text-sm text-cream/45">We only use your email to tell you when Shadow is ready.</p>
+      <p
+        title="The form is stored by Netlify, which hosts this page. Shadow itself never sends your data anywhere."
+        className="m-0 flex items-start gap-2 self-start rounded-xl border border-[#f0705f]/40 bg-[#f0705f]/10 px-3 py-1 text-[13px] leading-snug text-[#f0705f]"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"
+          strokeLinejoin="round" aria-hidden="true" className="mt-0.5 size-3.5 shrink-0">
+          <path d="M19 14v4a2.5 2.5 0 0 1-2.5 2.5h-10A2.5 2.5 0 0 1 4 18V7.5A2.5 2.5 0 0 1 6.5 5H11" />
+          <path d="M15 4h5v5" />
+          <path d="M20 4l-8 8" />
+        </svg>
+        <span>
+          Your email leaves this computer · Netlify <span className="text-cream/60">· used once, at launch</span>
+        </span>
+      </p>
     </form>
   );
 }
