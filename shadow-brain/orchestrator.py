@@ -15,7 +15,7 @@ from adapters.registry import get_adapter
 from newspaper import paper as newspaper
 from tools.plan import checklist, unfinished
 from memory.short_term import ShortTermMemory
-from memory import long_term, recent, saver
+from memory import chat_notes, long_term, recent, saver
 from tools.registry import call_tool
 from config import load_tier_config, max_steps, EFFORT_STEPS, default_effort, get_workspace
 from assistants import active_id, get_profile
@@ -655,6 +655,11 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
             turn_note += "\n\n" + DISPLAY_NOTES[name]
     if voice:
         turn_note += "\n\n" + VOICE_NOTE
+
+    if memory.session.get("chat"):
+        notes = chat_notes.prompt_block(chat_notes.notes(memory.session["chat"], aid))
+        if notes:
+            turn_note += "\n\n" + notes
 
     memories = recalled.result()
     if memories:

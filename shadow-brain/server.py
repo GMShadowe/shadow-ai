@@ -48,7 +48,7 @@ from adapters.registry import list_adapters
 from tools import display, shell
 from tools.registry import TOOLS
 
-from memory import long_term, recent, saver
+from memory import chat_notes, long_term, recent, saver
 
 VERSION = "0.1.0"
 MAX_IMAGES = 4
@@ -278,6 +278,10 @@ class FeedbackRequest(BaseModel):
 class MemoryEdit(BaseModel):
     text: str | None = None
     core: bool | None = None
+
+
+class NoteText(BaseModel):
+    text: str
 
 
 class QuizAnswers(BaseModel):
@@ -1798,6 +1802,45 @@ def recent_chats():
     """What a new chat is told about the last ones. Shown, never edited."""
     aid = assistants.active_id()
     return {"on": recent.enabled(aid), "chats": recent.load(aid)[:recent.KEEP]}
+
+
+@app.get("/conversations/{cid}/notes")
+def chat_notes_list(cid: str):
+    return {"notes": chat_notes.notes(cid), "max": chat_notes.MAX_NOTES}
+
+
+@app.post("/conversations/{cid}/notes")
+def chat_notes_add(cid: str, body: NoteText):
+    try:
+        return {"note": chat_notes.add(cid, body.text)}
+    except chat_notes.NoteError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@app.patch("/notes/{nid}")
+def chat_notes_edit(nid: str, body: NoteText):
+    try:
+        return {"note": chat_notes.update(nid, body.text)}
+    except chat_notes.NoteError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@app.delete("/notes/{nid}")
+def chat_notes_delete(nid: str):
+    chat_notes.delete(nid)
+    return {"ok": True}
+
+
+@app.post("/notes/{nid}/keep")
+def chat_notes_keep(nid: str):
+    """Copies a chat's note into long-term memory, where every chat can find it."""
+    note = chat_notes.get(nid)
+    if note is None:
+        raise HTTPException(status_code=404, detail="That note is gone.")
+    if not long_term.add(note["text"], source="chat"):
+        raise HTTPException(status_code=409, detail="It's already in long-term memory, or the memory model "
+                                                    "isn't running. Check Settings - Memory.")
+    return {"ok": True}
 
 
 @app.patch("/memory/{mid}")
