@@ -6,6 +6,11 @@ Kept in the chat's session, so "carry on" in the next message can pick it up.
 """
 
 MAX_STEPS = 10
+
+# Plan mode: the turn before a big job looks around and writes the plan, and
+# changes nothing. These only look.
+PLAN_MODE_TOOLS = {"plan", "read_file", "list_dir", "find_files", "search_text", "system_info",
+                   "web_search", "fetch_url", "calculate", "task_output", "about_me", "search_memory"}
 MAX_STEP_LENGTH = 160
 
 

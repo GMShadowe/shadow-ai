@@ -13,7 +13,7 @@ from model import stream_model
 from router.classifier import classify_detailed, display_tools, is_remember
 from adapters.registry import get_adapter
 from newspaper import paper as newspaper
-from tools.plan import checklist, unfinished
+from tools.plan import PLAN_MODE_TOOLS, checklist, unfinished
 from memory.short_term import ShortTermMemory
 from memory import chat_notes, long_term, recent, saver
 from tools.registry import call_tool
@@ -546,10 +546,18 @@ class TurnTiming:
                 f"{s['output_tokens']} tokens written")
 
 
+PLAN_MODE_NOTE = (
+    "Plan mode: the user wants a plan before you build anything. Don't create, change or run anything this "
+    "turn. Look at what is already there if it helps (read files, list folders, search the web for what you "
+    "don't know), then call plan with the steps: each one a concrete piece of work, naming the files it "
+    "touches, ending with how you'll check it works. Then reply briefly: what you'll build, the files, how "
+    "you'll test it, and anything the user has to decide. End by asking whether to go ahead or what to change.")
+
+
 def stream_turn(user_input: str, memory: ShortTermMemory,
                 tier: str | None = None, effort: str | None = None,
                 images: list[str] | None = None, skill_name: str | None = None,
-                aid: str | None = None, voice: bool = False):
+                aid: str | None = None, voice: bool = False, plan_first: bool = False):
     started = time.monotonic()
     images = images or []
     # Resolved once: the user can switch assistants while this turn streams.
@@ -581,7 +589,9 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     # needs the other, so they run side by side.
     recalled = _BACKGROUND.submit(lambda: [] if anonymous else recall(user_input, aid))
     decision = classify_detailed(user_input, previous, bool(images))
-    adapters = [a for a in (get_adapter(n) for n in decision["adapters"]) if a]
+    # A plan is for a job with steps; one routed as plain chat is still built
+    # with the coding tools, which carry over to the "go ahead" that follows.
+    adapters = [a for a in (get_adapter(n) for n in (decision["adapters"] or (["coding"] if plan_first else []))) if a]
     route_label = "+".join(a["name"] for a in adapters) or "chat"
     # Tools stay for a few turns after a task uses them. Laya reads one message
     # at a time, so "yes, go ahead" after "shall I code it?" routes as chat and
@@ -594,11 +604,19 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     allowed, ask, blocked = split_tools(adapters + sticky, profile)
     add_skill_tools(allowed, ask, blocked, skill, profile)
     display = add_display_tools(allowed, blocked, display_tools(user_input, bool(images)), profile, ask)
+    if plan_first:
+        allowed = [t for t in allowed if t in PLAN_MODE_TOOLS]
+        ask = [t for t in ask if t in PLAN_MODE_TOOLS]
+        if "plan" not in allowed and tool_state("plan", profile) != "off":
+            allowed.append("plan")
     gated = gate_for_web(allowed, ask)
     if gated:
         print(f"[tools] web content possible this turn, so these ask first: {', '.join(gated)}")
 
     steps = max_steps(effort, shell="run_command" in allowed)
+    # Carrying out a plan is the big job it was written for.
+    if not plan_first and "plan" in allowed and unfinished(memory.session):
+        steps = max(steps, max_steps("high", shell="run_command" in allowed))
     cooling = cool.on()
     yield {"type": "route", "route": route_label, "router": decision,
            "model": tier_cfg["label"], "effort": effort,
@@ -675,6 +693,8 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
             turn_note += "\n\n" + DISPLAY_NOTES[name]
     if voice:
         turn_note += "\n\n" + VOICE_NOTE
+    if plan_first:
+        turn_note += "\n\n" + PLAN_MODE_NOTE
 
     if memory.session.get("chat"):
         notes = chat_notes.prompt_block(chat_notes.notes(memory.session["chat"], aid))
@@ -762,7 +782,7 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     for event in stream_model(working, allowed or None, steps,
                               merge_temperature(adapters), tier_cfg["base_model"], ask,
                               tier_cfg if tier_cfg.get("custom") else None, aid,
-                              question=user_message, session=memory.session):
+                              question=user_message, session=memory.session, planning=plan_first):
         kind = event["type"]
         if kind == "stats":
             timing.add_step(event)
@@ -815,7 +835,7 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
            "assistant": aid,
            "router": decision, "model": tier_cfg["label"], "effort": effort,
            "skill": skill["name"] if skill else None, "usage": spend, "voice": voice,
-           "timing": timing.summary(), "steps": steps, "cool": cooling}
+           "timing": timing.summary(), "steps": steps, "cool": cooling, "plan_mode": plan_first}
 
 
 def _newspaper_turn(user_input: str, memory: ShortTermMemory, profile: dict, aid: str, tier_cfg: dict):
@@ -835,9 +855,9 @@ def _newspaper_turn(user_input: str, memory: ShortTermMemory, profile: dict, aid
 def handle_turn(user_input: str, memory: ShortTermMemory,
                 tier: str | None = None, effort: str | None = None,
                 images: list[str] | None = None, skill_name: str | None = None,
-                aid: str | None = None, voice: bool = False) -> dict:
+                aid: str | None = None, voice: bool = False, plan_first: bool = False) -> dict:
     result = {}
-    for event in stream_turn(user_input, memory, tier, effort, images, skill_name, aid, voice):
+    for event in stream_turn(user_input, memory, tier, effort, images, skill_name, aid, voice, plan_first):
         if event["type"] == "permission":
             permissions.resolve(event["id"], "unattended")
         elif event["type"] == "done":
