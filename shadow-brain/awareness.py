@@ -210,7 +210,7 @@ def turn_facts(effort: str | None = None, allowed: list[str] | None = None,
             lines.append(NO_TOOLS)
 
     try:
-        n = long_term.count(profile.get("id"))
+        n = 0 if profile.get("anonymous") else long_term.count(profile.get("id"))
         if n:
             lines.append(f"You remember {n} thing(s) about the user long-term. The ones that always matter are in your "
                          "instructions; if this message needs something else about the user that you don't see, "

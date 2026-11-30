@@ -65,3 +65,22 @@ def test_a_reply_finished_after_the_chat_was_closed_is_not_saved(client, monkeyp
     assert storage.get_conversation("anon-1") is None
     with storage._db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM messages WHERE conversation_id = 'anon-1'").fetchone()[0] == 0
+
+
+def test_only_the_assistants_own_settings_come_along(client, monkeypatch):
+    from assistants import update_profile
+    update_profile({"location": "Ahmedabad", "custom_instructions": "Answer like a pirate."})
+    monkeypatch.setattr(long_term, "count", lambda aid=None: 4)
+    fake, _ = quiet_turn(monkeypatch, "Sure.", "Sure.", "Sure.", "Sure.")
+
+    for cid, anonymous in (("normal-1", False), ("anon-1", True)):
+        _send(client, "any good places to eat nearby?", cid=cid, anonymous=anonymous)
+        _send(client, "what's on my calendar tomorrow?", cid=cid, anonymous=anonymous)
+
+    normal, anon = system_text(fake.seen[0]), system_text(fake.seen[2])
+    assert "Ahmedabad" in normal and "Ahmedabad" not in anon
+    assert "remember 4 thing" in normal and "remember 4 thing" not in anon
+    assert "Answer like a pirate." in anon and "You know nothing about the user" in anon
+    assert "about_me" in fake.tools[0] and "about_me" not in fake.tools[2]
+    assert "calendar_events" in fake.tools[1] and "calendar_events" not in fake.tools[3]
+    assert "mail and calendar tools are off" in system_text(fake.seen[3])

@@ -279,9 +279,10 @@ def _core_memories(aid: str | None) -> list[str]:
         return []
 
 
-ANONYMOUS_NOTE = ("This is an anonymous chat: nothing in it is saved, and you can't see what you remember about "
-                  "the user, or save anything new. If they ask you to remember something, say that an anonymous "
-                  "chat can't, and that a normal chat can.")
+ANONYMOUS_NOTE = ("This is an anonymous chat. You know nothing about the user: not their name, where they are, "
+                  "what you remember about them or what you talked about before, and nothing in this chat is saved. "
+                  "Don't guess any of it. If they ask you to remember something, say that an anonymous chat can't, "
+                  "and that a normal chat can.")
 
 
 def stable_prompt(tier=None, profile=None, recent_chats: list[dict] | None = None, anonymous: bool = False) -> str:
@@ -570,6 +571,10 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
 
     history = memory.get()
     anonymous = bool(memory.session.get("anonymous"))
+    if anonymous:
+        # Only the assistant's own settings: name, tone, length, instructions.
+        # Nothing the user has told it about themselves, not even where they are.
+        profile = {**profile, "location": "", "anonymous": True}
     previous = next((m["content"] for m in reversed(history) if m["role"] == "user"), None)
 
     # The memory search waits on an Ollama embedding, routing on Laya; neither
@@ -618,7 +623,12 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     # Mail or a calendar read in a turn would go to the provider with
     # everything else, so a model that sends the conversation out gets neither.
     mail_kept_out = None
-    if tier_cfg.get("kind") == "byok" and any(t in allowed for t in PRIVATE_TOOLS):
+    if anonymous and any(t in allowed + ask for t in PRIVATE_TOOLS):
+        allowed = [t for t in allowed if t not in PRIVATE_TOOLS]
+        ask = [t for t in ask if t not in PRIVATE_TOOLS]
+        mail_kept_out = ("This is an anonymous chat, so the mail and calendar tools are off. If the user asks about "
+                         "either, say that, and that a normal chat can read them.")
+    elif tier_cfg.get("kind") == "byok" and any(t in allowed for t in PRIVATE_TOOLS):
         allowed = [t for t in allowed if t not in PRIVATE_TOOLS]
         ask = [t for t in ask if t not in PRIVATE_TOOLS]
         mail_kept_out = (
@@ -630,7 +640,9 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     # prompt is built, so the prompt's list of callable tools is the real one.
     # Not when the model can't call tools at all: one schema is enough for a
     # provider to refuse the whole request.
-    if not no_tools_reason and "about_me" not in allowed and tool_state("about_me", profile) != "off":
+    # about_me reads out the location and how much is remembered, so an anonymous chat goes without it.
+    if (not no_tools_reason and not anonymous and "about_me" not in allowed
+            and tool_state("about_me", profile) != "off"):
         allowed.append("about_me")
     if (not no_tools_reason and not anonymous and "search_memory" not in allowed
             and tool_state("search_memory", profile) != "off" and _has_memories(aid)):
