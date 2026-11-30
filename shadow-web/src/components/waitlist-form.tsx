@@ -30,9 +30,9 @@ export function WaitlistForm() {
 
   if (state === "done") {
     return (
-      <div role="status" className="mt-8 max-w-md rounded-xl border border-line bg-panel px-5 py-4">
-        <p className="font-medium text-ink">You&apos;re on the list.</p>
-        <p className="mt-1 text-sm text-ink-muted">We&apos;ll email you when Shadow is ready to download.</p>
+      <div role="status" className="mt-8 max-w-md rounded-xl border border-cream/15 bg-cream/[0.04] px-5 py-4">
+        <p className="font-medium text-cream">You&apos;re on the list.</p>
+        <p className="mt-1 text-sm text-cream/60">We&apos;ll email you when Shadow is ready to download.</p>
       </div>
     );
   }
@@ -46,7 +46,7 @@ export function WaitlistForm() {
         </label>
       </p>
 
-      <label htmlFor="email" className="text-sm font-medium text-ink">Email</label>
+      <label htmlFor="email" className="text-sm font-medium text-cream">Email</label>
       <div className="flex flex-wrap gap-2">
         <input
           id="email"
@@ -55,7 +55,7 @@ export function WaitlistForm() {
           required
           autoComplete="email"
           placeholder="you@example.com"
-          className="h-12 min-w-0 flex-[1_1_14rem] rounded-lg border border-line-strong/40 bg-panel px-4 text-base text-ink placeholder:text-ink-faint focus:border-signal focus:outline-none"
+          className="h-12 min-w-0 flex-[1_1_14rem] rounded-lg border border-cream/20 bg-cream/[0.05] px-4 text-base text-cream placeholder:text-cream/40 focus:border-bubble focus:outline-none"
         />
         <button
           type="submit"
@@ -66,14 +66,14 @@ export function WaitlistForm() {
         </button>
       </div>
 
-      <label htmlFor="computer" className="mt-2 text-sm font-medium text-ink">
-        What would you run it on? <span className="font-normal text-ink-faint">Optional</span>
+      <label htmlFor="computer" className="mt-2 text-sm font-medium text-cream">
+        What would you run it on? <span className="font-normal text-cream/50">Optional</span>
       </label>
       <select
         id="computer"
         name="computer"
         defaultValue=""
-        className="h-12 rounded-lg border border-line-strong/40 bg-panel px-3 text-base text-ink focus:border-signal focus:outline-none"
+        className="h-12 rounded-lg border border-cream/20 bg-[#322d28] px-3 text-base text-cream focus:border-bubble focus:outline-none"
       >
         <option value="">Choose one</option>
         {COMPUTERS.map((c) => (
@@ -82,9 +82,9 @@ export function WaitlistForm() {
       </select>
 
       {state === "error" && (
-        <p role="alert" className="text-sm text-destructive">That didn&apos;t go through. Check your connection and try again.</p>
+        <p role="alert" className="text-sm text-[#f0705f]">That didn&apos;t go through. Check your connection and try again.</p>
       )}
-      <p className="text-sm text-ink-faint">We only use your email to tell you when Shadow is ready.</p>
+      <p className="text-sm text-cream/50">We only use your email to tell you when Shadow is ready.</p>
     </form>
   );
 }
