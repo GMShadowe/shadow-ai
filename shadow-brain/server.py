@@ -223,6 +223,10 @@ class ChatRequest(BaseModel):
     voice: bool = False
     # Nothing from it is saved, and memory is neither read nor written.
     anonymous: bool = False
+    # Plan mode: look around and write a plan, change nothing yet.
+    plan_first: bool = False
+    # Study first: a researcher looks the topic up and hands Shadow a brief.
+    study: bool = False
 
 
 class RenameRequest(BaseModel):
@@ -540,6 +544,8 @@ def _save_reply(cid: str, event: dict, aid: str) -> None:
     # "do that again with the same skill" resolves to something real.
     meta = {k: event.get(k) for k in ("route", "router", "model", "effort", "tools", "skill",
                                       "timing", "steps", "cool")}
+    if event.get("plan_mode"):
+        meta["plan_mode"] = True
     if event.get("voice"):
         meta["voice"] = True
     storage.add_message(cid, "assistant", event["reply"], meta, aid=aid)
@@ -1552,7 +1558,7 @@ class _TurnResponse(StreamingResponse):
 
 def _stream_turn_response(cid: str, text: str, memory: ShortTermMemory, model, effort,
                           images: list[str], skill: str | None, aid: str, claim: object,
-                          voice: bool = False):
+                          voice: bool = False, plan_first: bool = False, study_first: bool = False):
     stop = threading.Event()
     partial = _Partial()
     with _sessions_lock:
@@ -1560,7 +1566,8 @@ def _stream_turn_response(cid: str, text: str, memory: ShortTermMemory, model, e
 
     def events():
         finished = False
-        turn = stream_turn(text, memory, model, effort, images, skill, aid, voice=voice)
+        turn = stream_turn(text, memory, model, effort, images, skill, aid, voice=voice, plan_first=plan_first,
+                           study_first=study_first)
         try:
             for event in turn:
                 if stop.is_set():
@@ -1746,7 +1753,7 @@ def chat_stream(req: ChatRequest):
             _anonymous_chats.add(cid)
         _save_user_message(cid, text, images, aid)
         return _stream_turn_response(cid, text, memory, req.model, req.effort,
-                                     images, req.skill, aid, claim, req.voice)
+                                     images, req.skill, aid, claim, req.voice, req.plan_first, req.study)
 
     return _claimed(cid, setup)
 
