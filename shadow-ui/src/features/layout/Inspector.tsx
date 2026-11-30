@@ -75,6 +75,10 @@ export default function Inspector({ chatId, messages, model, effort, offline, so
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <Section title="Chat memory">
+          <ChatNotes chatId={list.length > 0 ? chatId : null} version={replies.filter((m) => !m.streaming).length} />
+        </Section>
+
         <Section title="Running on">
           <div className="flex items-center justify-between gap-2">
             <span className="truncate text-[14px] font-medium text-ink">{model?.label ?? "No model"}</span>
@@ -154,10 +158,6 @@ export default function Inspector({ chatId, messages, model, effort, offline, so
             )}
           </Section>
         )}
-
-        <Section title="Chat memory">
-          <ChatNotes chatId={list.length > 0 ? chatId : null} version={replies.filter((m) => !m.streaming).length} />
-        </Section>
 
         <Section title="Files" aside={sources.files.length || undefined}>
           {sources.files.length === 0 ? (
