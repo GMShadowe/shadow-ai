@@ -28,3 +28,6 @@ AGENT.md
 AGENTS.md
 shadow-brain/.claude/
 shadow-brain/.agents/
+
+# Local Netlify folder
+.netlify
