@@ -63,6 +63,8 @@ export interface Message {
   rating?: Rating;
   /** Options picked on this reply's quiz cards, by tool index. */
   quiz?: Record<string, (number | null)[]>;
+  /** Written in plan mode: a plan waiting for "go ahead". */
+  plan_mode?: boolean;
   rating_reason?: string | null;
   rating_reason_code?: string | null;
   /** What the turn is waiting on right now, from a status event. */
@@ -191,7 +193,7 @@ export type StreamEvent =
   | { type: "tool_start"; name: string; args?: Record<string, unknown> }
   | { type: "tool_end"; name: string; result: string }
   | { type: "token"; text: string }
-  | { type: "done"; reply: string; timing?: Timing | null }
+  | { type: "done"; reply: string; timing?: Timing | null; plan_mode?: boolean }
   | { type: "usage"; turn: number; today: number; host: string }
   | { type: "error"; message: string; kind?: string; action?: string; model?: string };
 
