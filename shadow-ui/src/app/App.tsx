@@ -93,8 +93,12 @@ export default function App() {
   const isEmpty = !voiceOpen && active.messages?.length === 0;
   // One greeting per new chat, not a new one on every render.
   const greeting = useMemo(
-    () => greetings[Math.floor(Math.random() * greetings.length)] ?? "What can I help with?",
-    [active.id, greetings],
+    // Greetings are written from memories, which an anonymous chat doesn't see.
+    () =>
+      active.anonymous
+        ? "Nothing here is saved or remembered."
+        : (greetings[Math.floor(Math.random() * greetings.length)] ?? "What can I help with?"),
+    [active.id, active.anonymous, greetings],
   );
 
   const sources = useMemo(() => sourcesOf(active.messages), [active.messages]);
