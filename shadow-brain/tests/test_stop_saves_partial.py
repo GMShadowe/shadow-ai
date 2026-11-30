@@ -12,7 +12,7 @@ def _server():
 def _turn_until_stopped(server, cid):
     """A turn that writes half a reply, then keeps going until Stop is pressed."""
 
-    def fake(text, memory, model, effort, images, skill, aid, voice=False, plan_first=False):
+    def fake(text, memory, model, effort, images, skill, aid, voice=False, plan_first=False, study_first=False):
         yield {"type": "route", "route": "chat", "router": {}, "model": "Default",
                "effort": "low", "skill": None}
         yield {"type": "token", "text": "Half an "}
