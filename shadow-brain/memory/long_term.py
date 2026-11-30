@@ -22,6 +22,8 @@ TOP_K = 5                # how many memories to pull per query
 MIN_SCORE = 0.42
 MAX_CORE = 12            # every core fact is in every prompt
 MAX_TEXT = 300
+# Measured on nomic-embed-text: a fact and its correction 0.60-0.74, unrelated facts 0.34-0.48.
+CORRECTION_MIN = 0.55
 
 
 class MemoryEditError(ValueError):
@@ -171,8 +173,22 @@ def all_memories() -> list[dict]:
     return [{**dict(r), "core": bool(r["core"])} for r in rows]
 
 
-def delete(mid: str) -> None:
-    with _db() as conn:
+def close(text: str, aid: str | None = None, k: int = 3) -> list[dict]:
+    """Facts a new one may correct: similar, but not the near-duplicates add() skips."""
+    vec = _embed(text.strip()[:MAX_TEXT])
+    if vec is None:
+        return []
+    with _db(aid) as conn:
+        rows = conn.execute("SELECT id, text, core, source, embedding FROM memories").fetchall()
+    scores = _similarities(vec, [r["embedding"] for r in rows])
+    if (scores > 0.95).any():
+        return []
+    best = [i for i in np.argsort(-scores)[:k] if scores[i] >= CORRECTION_MIN]
+    return [{"id": rows[i]["id"], "text": rows[i]["text"], "core": bool(rows[i]["core"]), "source": rows[i]["source"]} for i in best]
+
+
+def delete(mid: str, aid: str | None = None) -> None:
+    with _db(aid) as conn:
         conn.execute("DELETE FROM memories WHERE id = ?", (mid,))
 
 
