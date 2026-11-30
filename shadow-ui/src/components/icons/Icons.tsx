@@ -365,6 +365,16 @@ export function PlanIcon(props: IconProps) {
   );
 }
 
+/* Study first: an open book. */
+export function StudyIcon(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M12 6.5C10.5 5 8 4.5 4 4.5v13c4 0 6.5.5 8 2 1.5-1.5 4-2 8-2v-13c-4 0-6.5.5-8 2z" />
+      <path d="M12 6.5v13" />
+    </svg>
+  );
+}
+
 export function QuizIcon(props: IconProps) {
   return (
     <svg {...base} {...props}>

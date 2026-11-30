@@ -1,5 +1,5 @@
 import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
-import { ArrowUpIcon, CloseIcon, DeepSearchIcon, PlanIcon, GlobeIcon, GlobeOffIcon, ImageIcon, MicIcon, SkillsIcon, StopIcon } from "@/components/icons";
+import { ArrowUpIcon, CloseIcon, DeepSearchIcon, PlanIcon, StudyIcon, GlobeIcon, GlobeOffIcon, ImageIcon, MicIcon, SkillsIcon, StopIcon } from "@/components/icons";
 import IconButton from "@/components/ui/IconButton";
 import Tooltip from "@/components/ui/Tooltip";
 import { fileToImage } from "@/lib/images";
@@ -32,7 +32,7 @@ export interface ComposerHandle {
 
 interface ComposerProps {
   ref?: Ref<ComposerHandle>;
-  onSend: (text: string, images: ImageAttachment[], skill: string | null, planFirst: boolean) => void;
+  onSend: (text: string, images: ImageAttachment[], skill: string | null, first: { plan: boolean; study: boolean }) => void;
   onStop: () => void;
   onTyping?: () => void;
   onValueChange?: (hasText: boolean) => void;
@@ -93,6 +93,8 @@ export default function Composer({
   const [deep, setDeep] = useState(false);
   // Plan mode: the next message gets a plan to approve before anything is built.
   const [planFirst, setPlanFirst] = useState(false);
+  // Study first: a researcher looks the topic up and hands Shadow its notes.
+  const [study, setStudy] = useState(false);
   // Which earlier message ↑ has brought back (0 = the last one), or -1.
   const [recall, setRecall] = useState(-1);
   const textRef = useRef<HTMLTextAreaElement>(null);
@@ -207,12 +209,13 @@ export default function Composer({
   }
 
   function finishSend(text: string, name: string | null) {
-    onSend(text, images, name, planFirst);
+    onSend(text, images, name, { plan: planFirst, study });
     change("");
     setImages([]);
     setSkill(null);
     setDeep(false);
     setPlanFirst(false);
+    setStudy(false);
     setRecall(-1);
   }
 
@@ -322,6 +325,27 @@ export default function Composer({
             </div>
           )}
 
+          {study && (
+            <div className="flex items-center gap-2 px-1.5 pt-1">
+              <span className="animate-pop flex items-center gap-1.5 rounded-full bg-signal/15 py-1 pl-2.5 pr-1.5 text-[13px] font-medium text-signal">
+                <StudyIcon width={13} height={13} />
+                Study first
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStudy(false);
+                    textRef.current?.focus();
+                  }}
+                  aria-label="Turn study off"
+                  className="grid h-4 w-4 place-items-center rounded-full hover:bg-signal/20"
+                >
+                  <CloseIcon width={10} height={10} />
+                </button>
+              </span>
+              <span className="truncate text-[12px] text-ink-faint">A researcher reads up on it first, and Shadow gets its notes</span>
+            </div>
+          )}
+
           {skill && (
             <div className="flex flex-wrap items-center gap-2 px-1.5 pt-1">
               <span className="animate-pop flex items-center gap-1.5 rounded-full bg-signal/15 py-1 pl-2.5 pr-1.5 text-[13px] text-signal">
@@ -412,7 +436,7 @@ export default function Composer({
                 addFiles(files);
               }
             }}
-            placeholder={disabled ? disabledHint : deep ? "What should Shadow dig into?" : planFirst ? "What should Shadow plan?" : skill ? `What should ${skill.name} work on?` : `Message ${assistantName}`}
+            placeholder={disabled ? disabledHint : deep ? "What should Shadow dig into?" : planFirst ? "What should Shadow plan?" : study ? "What should Shadow study, and do with it?" : skill ? `What should ${skill.name} work on?` : `Message ${assistantName}`}
             className="block max-h-[216px] w-full resize-none bg-transparent px-2.5 pb-2 pt-2 text-base leading-6 text-ink placeholder:text-ink-faint focus:outline-none disabled:cursor-not-allowed"
           />
 
@@ -448,6 +472,18 @@ export default function Composer({
                   tone: "bg-signal/15 text-signal",
                   onPick: () => {
                     setPlanFirst((p) => !p);
+                    textRef.current?.focus();
+                  },
+                },
+                {
+                  id: "study",
+                  label: study ? "Study first is on" : "Study first",
+                  hint: offline ? "Web tools are blocked (offline)" : "Reads up on a topic, then answers with notes",
+                  icon: StudyIcon,
+                  tone: "bg-signal/15 text-signal",
+                  disabled: offline,
+                  onPick: () => {
+                    setStudy((s) => !s);
                     textRef.current?.focus();
                   },
                 },
