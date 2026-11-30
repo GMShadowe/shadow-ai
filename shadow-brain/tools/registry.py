@@ -168,7 +168,8 @@ TOOLS = {
                  "level": {"type": "integer"}}, ["action"]), "caution"),
     "plan": _tool(plan.plan,
         _schema("plan", "Write down the steps of a task with several parts, then call again with done raised "
-                "as you finish each one. Send the whole list every time.",
+                "as you finish each one. Send the whole list every time, and keep the same list unless the "
+                "work really changed. Calling plan doesn't use up a step.",
                 {"steps": {"type": "array", "items": S, "description": "2 to 10 short steps, in order"},
                  "done": {"type": "integer", "description": "how many steps from the top are finished"}},
                 ["steps"]), session=True),

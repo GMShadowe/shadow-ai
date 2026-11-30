@@ -14,13 +14,18 @@ from config import load_tier_config
 import assistants
 from tools.read_only import is_read_only
 from tools import command_rules
-from tools.plan import unfinished
+from tools.plan import reminder, unfinished
 from tools.shell import session_cwd
 from tools.registry import SESSION_KEY, get_schemas, call_tool, preview
 from tools.state import UNTRUSTED_TOOLS
 
 MODEL_NAME = load_tier_config()["base_model"]  # default, used by the terminal chat
 NUM_CTX = providers.NUM_CTX
+
+# Steps that only update the plan are given back, this many times a turn: the
+# checklist shouldn't cost the work it tracks. Capped so a model calling plan
+# over and over still ends.
+FREE_PLAN_STEPS = 4
 
 OUT_OF_STEPS = (
     "You have used all your tool steps for this request. Without calling any tools, "
@@ -251,7 +256,10 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
     if byok:
         usage.check(provider, 0)
 
-    for _ in range(max_steps):
+    steps_left = max_steps
+    free_plans = FREE_PLAN_STEPS
+    while steps_left > 0:
+        steps_left -= 1
         content = ""
         tool_calls = []
         # Tool results pile up as the turn goes on, so this runs every step,
@@ -375,7 +383,13 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
             args = {k: v for k, v in args.items() if k != SESSION_KEY}
             result = call_tool(name, {**args, SESSION_KEY: session} if session is not None else args)
             yield {"type": "tool_end", "name": name, "result": result}
+            if name != "plan":
+                result += reminder(session)
             messages.append({"role": "tool", "tool_name": name, "content": result})
+
+        if free_plans and all(c.function.name == "plan" for c in tool_calls):
+            free_plans -= 1
+            steps_left += 1
 
         # Cool mode: a short rest between steps, so a long task doesn't run
         # the chip flat out from start to finish.
