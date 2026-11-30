@@ -12,6 +12,7 @@ export interface SendOptions extends RunOptions {
   voice?: boolean;
   anonymous?: boolean;
   planFirst?: boolean;
+  studyFirst?: boolean;
 }
 
 type OnEvent = (event: StreamEvent) => void;
@@ -33,6 +34,7 @@ export function streamMessage(
       images: options.images ?? [],
       anonymous: options.anonymous ?? false,
       plan_first: options.planFirst ?? false,
+      study: options.studyFirst ?? false,
       skill: options.skill ?? null,
       voice: options.voice ?? false,
     },
