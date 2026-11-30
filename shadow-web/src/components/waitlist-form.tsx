@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { Mark } from "@/components/brand";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { COLLECT_URL, track } from "@/lib/track";
+import { track } from "@/lib/track";
 
 const COMPUTERS = [
   ["Mac with Apple silicon", "Mac"],
@@ -13,9 +13,6 @@ const COMPUTERS = [
   ["Linux", "Linux"],
   ["Not sure", "Not sure"],
 ];
-
-// Netlify Forms until the collector's address is set at build time.
-const ENDPOINT = COLLECT_URL ? `${COLLECT_URL}/waitlist` : "/__forms.html";
 
 type State = "idle" | "sending" | "done" | "error";
 
@@ -30,7 +27,7 @@ export function WaitlistForm() {
     const body = new URLSearchParams();
     data.forEach((value, key) => body.append(key, String(value)));
     try {
-      const res = await fetch(ENDPOINT, {
+      const res = await fetch("/__forms.html", {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: body.toString(),

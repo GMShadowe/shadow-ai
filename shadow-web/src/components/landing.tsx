@@ -1,10 +1,20 @@
 "use client";
 
 import { useEffect, useRef, type ReactNode } from "react";
-import { track } from "@/lib/track";
+import { UMAMI_ID } from "@/lib/track";
 
-export function PageView() {
-  useEffect(() => track("pageview"), []);
+/* Umami counts page views on its own; not loaded at all for browsers sending Global Privacy Control. */
+export function Analytics() {
+  useEffect(() => {
+    if (!UMAMI_ID || (navigator as { globalPrivacyControl?: boolean }).globalPrivacyControl) return;
+    if (document.querySelector("script[data-website-id]")) return;
+    const script = document.createElement("script");
+    script.src = "https://cloud.umami.is/script.js";
+    script.defer = true;
+    script.dataset.websiteId = UMAMI_ID;
+    script.dataset.doNotTrack = "true";
+    document.head.append(script);
+  }, []);
   return null;
 }
 

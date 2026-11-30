@@ -1,8 +1,8 @@
 import { Fragment } from "react";
 import { Mark } from "@/components/brand";
-import { PageView, Parallax, WaitlistPill } from "@/components/landing";
+import { Analytics, Parallax, WaitlistPill } from "@/components/landing";
 import { WaitlistForm } from "@/components/waitlist-form";
-import { COLLECT_URL } from "@/lib/track";
+import { UMAMI_ID } from "@/lib/track";
 
 const FACTS = [
   ["Runs on your computer", "No server for your chats"],
@@ -66,7 +66,7 @@ function Headline() {
 export default function Page() {
   return (
     <div className="relative flex min-h-dvh flex-col overflow-clip bg-charcoal text-cream">
-      <PageView />
+      <Analytics />
       <div aria-hidden="true" className="glow pointer-events-none absolute top-1/2 right-[-10%] size-[min(900px,110vw)] -translate-y-1/2 rounded-full" />
 
       <div className="relative mx-auto flex w-full max-w-6xl flex-1 flex-col px-[max(5vw,16px)]">
@@ -111,7 +111,7 @@ export default function Page() {
 
         <footer className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-cream/10 py-4 text-xs text-cream/45">
           <span className="hidden sm:inline">Own your data. · ai.shdw.co.in</span>
-          {COLLECT_URL && <span>Visits are counted without cookies, on our own server.</span>}
+          {UMAMI_ID && <span>Visits are counted without cookies.</span>}
         </footer>
       </div>
     </div>
