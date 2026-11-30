@@ -119,7 +119,7 @@ export function useChatRunner({ active, options, setActiveId, setConversations, 
     }
   }
 
-  async function send(text: string, images: ImageAttachment[] = [], skill: string | null = null, voice = false, planFirst = false) {
+  async function send(text: string, images: ImageAttachment[] = [], skill: string | null = null, voice = false, first: { plan?: boolean; study?: boolean } = {}) {
     if (pendingId !== null || active.messages === null) return;
     const convId = active.id;
     const reply = placeholder(skill);
@@ -144,7 +144,7 @@ export function useChatRunner({ active, options, setActiveId, setConversations, 
       convId,
       reply.id,
       (onEvent, signal) =>
-        streamMessage(convId, text, { ...options, images: images.map((i) => i.base64), skill, voice, anonymous, planFirst }, onEvent, signal),
+        streamMessage(convId, text, { ...options, images: images.map((i) => i.base64), skill, voice, anonymous, planFirst: first.plan, studyFirst: first.study }, onEvent, signal),
       !anonymous,
     );
   }
