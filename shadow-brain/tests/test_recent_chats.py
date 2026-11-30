@@ -30,6 +30,10 @@ def model(monkeypatch):
     return fake, asked
 
 
+def _summaries(asked):
+    return [a for a in asked if "Notes already kept" not in a[1]]
+
+
 def _chat(cid, first="help me plan a trip to goa in december with friends"):
     storage.ensure_conversation(cid, first)
     storage.add_message(cid, "user", first)
@@ -128,13 +132,13 @@ def test_the_summary_waits_for_the_chat_to_go_quiet(model):
     recent.later("c1", active_id(), "default", quiet=0.05)
     time.sleep(0.2)
     recent.settle()
-    assert len(asked) == 1
+    assert len(_summaries(asked)) == 1
 
 
-def test_off_means_no_summary_is_even_scheduled(model):
+def test_off_means_no_summary_but_the_chat_still_gets_its_notes(model):
     update_profile({"recent_chats": False})
     _chat("c1")
     recent.later("c1", active_id(), "default", quiet=0.01)
     time.sleep(0.05)
     recent.settle()
-    assert model[1] == []
+    assert _summaries(model[1]) == [] and len(model[1]) == 1

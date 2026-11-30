@@ -6,7 +6,8 @@ a summary call between two messages would push the conversation out of
 Ollama's cache. A BYOK assistant's summaries are written by the Default tier:
 sending a chat out and paying for it just to summarise it isn't worth it.
 The user can't edit these, only turn them off (profile.recent_chats), which
-also deletes them. A deleted chat's summary goes with it.
+also deletes them. A deleted chat's summary goes with it. The same quiet timer
+writes the chat's own notes (memory/chat_notes.py), which have no off switch.
 """
 
 import json
@@ -84,9 +85,6 @@ def prompt_block(items: list[dict]) -> str:
 
 
 def forget(aid: str) -> None:
-    with _lock:
-        for key in [k for k in _timers if k[0] == aid]:
-            _timers.pop(key).cancel()
     try:
         os.remove(_path(aid))
     except FileNotFoundError:
@@ -105,7 +103,7 @@ def forget_chat(aid: str, cid: str) -> None:
 
 
 def later(cid: str | None, aid: str, tier: str | None, quiet: float | None = None) -> None:
-    if not cid or not enabled(aid):
+    if not cid:
         return
     if quiet is None:
         import cool
@@ -114,10 +112,16 @@ def later(cid: str | None, aid: str, tier: str | None, quiet: float | None = Non
         old = _timers.pop((aid, cid), None)
         if old:
             old.cancel()
-        timer = threading.Timer(quiet, lambda: _worker.submit(summarise, cid, aid, tier))
+        timer = threading.Timer(quiet, lambda: _worker.submit(_quiet, cid, aid, tier))
         timer.daemon = True
         _timers[(aid, cid)] = timer
         timer.start()
+
+
+def _quiet(cid: str, aid: str, tier: str | None) -> None:
+    from memory import chat_notes
+    summarise(cid, aid, tier)
+    chat_notes.write(cid, aid, tier)
 
 
 def settle() -> None:
