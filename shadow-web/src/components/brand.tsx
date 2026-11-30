@@ -1,10 +1,9 @@
 
 export function Mark({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75"
-      strokeLinecap="round" aria-hidden="true" className={className}>
-      <circle cx="10" cy="10" r="5.5" />
-      <path d="M17.6 8.6a5.5 5.5 0 0 1-9 9" opacity="0.55" />
+    <svg viewBox="0 0 48 48" aria-hidden="true" className={className}>
+      <circle cx="28" cy="27" r="14" fill="var(--bubble)" />
+      <circle cx="21" cy="21" r="14" fill="currentColor" />
     </svg>
   );
 }
