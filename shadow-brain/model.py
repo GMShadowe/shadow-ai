@@ -14,13 +14,18 @@ from config import load_tier_config
 import assistants
 from tools.read_only import is_read_only
 from tools import command_rules
-from tools.plan import unfinished
+from tools.plan import reminder, unfinished
 from tools.shell import session_cwd
 from tools.registry import SESSION_KEY, get_schemas, call_tool, preview
 from tools.state import UNTRUSTED_TOOLS
 
 MODEL_NAME = load_tier_config()["base_model"]  # default, used by the terminal chat
 NUM_CTX = providers.NUM_CTX
+
+# Steps that only update the plan are given back, this many times a turn: the
+# checklist shouldn't cost the work it tracks. Capped so a model calling plan
+# over and over still ends.
+FREE_PLAN_STEPS = 4
 
 OUT_OF_STEPS = (
     "You have used all your tool steps for this request. Without calling any tools, "
@@ -224,7 +229,10 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                  max_steps: int = 6, temperature: float | None = None,
                  model_name: str | None = None, ask_tools: list[str] | None = None,
                  provider: dict | None = None, aid: str | None = None,
-                 question: dict | None = None, session: dict | None = None):
+                 question: dict | None = None, session: dict | None = None, planning: bool = False):
+    """planning: a plan-mode turn, which ends with a plan and a question on
+    purpose, so neither "carry on with your plan" nor "you said you'd do it"
+    applies."""
     model = model_name or MODEL_NAME
     allowed = set(tool_names or [])
     ask = set(ask_tools or [])
@@ -251,7 +259,10 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
     if byok:
         usage.check(provider, 0)
 
-    for _ in range(max_steps):
+    steps_left = max_steps
+    free_plans = FREE_PLAN_STEPS
+    while steps_left > 0:
+        steps_left -= 1
         content = ""
         tool_calls = []
         # Tool results pile up as the turn goes on, so this runs every step,
@@ -284,7 +295,7 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                 messages.append({"role": "assistant", "content": content})
                 messages.append({"role": "user", "content": HONESTY_NUDGE})
                 continue
-            left = unfinished(session) if planned and not plan_checked else []
+            left = unfinished(session) if planned and not plan_checked and not planning else []
             if content.strip() and left:
                 plan_checked = True
                 print(f"[model] reply ended with {len(left)} plan steps left, asking to carry on")
@@ -292,7 +303,7 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                 messages.append({"role": "user", "content": PLAN_NUDGE.format(left="; ".join(left))})
                 continue
             can_act = bool(allowed - NOT_ACTION_TOOLS)
-            if content.strip() and can_act and not honesty_checked and promises_action(content):
+            if content.strip() and can_act and not planning and not honesty_checked and promises_action(content):
                 honesty_checked = True
                 print(f"[model] reply promises an action and stops, asking again: {content[:120]!r}")
                 yield {"type": "tool_start", "name": "honesty_check", "args": {}}
@@ -375,7 +386,13 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
             args = {k: v for k, v in args.items() if k != SESSION_KEY}
             result = call_tool(name, {**args, SESSION_KEY: session} if session is not None else args)
             yield {"type": "tool_end", "name": name, "result": result}
+            if name != "plan" and not planning:
+                result += reminder(session)
             messages.append({"role": "tool", "tool_name": name, "content": result})
+
+        if free_plans and all(c.function.name == "plan" for c in tool_calls):
+            free_plans -= 1
+            steps_left += 1
 
         # Cool mode: a short rest between steps, so a long task doesn't run
         # the chip flat out from start to finish.

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   deleteConversation,
   exportChat,
+  forgetChat,
   getConversation,
   listConversations,
   renameConversation,
@@ -61,8 +62,18 @@ export function useConversations(connected: boolean) {
     loadList();
   }, [connected, loadList]);
 
+  /** An anonymous chat is gone once something else is opened: it is in no
+      list to come back to, and the brain lets go of it too. */
+  function closeAnonymous(keep: string | null) {
+    const gone = conversations.filter((c) => c.anonymous && c.id !== keep).map((c) => c.id);
+    if (!gone.length) return;
+    setConversations((prev) => prev.filter((c) => !gone.includes(c.id)));
+    for (const id of gone) forgetChat(id).catch((e) => console.warn("[anonymous]", (e as Error).message));
+  }
+
   /** Opens a chat; returns true if the brain is still running a reply in it. */
   async function select(id: string) {
+    closeAnonymous(id);
     setActiveId(id);
     const conv = conversations.find((c) => c.id === id);
     if (!conv || conv.messages !== null) return false;
@@ -79,7 +90,8 @@ export function useConversations(connected: boolean) {
 
   /** Opens an empty chat, reusing one that is already empty. Returns true if a new one was made. */
   function startNew(): boolean {
-    const empty = conversations.find((c) => !c.saved && c.messages?.length === 0);
+    closeAnonymous(null);
+    const empty = conversations.find((c) => !c.saved && !c.anonymous && c.messages?.length === 0);
     if (empty) {
       setActiveId(empty.id);
       return false;
@@ -88,6 +100,13 @@ export function useConversations(connected: boolean) {
     setConversations((prev) => [fresh, ...prev]);
     setActiveId(fresh.id);
     return true;
+  }
+
+  function startAnonymous() {
+    closeAnonymous(null);
+    const fresh = newConversation(true);
+    setConversations((prev) => [fresh, ...prev]);
+    setActiveId(fresh.id);
   }
 
   async function rename(id: string, title: string) {
@@ -140,6 +159,7 @@ export function useConversations(connected: boolean) {
     reload,
     select,
     startNew,
+    startAnonymous,
     rename,
     remove,
     exportOne,

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ChatIcon,
+  IncognitoIcon,
   ComposeIcon,
   DotsIcon,
   DownloadIcon,
@@ -55,6 +56,9 @@ interface TopBarProps {
   onExport: (format: ExportFormat) => void;
   onDelete: () => void;
   onNew: () => void;
+  /** Nothing in this chat is saved or remembered; shown, and the switch for it. */
+  anonymous: boolean;
+  onAnonymous: () => void;
   /** Stays on the left when the chat has no title yet (the empty chat). */
   leading?: ReactNode;
 }
@@ -73,6 +77,8 @@ export default function TopBar({
   onExport,
   onDelete,
   onNew,
+  anonymous,
+  onAnonymous,
   leading,
 }: TopBarProps) {
   const sending = !!model?.sends_data;
@@ -101,7 +107,11 @@ export default function TopBar({
     <header className="relative z-20 flex h-[52px] shrink-0 items-center gap-2 pl-4 pr-2">
       {leading ?? (
         <div className="flex min-w-0 items-center gap-2">
-          <ChatIcon width={16} height={16} className="shrink-0 text-ink-faint" />
+          {anonymous ? (
+            <IncognitoIcon width={16} height={16} className="shrink-0 text-ink" />
+          ) : (
+            <ChatIcon width={16} height={16} className="shrink-0 text-ink-faint" />
+          )}
           {editing ? (
             <input
               autoFocus
@@ -151,6 +161,15 @@ export default function TopBar({
           >
             <OutboundIcon width={12} height={12} />
             Leaving this computer · {model.host || model.label}
+          </span>
+        )}
+        {anonymous && (
+          <span
+            title="Nothing in this chat is saved. Shadow can't see your memories in it and remembers nothing from it. It's gone when you open another chat."
+            className="animate-fade mr-1 flex items-center gap-1.5 rounded-full border border-ink/25 bg-ink/[0.06] px-2.5 py-1 text-[12px] text-ink"
+          >
+            <IncognitoIcon width={12} height={12} />
+            Anonymous · not saved
           </span>
         )}
         {!connected && (
@@ -219,6 +238,17 @@ export default function TopBar({
         >
           <SourcesIcon width={17} height={17} />
           {sourceCount > 0 && !inspectorOpen && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-signal" aria-hidden="true" />}
+        </IconButton>
+
+        <IconButton
+          label={anonymous ? "Leave anonymous chat" : "Anonymous chat"}
+          tooltipSide="bottom"
+          size="sm"
+          active={anonymous}
+          aria-pressed={anonymous}
+          onClick={anonymous ? onNew : onAnonymous}
+        >
+          <IncognitoIcon width={17} height={17} />
         </IconButton>
 
         <IconButton label="New chat" keys={`${modKey} ⇧ O`} tooltipSide="bottom" size="sm" onClick={onNew}>

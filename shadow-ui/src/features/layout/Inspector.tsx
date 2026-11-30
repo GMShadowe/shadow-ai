@@ -1,14 +1,18 @@
 import { useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { CloseIcon, FileIcon, GlobeIcon, GlobeOffIcon, LinkIcon, OutboundIcon } from "@/components/icons";
 import IconButton from "@/components/ui/IconButton";
+import Lightbox from "@/components/ui/Lightbox";
 import { EFFORTS } from "@/features/composer/RunPicker";
 import { openWorkspaceFile } from "@/lib/api";
 import type { Message, ModelInfo } from "@/types";
+import ChatNotes from "./ChatNotes";
 
 /* The inspector: a column on the right of the workspace that says what this
    chat is running on and what it has done - the model and its effort
-   budget, how the last reply was routed and how many steps it took, and
-   every file and link the chat has touched. Docked on wide windows, a
+   budget, how the last reply was routed and how many steps it took, the
+   notes it keeps about itself, the photos sent in it, and every file and link
+   the chat has touched. Docked on wide windows, a
    drawer over the chat on narrow ones. */
 
 function Section({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
@@ -42,6 +46,8 @@ function host(url: string) {
 }
 
 interface InspectorProps {
+  chatId: string;
+  anonymous?: boolean;
   messages: Message[] | null;
   model: ModelInfo | undefined;
   effort: string;
@@ -51,8 +57,9 @@ interface InspectorProps {
   onClose: () => void;
 }
 
-export default function Inspector({ messages, model, effort, offline, sources, onToggleOffline, onClose }: InspectorProps) {
+export default function Inspector({ chatId, anonymous = false, messages, model, effort, offline, sources, onToggleOffline, onClose }: InspectorProps) {
   const [failed, setFailed] = useState<string | null>(null);
+  const [zoomed, setZoomed] = useState<string | null>(null);
   const list = messages ?? [];
   const replies = list.filter((m) => m.role === "assistant");
   const last = [...replies].reverse().find((m) => !m.streaming) ?? replies[replies.length - 1];
@@ -60,6 +67,7 @@ export default function Inspector({ messages, model, effort, offline, sources, o
   const lastSteps = (last?.tools ?? []).filter((t) => t.kind !== "permission");
   const effortIndex = Math.max(0, EFFORTS.findIndex((e) => e.id === effort));
   const current = EFFORTS[effortIndex];
+  const photos = [...new Set(list.flatMap((m) => m.images ?? []))];
   const probs = last?.router?.probabilities;
   const confidence = probs ? Math.max(...Object.values(probs)) : null;
 
@@ -73,6 +81,10 @@ export default function Inspector({ messages, model, effort, offline, sources, o
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <Section title="Chat memory">
+          <ChatNotes anonymous={anonymous} chatId={list.length > 0 ? chatId : null} version={replies.filter((m) => !m.streaming).length} />
+        </Section>
+
         <Section title="Running on">
           <div className="flex items-center justify-between gap-2">
             <span className="truncate text-[14px] font-medium text-ink">{model?.label ?? "No model"}</span>
@@ -153,6 +165,25 @@ export default function Inspector({ messages, model, effort, offline, sources, o
           </Section>
         )}
 
+        {photos.length > 0 && (
+          <Section title="Photos" aside={photos.length}>
+            <ul className="grid grid-cols-4 gap-1.5">
+              {photos.map((src, i) => (
+                <li key={src}>
+                  <button
+                    type="button"
+                    onClick={() => setZoomed(src)}
+                    aria-label={`Open photo ${i + 1}`}
+                    className="block aspect-square w-full overflow-hidden rounded-md border border-line transition-opacity duration-100 hover:opacity-85"
+                  >
+                    <img src={src} alt="" loading="lazy" className="h-full w-full object-cover" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </Section>
+        )}
+
         <Section title="Files" aside={sources.files.length || undefined}>
           {sources.files.length === 0 ? (
             <p className="text-[12.5px] leading-normal text-ink-faint">Files Shadow reads or writes show up here.</p>
@@ -200,6 +231,7 @@ export default function Inspector({ messages, model, effort, offline, sources, o
           )}
         </Section>
       </div>
+      {zoomed && createPortal(<Lightbox src={zoomed} onClose={() => setZoomed(null)} />, document.body)}
     </aside>
   );
 }

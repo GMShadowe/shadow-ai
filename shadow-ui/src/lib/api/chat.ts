@@ -1,5 +1,5 @@
 import type { Rating, StreamEvent } from "@/types";
-import { enc, send, stream } from "./client";
+import { enc, request, send, stream } from "./client";
 
 export interface RunOptions {
   model: string | null;
@@ -10,6 +10,9 @@ export interface SendOptions extends RunOptions {
   images?: string[];
   skill?: string | null;
   voice?: boolean;
+  anonymous?: boolean;
+  planFirst?: boolean;
+  studyFirst?: boolean;
 }
 
 type OnEvent = (event: StreamEvent) => void;
@@ -29,6 +32,9 @@ export function streamMessage(
       model: options.model,
       effort: options.effort,
       images: options.images ?? [],
+      anonymous: options.anonymous ?? false,
+      plan_first: options.planFirst ?? false,
+      study: options.studyFirst ?? false,
       skill: options.skill ?? null,
       voice: options.voice ?? false,
     },
@@ -106,3 +112,13 @@ export const rateReply = ({ conversationId, messageId, rating, reasonCode, reaso
    tools, so a reopened chat shows what was answered. */
 export const saveQuizAnswers = (messageId: string, index: number, answers: (number | null)[]) =>
   send("POST", `/messages/${enc(messageId)}/quiz`, { index, answers }, "Couldn't save your answers");
+
+/** Forgets an anonymous chat in the brain, the only place it was kept. */
+export const forgetChat = (cid: string) => send("POST", `/reset/${enc(cid)}`, undefined, "Couldn't close the anonymous chat");
+
+export const listChatNotes = (cid: string) => request(`/conversations/${enc(cid)}/notes`, "Couldn't load this chat's notes");
+export const addChatNote = (cid: string, text: string) =>
+  send("POST", `/conversations/${enc(cid)}/notes`, { text }, "Couldn't add that note");
+export const editChatNote = (id: string, text: string) => send("PATCH", `/notes/${enc(id)}`, { text }, "Couldn't change that note");
+export const deleteChatNote = (id: string) => request(`/notes/${enc(id)}`, "Couldn't delete that note", { method: "DELETE" });
+export const keepChatNote = (id: string) => send("POST", `/notes/${enc(id)}/keep`, undefined, "Couldn't keep that note");

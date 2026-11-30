@@ -2,8 +2,9 @@ import { API_BASE } from "@/lib/api";
 import type { ConversationSummary, ServerMessage } from "@/lib/api";
 import type { Conversation, Message, StreamEvent, ToolEntry } from "@/types";
 
-export function newConversation(): Conversation {
-  return { id: crypto.randomUUID(), title: "New chat", messages: [], saved: false, updatedAt: null };
+export function newConversation(anonymous = false): Conversation {
+  const fresh: Conversation = { id: crypto.randomUUID(), title: anonymous ? "Anonymous chat" : "New chat", messages: [], saved: false, updatedAt: null };
+  return anonymous ? { ...fresh, anonymous } : fresh;
 }
 
 export function fromSummary(c: ConversationSummary): Conversation {
@@ -105,7 +106,7 @@ export function applyEvent(m: Message, event: StreamEvent): Message {
     case "token":
       return { ...m, status: null, content: m.content + event.text };
     case "done":
-      return { ...m, content: event.reply, streaming: false, status: null, timing: event.timing ?? null };
+      return { ...m, content: event.reply, streaming: false, status: null, timing: event.timing ?? null, plan_mode: !!event.plan_mode };
     default:
       return m;
   }

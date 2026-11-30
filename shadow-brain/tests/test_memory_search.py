@@ -41,6 +41,6 @@ def test_no_memories_means_no_embedding_call(memory):
 def test_a_memory_from_another_embedder_does_not_break_search(memory):
     long_term.add("I live in Pune")
     with long_term._db() as conn:
-        conn.execute("INSERT INTO memories VALUES ('old', 'old fact', ?, 'user', 'then')",
+        conn.execute("INSERT INTO memories (id, text, embedding, source, created_at) VALUES ('old', 'old fact', ?, 'user', 'then')",
                      (struct.pack("2f", 1.0, 0.0),))
     assert long_term.search("where do I live?") == ["I live in Pune"]

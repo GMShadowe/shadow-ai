@@ -48,7 +48,7 @@ from adapters.registry import list_adapters
 from tools import display, shell
 from tools.registry import TOOLS
 
-from memory import long_term, saver
+from memory import chat_notes, long_term, recent, saver
 
 VERSION = "0.1.0"
 MAX_IMAGES = 4
@@ -65,7 +65,7 @@ TOOL_GROUPS = {
     "Screen": ["show_list", "show_chart", "show_quiz"],
     "Mail": ["mail_search", "mail_read", "mail_draft", "mail_send"],
     "Calendar": ["calendar_events", "calendar_add", "calendar_move", "calendar_delete"],
-    "Self": ["about_me", "calculate"],
+    "Self": ["about_me", "search_memory", "calculate"],
 }
 
 @asynccontextmanager
@@ -221,6 +221,12 @@ class ChatRequest(BaseModel):
     skill: str | None = None
     # Sent from the voice screen: short spoken replies, the fewest steps.
     voice: bool = False
+    # Nothing from it is saved, and memory is neither read nor written.
+    anonymous: bool = False
+    # Plan mode: look around and write a plan, change nothing yet.
+    plan_first: bool = False
+    # Study first: a researcher looks the topic up and hands Shadow a brief.
+    study: bool = False
 
 
 class RenameRequest(BaseModel):
@@ -273,6 +279,15 @@ class FeedbackRequest(BaseModel):
     rating: str | None = None       # "up", "down", or null to clear it
     reason_code: str | None = None  # only meaningful on a dislike
     reason: str = ""
+
+
+class MemoryEdit(BaseModel):
+    text: str | None = None
+    core: bool | None = None
+
+
+class NoteText(BaseModel):
+    text: str
 
 
 class QuizAnswers(BaseModel):
@@ -505,17 +520,32 @@ def _validate(req: ChatRequest) -> tuple[str, list[str], ShortTermMemory]:
     return text or DEFAULT_IMAGE_PROMPT, images, _memory_for(req.conversation_id)
 
 
+# Kept apart from sessions: an anonymous chat closed while its reply is still
+# running drops its session, and the reply must still not be saved.
+_anonymous_chats: set[str] = set()
+
+
+def _anonymous(cid: str) -> bool:
+    return cid in _anonymous_chats
+
+
 def _save_user_message(cid: str, text: str, images: list[str], aid: str) -> None:
+    if _anonymous(cid):
+        return
     storage.ensure_conversation(cid, text, aid=aid)
     names = [storage.save_image(b, aid) for b in images]
     storage.add_message(cid, "user", text, {"images": names} if names else None, aid=aid)
 
 
 def _save_reply(cid: str, event: dict, aid: str) -> None:
+    if _anonymous(cid):
+        return
     # "skill" is the only thing a skill leaves behind: the name, so a later
     # "do that again with the same skill" resolves to something real.
     meta = {k: event.get(k) for k in ("route", "router", "model", "effort", "tools", "skill",
                                       "timing", "steps", "cool")}
+    if event.get("plan_mode"):
+        meta["plan_mode"] = True
     if event.get("voice"):
         meta["voice"] = True
     storage.add_message(cid, "assistant", event["reply"], meta, aid=aid)
@@ -572,6 +602,8 @@ def write_settings(patch: dict = Body(...)):
             update_settings(settings_patch)
         if profile_patch:
             assistants.update_profile(profile_patch)
+            if profile_patch.get("recent_chats") is False:
+                recent.forget(assistants.active_id())
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     if patch.get("router") == "laya":
@@ -1240,6 +1272,7 @@ def privacy_report():
 @app.delete("/data/chats")
 def clear_chats():
     removed = storage.delete_all_conversations()
+    recent.forget(assistants.active_id())
     _clear_sessions()
     return {"ok": True, "removed": removed}
 
@@ -1299,6 +1332,7 @@ def rename_conversation(cid: str, body: RenameRequest):
 @app.delete("/conversations/{cid}")
 def delete_conversation(cid: str):
     storage.delete_conversation(cid)
+    recent.forget_chat(assistants.active_id(), cid)
     _drop_session(cid)
     return {"ok": True}
 
@@ -1391,7 +1425,8 @@ def _turn_error(cid: str, exc: Exception, model: str | None, aid: str) -> dict:
     event = errors.event(exc, model=base, tier=tier)
     if event["kind"] != "unknown":
         print(f"[chat] {event['kind']}: {event.get('detail') or event['message']}")
-    storage.add_message(cid, "error", event["message"], aid=aid)
+    if not _anonymous(cid):
+        storage.add_message(cid, "error", event["message"], aid=aid)
     return event
 
 
@@ -1460,8 +1495,9 @@ def _save_stopped(cid: str, text: str, images: list[str], partial: _Partial,
         if memory is not None:
             memory.add("user", text, images)
         tools = partial.finished_tools()
-        storage.add_message(cid, "assistant", reply,
-                            {**partial.meta, "tools": tools, "stopped": True}, aid=aid)
+        if not _anonymous(cid):
+            storage.add_message(cid, "assistant", reply,
+                                {**partial.meta, "tools": tools, "stopped": True}, aid=aid)
         if memory is not None:
             memory.add("assistant", reply, adapters=_route_adapters(partial.meta.get("route")))
         print(f"[chat] stopped, saved {len(reply)} characters and {len(tools)} tool calls")
@@ -1522,7 +1558,7 @@ class _TurnResponse(StreamingResponse):
 
 def _stream_turn_response(cid: str, text: str, memory: ShortTermMemory, model, effort,
                           images: list[str], skill: str | None, aid: str, claim: object,
-                          voice: bool = False):
+                          voice: bool = False, plan_first: bool = False, study_first: bool = False):
     stop = threading.Event()
     partial = _Partial()
     with _sessions_lock:
@@ -1530,7 +1566,8 @@ def _stream_turn_response(cid: str, text: str, memory: ShortTermMemory, model, e
 
     def events():
         finished = False
-        turn = stream_turn(text, memory, model, effort, images, skill, aid, voice=voice)
+        turn = stream_turn(text, memory, model, effort, images, skill, aid, voice=voice, plan_first=plan_first,
+                           study_first=study_first)
         try:
             for event in turn:
                 if stop.is_set():
@@ -1709,9 +1746,14 @@ def chat_stream(req: ChatRequest):
 
     def setup(claim):
         text, images, memory = _validate(req)
+        if req.anonymous:
+            if storage.get_conversation(cid) is not None:
+                raise HTTPException(status_code=400, detail="A saved chat can't become anonymous. Start an anonymous one.")
+            memory.session["anonymous"] = True
+            _anonymous_chats.add(cid)
         _save_user_message(cid, text, images, aid)
         return _stream_turn_response(cid, text, memory, req.model, req.effort,
-                                     images, req.skill, aid, claim, req.voice)
+                                     images, req.skill, aid, claim, req.voice, req.plan_first, req.study)
 
     return _claimed(cid, setup)
 
@@ -1781,7 +1823,61 @@ def reset(conversation_id: str):
 
 @app.get("/memory")
 def list_memory():
-    return {"memories": long_term.all_memories(), "count": long_term.count()}
+    return {"memories": long_term.all_memories(), "count": long_term.count(), "max_core": long_term.MAX_CORE}
+
+
+@app.get("/memory/recent")
+def recent_chats():
+    """What a new chat is told about the last ones. Shown, never edited."""
+    aid = assistants.active_id()
+    return {"on": recent.enabled(aid), "chats": recent.load(aid)[:recent.KEEP]}
+
+
+@app.get("/conversations/{cid}/notes")
+def chat_notes_list(cid: str):
+    return {"notes": chat_notes.notes(cid), "max": chat_notes.MAX_NOTES}
+
+
+@app.post("/conversations/{cid}/notes")
+def chat_notes_add(cid: str, body: NoteText):
+    try:
+        return {"note": chat_notes.add(cid, body.text)}
+    except chat_notes.NoteError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@app.patch("/notes/{nid}")
+def chat_notes_edit(nid: str, body: NoteText):
+    try:
+        return {"note": chat_notes.update(nid, body.text)}
+    except chat_notes.NoteError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@app.delete("/notes/{nid}")
+def chat_notes_delete(nid: str):
+    chat_notes.delete(nid)
+    return {"ok": True}
+
+
+@app.post("/notes/{nid}/keep")
+def chat_notes_keep(nid: str):
+    """Copies a chat's note into long-term memory, where every chat can find it."""
+    note = chat_notes.get(nid)
+    if note is None:
+        raise HTTPException(status_code=404, detail="That note is gone.")
+    if not long_term.add(note["text"], source="chat"):
+        raise HTTPException(status_code=409, detail="It's already in long-term memory, or the memory model "
+                                                    "isn't running. Check Settings - Memory.")
+    return {"ok": True}
+
+
+@app.patch("/memory/{mid}")
+def edit_memory(mid: str, body: MemoryEdit):
+    try:
+        return {"memory": long_term.update(mid, body.text, body.core), "max_core": long_term.MAX_CORE}
+    except long_term.MemoryEditError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
 
 @app.delete("/memory/{mid}")
