@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { Mark } from "@/components/brand";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { COLLECT_URL, track } from "@/lib/track";
@@ -72,7 +73,7 @@ export function WaitlistForm() {
         </label>
       </p>
 
-      <div className="flex flex-wrap gap-2">
+      <div className="relative flex flex-wrap gap-2" aria-busy={state === "sending"}>
         <label htmlFor="email" className="sr-only">Email</label>
         <input
           id="email"
@@ -81,20 +82,31 @@ export function WaitlistForm() {
           required
           autoComplete="email"
           placeholder="Your email"
+          readOnly={state === "sending"}
           className="h-12 min-w-0 flex-[1_1_10rem] rounded-2xl border border-cream/20 bg-cream/[0.05] px-4 text-base text-cream transition-colors duration-150 placeholder:text-cream/40 focus:border-bubble focus:outline-none"
         />
         <button
           type="submit"
           disabled={state === "sending"}
-          className={cn(buttonVariants(), "group h-12 flex-[0_0_auto] gap-2 rounded-2xl px-4 text-base sm:px-5")}
+          className={cn(buttonVariants(), "group h-12 disabled:opacity-100 flex-[0_0_auto] gap-2 rounded-2xl px-4 text-base sm:px-5")}
         >
-          {state === "sending" ? "Joining…" : "Join the waitlist"}
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"
-            strokeLinejoin="round" aria-hidden="true"
-            className="size-4 transition-transform duration-150 ease-[var(--ease-smooth)] pointer-fine:group-hover:translate-x-0.5">
-            <path d="M5 12h14M13 6l6 6-6 6" />
-          </svg>
+          {state === "sending" ? (
+            <>
+              <Mark className="spin size-4" />
+              Sending
+            </>
+          ) : (
+            <>
+              Join the waitlist
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"
+                strokeLinejoin="round" aria-hidden="true"
+                className="size-4 transition-transform duration-150 ease-[var(--ease-smooth)] pointer-fine:group-hover:translate-x-0.5">
+                <path d="M5 12h14M13 6l6 6-6 6" />
+              </svg>
+            </>
+          )}
         </button>
+        {state === "sending" && <span aria-hidden="true" className="sending-line absolute inset-x-3 -bottom-2 h-0.5 rounded-full" />}
       </div>
 
       <fieldset className="m-0 border-0 p-0">

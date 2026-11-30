@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Mark } from "@/components/brand";
+import { useEffect, useRef, type ReactNode } from "react";
 import { track } from "@/lib/track";
 
 export function PageView() {
@@ -36,74 +35,25 @@ export function Parallax({ children, className }: { children: ReactNode; classNa
   );
 }
 
-function WifiOff() {
+export function WaitlistPill() {
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"
-      strokeLinejoin="round" aria-hidden="true" className="size-3.5">
-      <path d="M2 8.8a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16.2a5 5 0 0 1 6 0M12 19.5h.01M3 3l18 18" />
-    </svg>
-  );
-}
-
-const CHATS = [
-  {
-    tag: "Wi-Fi off",
-    ask: "What did we decide for the Goa trip?",
-    answer: "12 to 15 December, under ₹40,000. You picked the beach stay over the one in town.",
-    note: "Answered on this computer, no internet",
-  },
-  {
-    tag: "Your files",
-    ask: "Add up the amount column in expenses.csv",
-    answer: "₹18,420 across 37 rows. Groceries are the biggest share at ₹6,900.",
-    note: "Read expenses.csv on this computer",
-  },
-  {
-    tag: "Memory",
-    ask: "Remember that I'm vegetarian.",
-    answer: "Saved. It stays in my memory on this computer, and you can delete it in Settings.",
-    note: "Kept on this computer, never uploaded",
-  },
-];
-
-const CYCLE_MS = 7000;
-
-export function ChatCycle() {
-  const [i, setI] = useState(0);
-  useEffect(() => {
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const t = setInterval(() => setI((n) => (n + 1) % CHATS.length), CYCLE_MS);
-    return () => clearInterval(t);
-  }, []);
-  const chat = CHATS[i];
-
-  return (
-    <figure className="m-0 w-full rounded-[22px] border border-cream/10 bg-[#211e1b]/90 p-2.5 backdrop-blur-md">
-      <div className="overflow-hidden rounded-[14px] bg-[#322d28]">
-        <div className="flex items-center justify-between border-b border-cream/10 px-4 py-2.5 text-sm">
-          <span className="flex items-center gap-2 font-medium">
-            <Mark className="size-4 text-bubble" />
-            Shadow
-          </span>
-          <span key={chat.tag} className="chat-tag flex items-center gap-1.5 text-xs text-cream/60">
-            {i === 0 && <WifiOff />}
-            {chat.tag}
-          </span>
-        </div>
-        <div key={i} className="chat flex h-52 flex-col justify-end gap-3 p-4" style={{ "--cycle": `${CYCLE_MS}ms` } as React.CSSProperties}>
-          <p className="chat-ask m-0 max-w-[85%] self-end rounded-[18px_18px_6px_18px] bg-bubble px-3.5 py-2.5 text-sm text-bubble-ink">
-            {chat.ask}
-          </p>
-          <div className="grid">
-            <span className="chat-dots col-start-1 row-start-1 flex gap-1 self-start py-2" aria-hidden="true">
-              <i /><i /><i />
-            </span>
-            <p className="chat-answer col-start-1 row-start-1 m-0 text-sm leading-relaxed">{chat.answer}</p>
-          </div>
-          <p className="chat-note m-0 text-xs text-cream/45">{chat.note}</p>
-        </div>
-      </div>
-      <figcaption className="sr-only">Example chats with Shadow</figcaption>
-    </figure>
+    <a
+      href="#email"
+      onClick={(e) => {
+        const input = document.getElementById("email");
+        if (!input) return;
+        e.preventDefault();
+        input.focus();
+      }}
+      className="group flex items-center gap-2.5 rounded-full border border-cream/15 bg-cream/[0.04] py-1.5 pr-3.5 pl-3 text-sm text-cream/80 transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-bubble/60 focus-visible:outline-none pointer-fine:hover:border-cream/30 pointer-fine:hover:text-cream"
+    >
+      <span className="beacon relative size-2 rounded-full bg-bubble" aria-hidden="true" />
+      Waitlist open
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"
+        strokeLinejoin="round" aria-hidden="true"
+        className="-ml-1 size-3.5 text-cream/50 transition-[translate,color] duration-150 ease-[var(--ease-smooth)] pointer-fine:group-hover:translate-x-0.5 pointer-fine:group-hover:text-cream">
+        <path d="M5 12h14M13 6l6 6-6 6" />
+      </svg>
+    </a>
   );
 }

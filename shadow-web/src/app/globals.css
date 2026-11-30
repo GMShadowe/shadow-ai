@@ -275,7 +275,6 @@
 
 .parallax { --px: 0; --py: 0; }
 .parallax .settle { translate: calc(var(--px) * -14px) calc(var(--py) * -14px); transition: translate 600ms var(--ease-smooth); }
-.parallax .chat-card { translate: calc(var(--px) * 10px) calc(var(--py) * 10px); transition: translate 600ms var(--ease-smooth); }
 
 .settle { animation: settle 1600ms var(--ease-smooth) 300ms both; }
 @keyframes settle { from { opacity: 0; rotate: -72deg; scale: 0.85; } }
@@ -304,22 +303,32 @@
 }
 @keyframes breathe { to { opacity: 0.55; scale: 0.92; } }
 
-.chat-tag { animation: rise 300ms var(--ease-smooth) both; }
-.chat { animation: chat-out 400ms var(--ease-smooth) calc(var(--cycle) - 450ms) forwards; }
-@keyframes chat-out { to { opacity: 0; translate: 0 -6px; } }
-.chat-ask { animation: rise 300ms var(--ease-smooth) 150ms both; }
-.chat-dots { animation: dots-life 1200ms linear 600ms both; }
-.chat-dots i { width: 6px; height: 6px; border-radius: 9999px; background: currentColor; opacity: 0.5; animation: dot 900ms ease-in-out infinite; }
-.chat-dots i:nth-child(2) { animation-delay: 150ms; }
-.chat-dots i:nth-child(3) { animation-delay: 300ms; }
-@keyframes dot { 50% { opacity: 1; translate: 0 -2px; } }
-@keyframes dots-life {
-  0% { opacity: 0; }
-  10%, 90% { opacity: 1; }
-  100% { opacity: 0; }
+.beacon::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: inherit;
+  border: 1.5px solid var(--bubble);
+  animation: beacon 2.4s var(--ease-smooth) infinite;
 }
-.chat-answer { animation: rise 300ms var(--ease-smooth) 1800ms both; }
-.chat-note { animation: rise 300ms var(--ease-smooth) 2200ms both; }
+@keyframes beacon {
+  from { opacity: 0.9; scale: 0.5; }
+  to { opacity: 0; scale: 1.6; }
+}
+
+/* Sending: a short blue streak leaves the field toward the button and beyond. */
+.sending-line {
+  background: linear-gradient(90deg, transparent, var(--bubble), transparent);
+  background-size: 40% 100%;
+  background-repeat: no-repeat;
+  animation: send 900ms var(--ease-smooth) infinite;
+}
+@keyframes send {
+  from { background-position: -40% 0; }
+  to { background-position: 140% 0; }
+}
+.spin { animation: spin 1.2s linear infinite; }
+@keyframes spin { to { rotate: 360deg; } }
 
 .tick-draw { stroke-dasharray: 1; animation: draw-in 500ms var(--ease-smooth) 150ms both; }
 @keyframes draw-in { from { stroke-dashoffset: 1; } }
@@ -336,15 +345,12 @@
   .pinwheel,
   .pinwheel path,
   .glow,
-  .chat,
-  .chat-dots i { animation: none; }
+  .beacon::after,
+  .spin { animation: none; }
+  .sending-line { animation-duration: 0s; background-size: 100% 100%; opacity: 0.5; }
   .settle { animation-name: fade-in; }
   .draw { animation: none; stroke-dashoffset: 0; }
   .tick-draw { animation: none; }
-  .chat-dots { display: none; }
-  .chat-ask,
-  .chat-answer,
-  .chat-note { animation-delay: 0ms; }
   .fig .pulse { display: none; }
   .fig .part:hover { transform: none; }
   @keyframes rise {
