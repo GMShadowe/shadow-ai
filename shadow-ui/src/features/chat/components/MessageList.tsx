@@ -300,6 +300,7 @@ export default function MessageList({
               canRegenerate={!anonymous && settled && m.id === lastAssistant?.id && m.id === tail?.id}
               canEdit={!anonymous && settled && m.id === lastUser?.id}
               unsaved={anonymous}
+              latest={settled && m.id === tail?.id}
               onRegenerate={onRegenerate}
               onEdit={onEdit}
               onRate={(payload) => onRate(m.id, payload)}

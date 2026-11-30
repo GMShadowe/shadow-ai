@@ -353,6 +353,18 @@ export function ListIcon(props: IconProps) {
   );
 }
 
+/* Plan mode: a checklist, two steps ticked. */
+export function PlanIcon(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="m3.5 6.5 1.5 1.5 3-3" />
+      <path d="m3.5 12.5 1.5 1.5 3-3" />
+      <path d="M11 7h9.5M11 13h9.5M11 18.5h6.5" />
+      <path d="M5.5 18.5h.01" />
+    </svg>
+  );
+}
+
 export function QuizIcon(props: IconProps) {
   return (
     <svg {...base} {...props}>

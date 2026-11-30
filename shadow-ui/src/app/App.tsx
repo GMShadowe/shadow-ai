@@ -358,7 +358,7 @@ export default function App() {
                     {!isEmpty && <TaskTray key={active.id} chatId={active.id} busy={runner.pendingId === active.id} onOpenPaper={() => setPaperOpen(true)} />}
                     <Composer
                       ref={composerRef}
-                      onSend={(text, images, skill) => runner.send(text, images, skill)}
+                      onSend={(text, images, skill, planFirst) => runner.send(text, images, skill, false, planFirst)}
                       onStop={runner.stop}
                       onTyping={runner.typing}
                       streaming={runner.pendingId === active.id}
