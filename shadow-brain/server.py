@@ -516,10 +516,13 @@ def _validate(req: ChatRequest) -> tuple[str, list[str], ShortTermMemory]:
     return text or DEFAULT_IMAGE_PROMPT, images, _memory_for(req.conversation_id)
 
 
+# Kept apart from sessions: an anonymous chat closed while its reply is still
+# running drops its session, and the reply must still not be saved.
+_anonymous_chats: set[str] = set()
+
+
 def _anonymous(cid: str) -> bool:
-    with _sessions_lock:
-        memory = sessions.get(cid)
-    return bool(memory and memory.session.get("anonymous"))
+    return cid in _anonymous_chats
 
 
 def _save_user_message(cid: str, text: str, images: list[str], aid: str) -> None:
@@ -1740,6 +1743,7 @@ def chat_stream(req: ChatRequest):
             if storage.get_conversation(cid) is not None:
                 raise HTTPException(status_code=400, detail="A saved chat can't become anonymous. Start an anonymous one.")
             memory.session["anonymous"] = True
+            _anonymous_chats.add(cid)
         _save_user_message(cid, text, images, aid)
         return _stream_turn_response(cid, text, memory, req.model, req.effort,
                                      images, req.skill, aid, claim, req.voice)

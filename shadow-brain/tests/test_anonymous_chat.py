@@ -53,3 +53,15 @@ def test_a_saved_chat_cant_turn_anonymous(client, monkeypatch):
     _send(client, "plan a trip", cid="saved-1", anonymous=False)
     r = client.post("/chat/stream", json={"conversation_id": "saved-1", "message": "hi", "anonymous": True})
     assert r.status_code == 400 and "anonymous" in r.json()["detail"]
+
+
+def test_a_reply_finished_after_the_chat_was_closed_is_not_saved(client, monkeypatch):
+    import server
+    quiet_turn(monkeypatch, "Sure.")
+    _send(client, "hi there")
+    client.post("/reset/anon-1")
+    server._save_reply("anon-1", {"reply": "late"}, server.assistants.active_id())
+    server._turn_error("anon-1", RuntimeError("boom"), None, server.assistants.active_id())
+    assert storage.get_conversation("anon-1") is None
+    with storage._db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM messages WHERE conversation_id = 'anon-1'").fetchone()[0] == 0
