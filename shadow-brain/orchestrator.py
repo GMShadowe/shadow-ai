@@ -279,7 +279,12 @@ def _core_memories(aid: str | None) -> list[str]:
         return []
 
 
-def stable_prompt(tier=None, profile=None, recent_chats: list[dict] | None = None) -> str:
+ANONYMOUS_NOTE = ("This is an anonymous chat: nothing in it is saved, and you can't see what you remember about "
+                  "the user, or save anything new. If they ask you to remember something, say that an anonymous "
+                  "chat can't, and that a normal chat can.")
+
+
+def stable_prompt(tier=None, profile=None, recent_chats: list[dict] | None = None, anonymous: bool = False) -> str:
     """Everything in the system prompt that stays the same for a whole chat.
     It comes first, before the conversation, so Ollama can keep the
     conversation it already read; turn_prompt goes after it."""
@@ -295,7 +300,9 @@ def stable_prompt(tier=None, profile=None, recent_chats: list[dict] | None = Non
         prompt += ("\n\nOffline mode is on, so the web tools are blocked and nothing can leave this computer. "
                    "If the user asks for something from the internet, say plainly that offline mode is on "
                    "and that they can turn it off in Settings - Privacy. Never guess the answer instead.")
-    core = _core_memories(p.get("id"))
+    core = [] if anonymous else _core_memories(p.get("id"))
+    if anonymous:
+        prompt += "\n\n" + ANONYMOUS_NOTE
     if core:
         prompt += ("\n\nWhat you always know about the user (background, as above):\n"
                    + "\n".join(f"- {m}" for m in core))
@@ -562,11 +569,12 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
         effort = "low"
 
     history = memory.get()
+    anonymous = bool(memory.session.get("anonymous"))
     previous = next((m["content"] for m in reversed(history) if m["role"] == "user"), None)
 
     # The memory search waits on an Ollama embedding, routing on Laya; neither
     # needs the other, so they run side by side.
-    recalled = _BACKGROUND.submit(recall, user_input, aid)
+    recalled = _BACKGROUND.submit(lambda: [] if anonymous else recall(user_input, aid))
     decision = classify_detailed(user_input, previous, bool(images))
     adapters = [a for a in (get_adapter(n) for n in decision["adapters"]) if a]
     route_label = "+".join(a["name"] for a in adapters) or "chat"
@@ -624,7 +632,7 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     # provider to refuse the whole request.
     if not no_tools_reason and "about_me" not in allowed and tool_state("about_me", profile) != "off":
         allowed.append("about_me")
-    if (not no_tools_reason and "search_memory" not in allowed
+    if (not no_tools_reason and not anonymous and "search_memory" not in allowed
             and tool_state("search_memory", profile) != "off" and _has_memories(aid)):
         allowed.append("search_memory")
 
@@ -632,8 +640,8 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     # Read once per chat and kept, so another chat's new summary can't change
     # this chat's prompt and make Ollama read it all again.
     if "recent" not in memory.session:
-        memory.session["recent"] = _recent_for(aid, memory.session.get("chat"))
-    stable = stable_prompt(tier, profile, memory.session["recent"])
+        memory.session["recent"] = [] if anonymous else _recent_for(aid, memory.session.get("chat"))
+    stable = stable_prompt(tier, profile, memory.session["recent"], anonymous)
     turn_note = turn_prompt(adapters, blocked, ask, len(images), effort,
                             allowed, skill, profile, user_input, previous)
     if no_tools_reason:
@@ -777,14 +785,14 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     print(f"[timing] {timing.line()}")
     memory.add("user", user_input, images)
     memory.add("assistant", reply, adapters=carried_adapters(adapters, sticky, tools_used))
-    log_turn(user_input, route_label, decision, reply, len(images),
-             skill["name"] if skill else None)
-
-    recent.later(memory.session.get("chat"), aid, tier)
-    if is_remember(user_input):
-        saver.remember(user_input, tier, aid)
-    elif profile.get("auto_memory"):
-        saver.later(user_input, tier, aid)
+    if not anonymous:
+        log_turn(user_input, route_label, decision, reply, len(images),
+                 skill["name"] if skill else None)
+        recent.later(memory.session.get("chat"), aid, tier)
+        if is_remember(user_input):
+            saver.remember(user_input, tier, aid)
+        elif profile.get("auto_memory"):
+            saver.later(user_input, tier, aid)
 
     if spend:
         # One finished turn, so the per-turn average in Settings means something.

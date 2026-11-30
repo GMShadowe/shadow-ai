@@ -221,6 +221,8 @@ class ChatRequest(BaseModel):
     skill: str | None = None
     # Sent from the voice screen: short spoken replies, the fewest steps.
     voice: bool = False
+    # Nothing from it is saved, and memory is neither read nor written.
+    anonymous: bool = False
 
 
 class RenameRequest(BaseModel):
@@ -514,13 +516,23 @@ def _validate(req: ChatRequest) -> tuple[str, list[str], ShortTermMemory]:
     return text or DEFAULT_IMAGE_PROMPT, images, _memory_for(req.conversation_id)
 
 
+def _anonymous(cid: str) -> bool:
+    with _sessions_lock:
+        memory = sessions.get(cid)
+    return bool(memory and memory.session.get("anonymous"))
+
+
 def _save_user_message(cid: str, text: str, images: list[str], aid: str) -> None:
+    if _anonymous(cid):
+        return
     storage.ensure_conversation(cid, text, aid=aid)
     names = [storage.save_image(b, aid) for b in images]
     storage.add_message(cid, "user", text, {"images": names} if names else None, aid=aid)
 
 
 def _save_reply(cid: str, event: dict, aid: str) -> None:
+    if _anonymous(cid):
+        return
     # "skill" is the only thing a skill leaves behind: the name, so a later
     # "do that again with the same skill" resolves to something real.
     meta = {k: event.get(k) for k in ("route", "router", "model", "effort", "tools", "skill",
@@ -1404,7 +1416,8 @@ def _turn_error(cid: str, exc: Exception, model: str | None, aid: str) -> dict:
     event = errors.event(exc, model=base, tier=tier)
     if event["kind"] != "unknown":
         print(f"[chat] {event['kind']}: {event.get('detail') or event['message']}")
-    storage.add_message(cid, "error", event["message"], aid=aid)
+    if not _anonymous(cid):
+        storage.add_message(cid, "error", event["message"], aid=aid)
     return event
 
 
@@ -1473,8 +1486,9 @@ def _save_stopped(cid: str, text: str, images: list[str], partial: _Partial,
         if memory is not None:
             memory.add("user", text, images)
         tools = partial.finished_tools()
-        storage.add_message(cid, "assistant", reply,
-                            {**partial.meta, "tools": tools, "stopped": True}, aid=aid)
+        if not _anonymous(cid):
+            storage.add_message(cid, "assistant", reply,
+                                {**partial.meta, "tools": tools, "stopped": True}, aid=aid)
         if memory is not None:
             memory.add("assistant", reply, adapters=_route_adapters(partial.meta.get("route")))
         print(f"[chat] stopped, saved {len(reply)} characters and {len(tools)} tool calls")
@@ -1722,6 +1736,10 @@ def chat_stream(req: ChatRequest):
 
     def setup(claim):
         text, images, memory = _validate(req)
+        if req.anonymous:
+            if storage.get_conversation(cid) is not None:
+                raise HTTPException(status_code=400, detail="A saved chat can't become anonymous. Start an anonymous one.")
+            memory.session["anonymous"] = True
         _save_user_message(cid, text, images, aid)
         return _stream_turn_response(cid, text, memory, req.model, req.effort,
                                      images, req.skill, aid, claim, req.voice)
