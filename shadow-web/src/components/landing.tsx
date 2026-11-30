@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type ReactNode } from "react";
-import { UMAMI_ID } from "@/lib/track";
+import { UMAMI_ID, track } from "@/lib/track";
 
 /* Umami counts page views on its own; not loaded at all for browsers sending Global Privacy Control. */
 export function Analytics() {
@@ -14,6 +14,19 @@ export function Analytics() {
     script.dataset.websiteId = UMAMI_ID;
     script.dataset.doNotTrack = "true";
     document.head.append(script);
+
+    // Umami only measures time between events, so mark how long the page was actually on screen.
+    let seconds = 0;
+    const timer = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      seconds += 1;
+      if (seconds === 10) track("stayed_10s");
+      if (seconds === 30) {
+        track("stayed_30s");
+        clearInterval(timer);
+      }
+    }, 1000);
+    return () => clearInterval(timer);
   }, []);
   return null;
 }
