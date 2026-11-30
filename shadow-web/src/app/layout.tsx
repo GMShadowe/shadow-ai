@@ -33,9 +33,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`${geist.variable} ${geistMono.variable} ${geistSerif.variable} antialiased`}
+      className={`${geist.variable} ${geistMono.variable} ${geistSerif.variable} overscroll-none bg-charcoal antialiased`}
     >
-      <body className="min-h-dvh">{children}</body>
+      <body className="min-h-dvh bg-charcoal">{children}</body>
     </html>
   );
 }
