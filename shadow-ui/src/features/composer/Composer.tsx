@@ -1,5 +1,5 @@
 import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
-import { ArrowUpIcon, CloseIcon, DeepSearchIcon, GlobeIcon, GlobeOffIcon, ImageIcon, MicIcon, SkillsIcon, StopIcon } from "@/components/icons";
+import { ArrowUpIcon, CloseIcon, DeepSearchIcon, PlanIcon, GlobeIcon, GlobeOffIcon, ImageIcon, MicIcon, SkillsIcon, StopIcon } from "@/components/icons";
 import IconButton from "@/components/ui/IconButton";
 import Tooltip from "@/components/ui/Tooltip";
 import { fileToImage } from "@/lib/images";
@@ -32,7 +32,7 @@ export interface ComposerHandle {
 
 interface ComposerProps {
   ref?: Ref<ComposerHandle>;
-  onSend: (text: string, images: ImageAttachment[], skill: string | null) => void;
+  onSend: (text: string, images: ImageAttachment[], skill: string | null, planFirst: boolean) => void;
   onStop: () => void;
   onTyping?: () => void;
   onValueChange?: (hasText: boolean) => void;
@@ -91,6 +91,8 @@ export default function Composer({
   const [menuClosed, setMenuClosed] = useState(false);
   // Deep search: the next message goes out as a thorough, cited web search.
   const [deep, setDeep] = useState(false);
+  // Plan mode: the next message gets a plan to approve before anything is built.
+  const [planFirst, setPlanFirst] = useState(false);
   // Which earlier message ↑ has brought back (0 = the last one), or -1.
   const [recall, setRecall] = useState(-1);
   const textRef = useRef<HTMLTextAreaElement>(null);
@@ -205,11 +207,12 @@ export default function Composer({
   }
 
   function finishSend(text: string, name: string | null) {
-    onSend(text, images, name);
+    onSend(text, images, name, planFirst);
     change("");
     setImages([]);
     setSkill(null);
     setDeep(false);
+    setPlanFirst(false);
     setRecall(-1);
   }
 
@@ -295,6 +298,27 @@ export default function Composer({
                 </button>
               </span>
               <span className="truncate text-[12px] text-ink-faint">Searches the web, reads several sources, cites them</span>
+            </div>
+          )}
+
+          {planFirst && (
+            <div className="flex items-center gap-2 px-1.5 pt-1">
+              <span className="animate-pop flex items-center gap-1.5 rounded-full bg-signal/15 py-1 pl-2.5 pr-1.5 text-[13px] font-medium text-signal">
+                <PlanIcon width={13} height={13} />
+                Plan first
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlanFirst(false);
+                    textRef.current?.focus();
+                  }}
+                  aria-label="Turn plan mode off"
+                  className="grid h-4 w-4 place-items-center rounded-full hover:bg-signal/20"
+                >
+                  <CloseIcon width={10} height={10} />
+                </button>
+              </span>
+              <span className="truncate text-[12px] text-ink-faint">Shadow writes a plan for you to approve, and builds nothing yet</span>
             </div>
           )}
 
@@ -388,7 +412,7 @@ export default function Composer({
                 addFiles(files);
               }
             }}
-            placeholder={disabled ? disabledHint : deep ? "What should Shadow dig into?" : skill ? `What should ${skill.name} work on?` : `Message ${assistantName}`}
+            placeholder={disabled ? disabledHint : deep ? "What should Shadow dig into?" : planFirst ? "What should Shadow plan?" : skill ? `What should ${skill.name} work on?` : `Message ${assistantName}`}
             className="block max-h-[216px] w-full resize-none bg-transparent px-2.5 pb-2 pt-2 text-base leading-6 text-ink placeholder:text-ink-faint focus:outline-none disabled:cursor-not-allowed"
           />
 
@@ -415,6 +439,17 @@ export default function Composer({
                   tone: "bg-signal/15 text-signal",
                   disabled: !canAttach,
                   onPick: () => fileRef.current?.click(),
+                },
+                {
+                  id: "plan",
+                  label: planFirst ? "Plan first is on" : "Plan first",
+                  hint: "For a big job: a plan to approve before anything is built",
+                  icon: PlanIcon,
+                  tone: "bg-signal/15 text-signal",
+                  onPick: () => {
+                    setPlanFirst((p) => !p);
+                    textRef.current?.focus();
+                  },
                 },
                 {
                   id: "deep",
