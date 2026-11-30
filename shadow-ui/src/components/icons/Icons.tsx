@@ -79,6 +79,27 @@ export function TrashIcon(props: IconProps) {
   );
 }
 
+export function IncognitoIcon(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M2 11h20" />
+      <path d="M5 11l2-6h10l2 6" />
+      <circle cx="7" cy="16" r="3" />
+      <circle cx="17" cy="16" r="3" />
+      <path d="M10 16h4" />
+    </svg>
+  );
+}
+
+export function PinIcon(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M12 17v5" />
+      <path d="M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6Z" />
+    </svg>
+  );
+}
+
 export function PlusIcon(props: IconProps) {
   return (
     <svg {...base} {...props}>
@@ -328,6 +349,28 @@ export function ListIcon(props: IconProps) {
     <svg {...base} {...props}>
       <path d="M9 6.5h11M9 12h11M9 17.5h7" />
       <path d="M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01" />
+    </svg>
+  );
+}
+
+/* Plan mode: a checklist, two steps ticked. */
+export function PlanIcon(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="m3.5 6.5 1.5 1.5 3-3" />
+      <path d="m3.5 12.5 1.5 1.5 3-3" />
+      <path d="M11 7h9.5M11 13h9.5M11 18.5h6.5" />
+      <path d="M5.5 18.5h.01" />
+    </svg>
+  );
+}
+
+/* Study first: an open book. */
+export function StudyIcon(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M12 6.5C10.5 5 8 4.5 4 4.5v13c4 0 6.5.5 8 2 1.5-1.5 4-2 8-2v-13c-4 0-6.5.5-8 2z" />
+      <path d="M12 6.5v13" />
     </svg>
   );
 }

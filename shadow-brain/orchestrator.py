@@ -13,9 +13,9 @@ from model import stream_model
 from router.classifier import classify_detailed, display_tools, is_remember
 from adapters.registry import get_adapter
 from newspaper import paper as newspaper
-from tools.plan import checklist, unfinished
+from tools.plan import PLAN_MODE_TOOLS, checklist, unfinished
 from memory.short_term import ShortTermMemory
-from memory import long_term, saver
+from memory import chat_notes, long_term, recent, saver
 from tools.registry import call_tool
 from config import load_tier_config, max_steps, EFFORT_STEPS, default_effort, get_workspace
 from assistants import active_id, get_profile
@@ -26,6 +26,7 @@ import cool
 import permissions
 import providers
 import skills
+import study
 from awareness import identity, turn_facts
 
 RULES = (
@@ -271,7 +272,21 @@ def add_skill_tools(allowed: list[str], ask: list[str], blocked: list[str],
             ask.append(name)
 
 
-def stable_prompt(tier=None, profile=None) -> str:
+def _core_memories(aid: str | None) -> list[str]:
+    try:
+        return long_term.core(aid)
+    except Exception as e:
+        print(f"[memory] couldn't read core memories: {e}")
+        return []
+
+
+ANONYMOUS_NOTE = ("This is an anonymous chat. You know nothing about the user: not their name, where they are, "
+                  "what you remember about them or what you talked about before, and nothing in this chat is saved. "
+                  "Don't guess any of it. If they ask you to remember something, say that an anonymous chat can't, "
+                  "and that a normal chat can.")
+
+
+def stable_prompt(tier=None, profile=None, recent_chats: list[dict] | None = None, anonymous: bool = False) -> str:
     """Everything in the system prompt that stays the same for a whole chat.
     It comes first, before the conversation, so Ollama can keep the
     conversation it already read; turn_prompt goes after it."""
@@ -287,6 +302,14 @@ def stable_prompt(tier=None, profile=None) -> str:
         prompt += ("\n\nOffline mode is on, so the web tools are blocked and nothing can leave this computer. "
                    "If the user asks for something from the internet, say plainly that offline mode is on "
                    "and that they can turn it off in Settings - Privacy. Never guess the answer instead.")
+    core = [] if anonymous else _core_memories(p.get("id"))
+    if anonymous:
+        prompt += "\n\n" + ANONYMOUS_NOTE
+    if core:
+        prompt += ("\n\nWhat you always know about the user (background, as above):\n"
+                   + "\n".join(f"- {m}" for m in core))
+    if recent_chats:
+        prompt += "\n\n" + recent.prompt_block(recent_chats)
     if p["custom_instructions"]:
         prompt += ("\n\nThe user's personal instructions. Follow them unless they conflict "
                    f"with the honesty rules above:\n{p['custom_instructions']}")
@@ -331,14 +354,14 @@ def build_system_prompt(adapters, blocked, ask, image_count=0, tier=None, effort
 
 
 def assemble(stable: str, turn: str, history: list[dict], question: dict,
-             after: list[dict], split: bool) -> list[dict]:
+             after: list[dict], split: bool, before: list[dict] = ()) -> list[dict]:
     """The request, in the order that lets Ollama reuse what it read last
     turn: the unchanging prompt, the history, then this turn's instructions.
     A BYOK endpoint gets the old single system prompt, because some providers
     refuse a system message anywhere but first."""
     if not split:
-        return [{"role": "system", "content": stable + "\n\n" + turn}, *history, question, *after]
-    return [{"role": "system", "content": stable}, *history,
+        return [{"role": "system", "content": stable + "\n\n" + turn}, *history, *before, question, *after]
+    return [{"role": "system", "content": stable}, *history, *before,
             {"role": "system", "content": turn}, question, *after]
 
 
@@ -423,15 +446,37 @@ def carried_adapters(routed: list[dict], sticky: list[dict], tools_used: list[di
     return names
 
 
-ABOUT_THE_USER = {"my", "me", "mine", "i", "i'm", "im", "myself", "about"}
+# Ordinary memories are searched only when a message points at the user or the
+# past. Searching every message dragged stored facts into answers that had
+# nothing to do with them; what always matters is core and already in the prompt.
+RECALL_RE = re.compile(
+    r"\b(?:remember(?:ed)?|recall|(?:you|u) know (?:me|my|what|who|where|that i)|"
+    r"(?:i|i've|ive) (?:told|said|mentioned)|told you|last time|earlier|"
+    r"what(?:'s| is| are| was| were)? my|whats my|who am i|about me|for me|"
+    r"(?:do|did) i (?:like|prefer|use|have|own|want|need|usually)|"
+    r"my (?:usual|favou?rites?|name|job|plan|plans|goals?|preferences?)|as usual|like always)\b",
+    re.I,
+)
 
 
 def wants_memories(text: str) -> bool:
-    """A greeting like "hi lol" matches whatever is stored at a low score, and
-    the model then talks about it. Short messages get memories only when they
-    are about the user."""
-    words = re.findall(r"[\w']+", (text or "").lower())
-    return len(words) > 3 or bool(ABOUT_THE_USER & set(words))
+    return bool(RECALL_RE.search(text or ""))
+
+
+def _recent_for(aid: str, cid: str | None) -> list[dict]:
+    try:
+        return recent.for_chat(aid, cid)
+    except Exception as e:
+        print(f"[recent] couldn't read the last chats' summaries: {e}")
+        return []
+
+
+def _has_memories(aid: str) -> bool:
+    try:
+        return long_term.count(aid) > 0
+    except Exception as e:
+        print(f"[memory] couldn't count memories: {e}")
+        return False
 
 
 def _loaded(model: str) -> bool:
@@ -502,10 +547,37 @@ class TurnTiming:
                 f"{s['output_tokens']} tokens written")
 
 
+def _track(event: dict, tools_used: list[dict], pending: dict | None) -> dict | None:
+    """Keeps the reply's list of tool calls from the stream; returns the call still running."""
+    kind = event["type"]
+    if kind == "permission":
+        tools_used.append({"kind": "permission", "id": event["id"], "name": event["name"],
+                           "args": event["args"], "preview": event.get("preview"), "decision": None})
+    elif kind == "permission_result":
+        for t in tools_used:
+            if t.get("kind") == "permission" and t["id"] == event["id"]:
+                t["decision"] = event["decision"]
+    elif kind == "tool_start":
+        return {"name": event["name"], "args": event["args"]}
+    elif kind == "tool_end" and pending:
+        tools_used.append({**pending, "result": event["result"]})
+        return None
+    return pending
+
+
+PLAN_MODE_NOTE = (
+    "Plan mode: the user wants a plan before you build anything. Don't create, change or run anything this "
+    "turn. Look at what is already there if it helps (read files, list folders, search the web for what you "
+    "don't know), then call plan with the steps: each one a concrete piece of work, naming the files it "
+    "touches, ending with how you'll check it works. Then reply briefly: what you'll build, the files, how "
+    "you'll test it, and anything the user has to decide. End by asking whether to go ahead or what to change.")
+
+
 def stream_turn(user_input: str, memory: ShortTermMemory,
                 tier: str | None = None, effort: str | None = None,
                 images: list[str] | None = None, skill_name: str | None = None,
-                aid: str | None = None, voice: bool = False):
+                aid: str | None = None, voice: bool = False, plan_first: bool = False,
+                study_first: bool = False):
     started = time.monotonic()
     images = images or []
     # Resolved once: the user can switch assistants while this turn streams.
@@ -526,13 +598,20 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
         effort = "low"
 
     history = memory.get()
+    anonymous = bool(memory.session.get("anonymous"))
+    if anonymous:
+        # Only the assistant's own settings: name, tone, length, instructions.
+        # Nothing the user has told it about themselves, not even where they are.
+        profile = {**profile, "location": "", "anonymous": True}
     previous = next((m["content"] for m in reversed(history) if m["role"] == "user"), None)
 
     # The memory search waits on an Ollama embedding, routing on Laya; neither
     # needs the other, so they run side by side.
-    recalled = _BACKGROUND.submit(recall, user_input, aid)
+    recalled = _BACKGROUND.submit(lambda: [] if anonymous else recall(user_input, aid))
     decision = classify_detailed(user_input, previous, bool(images))
-    adapters = [a for a in (get_adapter(n) for n in decision["adapters"]) if a]
+    # A plan is for a job with steps; one routed as plain chat is still built
+    # with the coding tools, which carry over to the "go ahead" that follows.
+    adapters = [a for a in (get_adapter(n) for n in (decision["adapters"] or (["coding"] if plan_first else []))) if a]
     route_label = "+".join(a["name"] for a in adapters) or "chat"
     # Tools stay for a few turns after a task uses them. Laya reads one message
     # at a time, so "yes, go ahead" after "shall I code it?" routes as chat and
@@ -545,11 +624,19 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     allowed, ask, blocked = split_tools(adapters + sticky, profile)
     add_skill_tools(allowed, ask, blocked, skill, profile)
     display = add_display_tools(allowed, blocked, display_tools(user_input, bool(images)), profile, ask)
+    if plan_first:
+        allowed = [t for t in allowed if t in PLAN_MODE_TOOLS]
+        ask = [t for t in ask if t in PLAN_MODE_TOOLS]
+        if "plan" not in allowed and tool_state("plan", profile) != "off":
+            allowed.append("plan")
     gated = gate_for_web(allowed, ask)
     if gated:
         print(f"[tools] web content possible this turn, so these ask first: {', '.join(gated)}")
 
     steps = max_steps(effort, shell="run_command" in allowed)
+    # Carrying out a plan is the big job it was written for.
+    if not plan_first and "plan" in allowed and unfinished(memory.session):
+        steps = max(steps, max_steps("high", shell="run_command" in allowed))
     cooling = cool.on()
     yield {"type": "route", "route": route_label, "router": decision,
            "model": tier_cfg["label"], "effort": effort,
@@ -574,7 +661,12 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     # Mail or a calendar read in a turn would go to the provider with
     # everything else, so a model that sends the conversation out gets neither.
     mail_kept_out = None
-    if tier_cfg.get("kind") == "byok" and any(t in allowed for t in PRIVATE_TOOLS):
+    if anonymous and any(t in allowed + ask for t in PRIVATE_TOOLS):
+        allowed = [t for t in allowed if t not in PRIVATE_TOOLS]
+        ask = [t for t in ask if t not in PRIVATE_TOOLS]
+        mail_kept_out = ("This is an anonymous chat, so the mail and calendar tools are off. If the user asks about "
+                         "either, say that, and that a normal chat can read them.")
+    elif tier_cfg.get("kind") == "byok" and any(t in allowed for t in PRIVATE_TOOLS):
         allowed = [t for t in allowed if t not in PRIVATE_TOOLS]
         ask = [t for t in ask if t not in PRIVATE_TOOLS]
         mail_kept_out = (
@@ -586,11 +678,54 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     # prompt is built, so the prompt's list of callable tools is the real one.
     # Not when the model can't call tools at all: one schema is enough for a
     # provider to refuse the whole request.
-    if not no_tools_reason and "about_me" not in allowed and tool_state("about_me", profile) != "off":
+    # about_me reads out the location and how much is remembered, so an anonymous chat goes without it.
+    if (not no_tools_reason and not anonymous and "about_me" not in allowed
+            and tool_state("about_me", profile) != "off"):
         allowed.append("about_me")
+    if (not no_tools_reason and not anonymous and "search_memory" not in allowed
+            and tool_state("search_memory", profile) != "off" and _has_memories(aid)):
+        allowed.append("search_memory")
 
     tools_used: list[dict] = []
-    stable = stable_prompt(tier, profile)
+    # The researcher runs before anything else, so Shadow's own request is
+    # built knowing whether it has notes.
+    studied, study_note = None, None
+    if study_first or study.asked(user_input):
+        web, web_ask, _ = split_tools([{"tools": study.TOOLS}], profile)
+        reason = ("the model in use can't call tools" if no_tools_reason else
+                  "offline mode is on" if offline() else
+                  "web search is turned off in Settings" if "web_search" not in web else None)
+        if not reason:
+            pending = None
+            for event in study.run(user_input, previous, profile["name"], web, web_ask,
+                                   tier_cfg["base_model"], tier_cfg if tier_cfg.get("custom") else None, aid):
+                if event["type"] == "studied":
+                    if event["brief"]:
+                        studied = study.call(event["brief"], event["sources"])
+                    continue
+                pending = _track(event, tools_used, pending)
+                yield event
+            reason = None if studied else "the researcher couldn't find anything it could stand behind"
+        if studied:
+            yield {"type": "tool_start", "name": "study", "args": studied["args"]}
+            yield {"type": "tool_end", "name": "study", "result": studied["result"]}
+            tools_used.append(studied)
+            study_note = study.NOTE_NOW
+            # The notes came from web pages, the same as a search this turn.
+            ask.extend(t for t in CHANGES_THINGS if t in allowed and t not in ask)
+        else:
+            study_note = study.NOTE_FAILED.format(reason=reason)
+    if "study" not in memory.session:
+        cid = memory.session.get("chat")
+        memory.session["study"] = study.latest(cid, aid) if cid and not anonymous else None
+    earlier = [] if studied else study.messages(memory.session["study"]) if memory.session["study"] else []
+    if studied:
+        memory.session["study"] = studied
+    # Read once per chat and kept, so another chat's new summary can't change
+    # this chat's prompt and make Ollama read it all again.
+    if "recent" not in memory.session:
+        memory.session["recent"] = [] if anonymous else _recent_for(aid, memory.session.get("chat"))
+    stable = stable_prompt(tier, profile, memory.session["recent"], anonymous)
     turn_note = turn_prompt(adapters, blocked, ask, len(images), effort,
                             allowed, skill, profile, user_input, previous)
     if no_tools_reason:
@@ -612,6 +747,17 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
             turn_note += "\n\n" + DISPLAY_NOTES[name]
     if voice:
         turn_note += "\n\n" + VOICE_NOTE
+    if plan_first:
+        turn_note += "\n\n" + PLAN_MODE_NOTE
+    if earlier:
+        turn_note += "\n\n" + study.NOTE_EARLIER
+    if study_note:
+        turn_note += "\n\n" + study_note
+
+    if memory.session.get("chat"):
+        notes = chat_notes.prompt_block(chat_notes.notes(memory.session["chat"], aid))
+        if notes:
+            turn_note += "\n\n" + notes
 
     memories = recalled.result()
     if memories:
@@ -623,7 +769,7 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     wants_research = any(a["name"] == "research" for a in adapters) and "web_search" in allowed
     # A picture request is its own lookup; searching the text first only adds a wait.
     auto_search = (wants_research and "web_search" not in ask and not images
-                   and "show_images" not in display)
+                   and "show_images" not in display and not studied)
     is_follow_up = previous is not None and (len(user_input.split()) < 4 or thin_request(user_input))
 
     # Never in the system prompt: web text there would carry the authority of the rules.
@@ -670,7 +816,7 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
             "and what came back, then search again with better words or read another result with fetch_url. "
             "Don't run the same search again."
         )
-    elif wants_research and is_follow_up:
+    elif wants_research and is_follow_up and not studied:
         turn_note += (
             "\n\nThe user's message is a short follow-up. Use the conversation to work out "
             "exactly what they mean, then call web_search with a full, specific query "
@@ -681,8 +827,10 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     if images:
         user_message["images"] = images
 
+    if studied:
+        search_messages += study.messages(studied)
     working = assemble(stable, turn_note, history, user_message, search_messages,
-                       split=tier_cfg.get("kind") != "byok")
+                       split=tier_cfg.get("kind") != "byok", before=earlier)
 
     reply = ""
     pending: dict | None = None
@@ -694,7 +842,7 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     for event in stream_model(working, allowed or None, steps,
                               merge_temperature(adapters), tier_cfg["base_model"], ask,
                               tier_cfg if tier_cfg.get("custom") else None, aid,
-                              question=user_message, session=memory.session):
+                              question=user_message, session=memory.session, planning=plan_first):
         kind = event["type"]
         if kind == "stats":
             timing.add_step(event)
@@ -709,33 +857,21 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
             # message's meta, where the UI can still show it after a reload.
             spend = {"turn": event["turn"], "today": event["today"],
                      "endpoint": event["endpoint"], "host": event.get("host", "")}
-        if kind == "permission":
-            tools_used.append({"kind": "permission", "id": event["id"], "name": event["name"],
-                               "args": event["args"], "preview": event.get("preview"),
-                               "decision": None})
-        elif kind == "permission_result":
-            for t in tools_used:
-                if t.get("kind") == "permission" and t["id"] == event["id"]:
-                    t["decision"] = event["decision"]
-        elif kind == "tool_start":
-            pending = {"name": event["name"], "args": event["args"]}
-        elif kind == "tool_end" and pending:
-            pending["result"] = event["result"]
-            tools_used.append(pending)
-            pending = None
+        pending = _track(event, tools_used, pending)
         yield event
 
     timing.finish()
     print(f"[timing] {timing.line()}")
     memory.add("user", user_input, images)
     memory.add("assistant", reply, adapters=carried_adapters(adapters, sticky, tools_used))
-    log_turn(user_input, route_label, decision, reply, len(images),
-             skill["name"] if skill else None)
-
-    if is_remember(user_input):
-        saver.remember(user_input, tier, aid)
-    elif profile.get("auto_memory"):
-        saver.later(user_input, tier, aid)
+    if not anonymous:
+        log_turn(user_input, route_label, decision, reply, len(images),
+                 skill["name"] if skill else None)
+        recent.later(memory.session.get("chat"), aid, tier)
+        if is_remember(user_input):
+            saver.remember(user_input, tier, aid)
+        elif profile.get("auto_memory"):
+            saver.later(user_input, tier, aid)
 
     if spend:
         # One finished turn, so the per-turn average in Settings means something.
@@ -746,7 +882,7 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
            "assistant": aid,
            "router": decision, "model": tier_cfg["label"], "effort": effort,
            "skill": skill["name"] if skill else None, "usage": spend, "voice": voice,
-           "timing": timing.summary(), "steps": steps, "cool": cooling}
+           "timing": timing.summary(), "steps": steps, "cool": cooling, "plan_mode": plan_first}
 
 
 def _newspaper_turn(user_input: str, memory: ShortTermMemory, profile: dict, aid: str, tier_cfg: dict):
@@ -766,9 +902,11 @@ def _newspaper_turn(user_input: str, memory: ShortTermMemory, profile: dict, aid
 def handle_turn(user_input: str, memory: ShortTermMemory,
                 tier: str | None = None, effort: str | None = None,
                 images: list[str] | None = None, skill_name: str | None = None,
-                aid: str | None = None, voice: bool = False) -> dict:
+                aid: str | None = None, voice: bool = False, plan_first: bool = False,
+                study_first: bool = False) -> dict:
     result = {}
-    for event in stream_turn(user_input, memory, tier, effort, images, skill_name, aid, voice):
+    for event in stream_turn(user_input, memory, tier, effort, images, skill_name, aid, voice, plan_first,
+                             study_first):
         if event["type"] == "permission":
             permissions.resolve(event["id"], "unattended")
         elif event["type"] == "done":

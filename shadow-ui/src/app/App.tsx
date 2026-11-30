@@ -93,8 +93,12 @@ export default function App() {
   const isEmpty = !voiceOpen && active.messages?.length === 0;
   // One greeting per new chat, not a new one on every render.
   const greeting = useMemo(
-    () => greetings[Math.floor(Math.random() * greetings.length)] ?? "What can I help with?",
-    [active.id, greetings],
+    // Greetings are written from memories, which an anonymous chat doesn't see.
+    () =>
+      active.anonymous
+        ? "Nothing here is saved or remembered."
+        : (greetings[Math.floor(Math.random() * greetings.length)] ?? "What can I help with?"),
+    [active.id, active.anonymous, greetings],
   );
 
   const sources = useMemo(() => sourcesOf(active.messages), [active.messages]);
@@ -165,6 +169,14 @@ export default function App() {
     chats.resetForAssistant();
     adoptAssistantDefaults();
     reloadGreetings();
+  }
+
+  function startAnonymous() {
+    chats.startAnonymous();
+    if (small()) setSidebarOpen(false);
+    setVoiceOpen(false);
+    setPaperOpen(false);
+    requestAnimationFrame(() => composerRef.current?.focus());
   }
 
   function startNew() {
@@ -239,12 +251,13 @@ export default function App() {
   }
 
   const busy = runner.pendingId !== null || !connected;
+  const listed = chats.conversations.filter((c) => !c.anonymous);
 
   return (
     <PreviewProvider>
       <div className="relative flex h-full bg-sidebar text-ink">
         <Sidebar
-          conversations={chats.conversations}
+          conversations={listed}
           activeId={active.id}
           voiceOpen={voiceOpen}
           assistantName={assistantName}
@@ -311,6 +324,8 @@ export default function App() {
                     onExport={(format) => chats.exportOne(active.id, format)}
                     onDelete={() => chats.remove(active.id)}
                     onNew={startNew}
+                    anonymous={!!active.anonymous}
+                    onAnonymous={startAnonymous}
                   />
 
                   {/* One list and one prompt bar, always in the same place in the
@@ -319,6 +334,7 @@ export default function App() {
                       Switching chats cross-fades the list. */}
                   <div key={active.id} className="animate-fade flex min-h-0 flex-1 flex-col">
                     <MessageList
+                      anonymous={!!active.anonymous}
                       messages={active.messages}
                       empty={
                         <div className="relative flex min-h-0 flex-1 flex-col items-center justify-end px-6 pb-8">
@@ -342,7 +358,7 @@ export default function App() {
                     {!isEmpty && <TaskTray key={active.id} chatId={active.id} busy={runner.pendingId === active.id} onOpenPaper={() => setPaperOpen(true)} />}
                     <Composer
                       ref={composerRef}
-                      onSend={(text, images, skill) => runner.send(text, images, skill)}
+                      onSend={(text, images, skill, first) => runner.send(text, images, skill, false, first)}
                       onStop={runner.stop}
                       onTyping={runner.typing}
                       streaming={runner.pendingId === active.id}
@@ -382,6 +398,8 @@ export default function App() {
                   inert={!inspectorOpen}
                 >
                   <Inspector
+                    chatId={active.id}
+                    anonymous={!!active.anonymous}
                     messages={active.messages}
                     model={currentModel}
                     effort={effort}
@@ -397,6 +415,8 @@ export default function App() {
                     className={`${peek.leaving ? "drawer-out pointer-events-none" : "drawer-in"} absolute inset-y-0 right-0 z-30 border-l border-line shadow-[-16px_0_40px_-12px_var(--shadow-color)]`}
                   >
                     <Inspector
+                      chatId={active.id}
+                      anonymous={!!active.anonymous}
                       messages={active.messages}
                       model={currentModel}
                       effort={effort}
@@ -416,7 +436,7 @@ export default function App() {
           open={history.open}
           instant={history.instant}
           onClose={closeHistory}
-          conversations={chats.conversations}
+          conversations={listed}
           activeId={active.id}
           onSelect={(id) => {
             setVoiceOpen(false);

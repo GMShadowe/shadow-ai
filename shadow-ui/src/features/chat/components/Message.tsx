@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { CheckIcon, CloseIcon, CopyIcon, PencilIcon } from "@/components/icons";
+import { CheckIcon, CloseIcon, CopyIcon, PencilIcon, PlanIcon } from "@/components/icons";
 import Lightbox from "@/components/ui/Lightbox";
 import DisplayCard from "@/features/display/cards/DisplayCard";
 import { panelFor } from "@/features/display/panels";
@@ -121,6 +121,10 @@ interface MessageProps {
   onRate?: (payload: { rating: Rating; reasonCode: string | null; reason: string }) => Promise<void>;
   onOpenSettings: (section?: string) => void;
   onAsk?: (text: string) => void;
+  /** An anonymous chat's reply: there is nothing saved to rate or to keep quiz answers on. */
+  unsaved?: boolean;
+  /** The last thing in a chat with no reply running: a plan here can be started. */
+  latest?: boolean;
 }
 
 export default function Message({
@@ -135,6 +139,8 @@ export default function Message({
   onRate,
   onOpenSettings,
   onAsk,
+  unsaved = false,
+  latest = false,
 }: MessageProps) {
   const [editing, setEditing] = useState(false);
   const [zoomed, setZoomed] = useState<string | null>(null);
@@ -287,7 +293,7 @@ export default function Message({
                 <DisplayCard
                   key={i}
                   panel={panel}
-                  place={{ messageId: message.id, index: i, saved: message.quiz?.[String(i)], onAsk, busy }}
+                  place={{ messageId: message.id, index: i, saved: message.quiz?.[String(i)], onAsk, busy, unsaved }}
                 />
               ),
           )}
@@ -310,6 +316,21 @@ export default function Message({
 
       {message.stopped && <div className="font-mono text-[11px] text-ink-muted">Stopped</div>}
 
+      {message.plan_mode && latest && onAsk && (
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onAsk("Go ahead with the plan.")}
+            className="flex items-center gap-1.5 rounded-lg bg-signal px-3 py-1.5 text-[13px] font-medium text-bg transition-[opacity,scale] duration-150 ease-smooth hover:opacity-90 enabled:active:scale-[0.96] disabled:opacity-50"
+          >
+            <PlanIcon width={14} height={14} />
+            Start building
+          </button>
+          <span className="text-[12.5px] text-ink-faint">or reply with what to change</span>
+        </div>
+      )}
+
       {!message.streaming && message.content && onRate && (
         <MessageActions
           message={message}
@@ -318,7 +339,7 @@ export default function Message({
           pinned={canRegenerate}
           busy={busy}
           onRegenerate={onRegenerate}
-          onRate={onRate}
+          onRate={unsaved ? undefined : onRate}
         />
       )}
     </div>
