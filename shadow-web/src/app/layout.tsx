@@ -24,9 +24,9 @@ const geistSerif = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "Shadow: an AI assistant that runs on your computer",
+  title: "Shadow: own your data",
   description:
-    "Shadow is a local-first AI assistant. Models run through Ollama, your chats stay in SQLite on your machine, and only the searches and pages you ask for go online.",
+    "Shadow is an AI assistant that runs on your computer. Your chats, files and memories stay on it. Join the waitlist.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
