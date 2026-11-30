@@ -59,11 +59,27 @@ def waiting() -> int:
         return len(_waiting)
 
 
+def _save(fact: str, source: str, tier: str | None, aid: str) -> bool:
+    """A fact that corrects an older one takes its place, and its core pin:
+    "Moved to Pune" replaces "Lives in Ahmedabad" rather than sitting beside it."""
+    replaced = extract.outdated(fact, long_term.close(fact, aid), tier)
+    for old in replaced:
+        long_term.delete(old["id"], aid)
+    core = getattr(fact, "core", False) or any(old["core"] for old in replaced)
+    if long_term.add(fact, source=source, aid=aid, core=core):
+        for old in replaced:
+            print(f"[memory] {fact!r} replaced {old['text']!r}")
+        return True
+    for old in replaced:
+        long_term.add(old["text"], source=old["source"], aid=aid, core=old["core"])
+    return False
+
+
 def _save_asked(text: str, tier: str | None, aid: str) -> None:
     try:
         facts = extract.extract_facts(text, tier)
         if facts:
-            saved = [long_term.add(f, source="asked", aid=aid, core=getattr(f, "core", False)) for f in facts]
+            saved = [_save(f, "asked", tier, aid) for f in facts]
             print(f"[memory] remember matched, saved {sum(saved)} of {len(facts)} facts")
         else:
             print("[memory] remember matched, but no fact could be extracted, so nothing was saved")
@@ -75,6 +91,6 @@ def _save_auto(batch: list[tuple[str, str | None, str]]) -> None:
     for text, tier, aid in batch:
         try:
             for fact in extract.extract_facts(text, tier):
-                long_term.add(fact, source="auto", aid=aid, core=getattr(fact, "core", False))
+                _save(fact, "auto", tier, aid)
         except Exception as e:
             print(f"[memory] auto-memory save failed: {e}")

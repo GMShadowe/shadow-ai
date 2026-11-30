@@ -382,6 +382,7 @@ export default function App() {
                   inert={!inspectorOpen}
                 >
                   <Inspector
+                    chatId={active.id}
                     messages={active.messages}
                     model={currentModel}
                     effort={effort}
@@ -397,6 +398,7 @@ export default function App() {
                     className={`${peek.leaving ? "drawer-out pointer-events-none" : "drawer-in"} absolute inset-y-0 right-0 z-30 border-l border-line shadow-[-16px_0_40px_-12px_var(--shadow-color)]`}
                   >
                     <Inspector
+                      chatId={active.id}
                       messages={active.messages}
                       model={currentModel}
                       effort={effort}

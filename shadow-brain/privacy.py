@@ -11,6 +11,7 @@ import custom
 import feedback
 import preview
 import usage
+from memory import recent
 from assistants import ASSISTANTS_DIR, STATE_PATH, active_id, chats_db_path, get_profile, images_dir, memory_db_path
 from settings import SETTINGS_PATH, get_settings
 from tools.state import offline, tool_state
@@ -317,6 +318,9 @@ def storage(log_path: str) -> list[dict]:
         {"id": "memory", "label": "Long-term memory", "path": memory_db_path(),
          "bytes": _size(memory_db_path()),
          "detail": f"{long_term.count()} remembered fact(s), stored as embeddings."},
+        {"id": "recent", "label": "Your last chats", "path": recent._path(aid),
+         "bytes": _size(recent._path(aid)),
+         "detail": f"{len(recent.load(aid))} short summary(ies), so a new chat knows what you were doing."},
         {"id": "images", "label": "Images you sent", "path": images_dir(),
          "bytes": images_bytes, "detail": f"{images_count} file(s)."},
         {"id": "log", "label": "Training log", "path": log_path,

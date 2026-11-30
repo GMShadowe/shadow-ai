@@ -26,6 +26,7 @@ PROFILE_DEFAULTS = {
     "response_length": "balanced",
     "custom_instructions": "",
     "auto_memory": False,
+    "recent_chats": True,
     "location": "",
     "tools": {},  # tool name -> "on" / "ask" / "off"
     "allowed_commands": [],  # run_command rules, like "npm test" (tools/command_rules.py)
