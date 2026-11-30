@@ -127,7 +127,7 @@ export function WaitlistForm() {
         <p role="alert" className="m-0 text-sm text-[#f0705f]">That didn&apos;t go through. Check your connection and try again.</p>
       )}
       <p
-        title="The form is stored by Netlify, which hosts this page. Shadow itself never sends your data anywhere."
+        title="This form is the one thing here that sends anything out. Shadow itself never sends your data anywhere."
         className="m-0 flex items-start gap-2 self-start rounded-xl border border-[#f0705f]/40 bg-[#f0705f]/10 px-3 py-1 text-[13px] leading-snug text-[#f0705f]"
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"
@@ -137,7 +137,7 @@ export function WaitlistForm() {
           <path d="M20 4l-8 8" />
         </svg>
         <span>
-          Your email leaves this computer · Netlify <span className="text-cream/60">· used once, at launch</span>
+          This form sends your email off this computer <span className="text-cream/60">· used once, at launch</span>
         </span>
       </p>
     </form>
