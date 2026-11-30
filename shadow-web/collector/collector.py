@@ -32,7 +32,7 @@ MAX_BODY = 4096
 RATE_LIMIT = 60  # requests per address per minute
 COMPUTERS = {"", "Mac with Apple silicon", "Windows with an NVIDIA card", "Windows without one", "Linux", "Not sure"}
 EVENTS = {"pageview", "form_start", "waitlist_joined", "waitlist_error"}
-EMAIL = re.compile(r"[^@\s]{1,64}@[^@\s]+\.[^@\s]+")
+EMAIL = re.compile(r"[^@\s<>\"'`]{1,64}@[^@\s<>\"'`]+\.[^@\s<>\"'`]+")
 
 lock = threading.Lock()
 db = sqlite3.connect(DB_PATH, check_same_thread=False)
@@ -44,6 +44,8 @@ db.executescript("""
     );
     create index if not exists events_day on events(day);
 """)
+
+DASHBOARD = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "dashboard.html"), encoding="utf-8").read()
 
 _salt = {"day": "", "value": b""}
 _hits: dict[str, list[float]] = {}
@@ -125,35 +127,41 @@ def rows(sql: str, *args):
         return db.execute(sql, args).fetchall()
 
 
-def report() -> str:
-    since = (datetime.now(timezone.utc).date() - timedelta(days=29)).isoformat()
-    out = ["Last 30 days", ""]
-    out.append(f"{'day':<12}{'views':>7}{'visitors':>10}")
-    for day, views, people in rows(
+def stats(days: int) -> dict:
+    first = datetime.now(timezone.utc).date() - timedelta(days=days - 1)
+    since = first.isoformat()
+    daily = {d: [v, p] for d, v, p in rows(
         "select day, count(*), count(distinct visitor) from events "
-        "where name='pageview' and day>=? group by day order by day desc", since):
-        out.append(f"{day:<12}{views:>7}{people:>10}")
+        "where name='pageview' and day>=? group by day", since)}
+    joined = dict(rows(
+        "select substr(joined, 1, 10), count(*) from waitlist where joined>=? group by 1", since))
+    series = []
+    for n in range(days):
+        day = (first + timedelta(days=n)).isoformat()
+        views, people = daily.get(day, [0, 0])
+        series.append({"day": day, "views": views, "visitors": people, "signups": joined.get(day, 0)})
+
+    def top(column: str):
+        return rows(
+            f"select {column}, count(*) from events where name='pageview' and day>=? and {column}!='' "
+            f"group by {column} order by 2 desc limit 8", since)
 
     funnel = dict(rows(
         "select name, count(distinct visitor || day) from events where day>=? group by name", since))
-    out += ["", "Funnel (visitor-days)",
-            f"  saw the page     {funnel.get('pageview', 0)}",
-            f"  started the form {funnel.get('form_start', 0)}",
-            f"  joined           {funnel.get('waitlist_joined', 0)}",
-            f"  form errors      {funnel.get('waitlist_error', 0)}"]
-
-    for title, column in (("Referrers", "referrer"), ("Sources (utm_source)", "source"), ("Devices", "device")):
-        out += ["", title]
-        for value, n in rows(
-            f"select {column}, count(*) from events where name='pageview' and day>=? and {column}!='' "
-            f"group by {column} order by 2 desc limit 15", since):
-            out.append(f"  {n:>6}  {value}")
-
-    total = rows("select count(*) from waitlist")[0][0]
-    out += ["", f"Waitlist: {total}"]
-    for computer, n in rows("select computer, count(*) from waitlist group by computer order by 2 desc"):
-        out.append(f"  {n:>6}  {computer or 'not given'}")
-    return "\n".join(out) + "\n"
+    return {
+        "days": series,
+        "funnel": [[label, funnel.get(name, 0)] for name, label in (
+            ("pageview", "Saw the page"), ("form_start", "Started the form"), ("waitlist_joined", "Joined"))],
+        "errors": funnel.get("waitlist_error", 0),
+        "referrers": top("referrer"),
+        "sources": top("source"),
+        "devices": top("device"),
+        "computers": rows(
+            "select coalesce(nullif(computer, ''), 'Not given'), count(*) from waitlist "
+            "group by 1 order by 2 desc"),
+        "waitlist": rows("select count(*) from waitlist")[0][0],
+        "recent": rows("select email, computer, joined from waitlist order by joined desc limit 8"),
+    }
 
 
 def waitlist_csv() -> str:
@@ -192,6 +200,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
+        if kind.startswith("text/html"):
+            self.send_header("Content-Security-Policy",
+                             "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+                             "connect-src 'self'; frame-ancestors 'none'")
+            self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(data)
 
@@ -236,23 +249,29 @@ class Handler(BaseHTTPRequestHandler):
         self.send(status, json.dumps({"ok": status == 200}), "application/json", cors=True)
 
     def do_GET(self):
-        path = urlsplit(self.path).path
-        if path == "/health":
+        url = urlsplit(self.path)
+        if url.path == "/health":
             return self.send(200, "ok\n")
-        if path not in ("/stats", "/waitlist.csv"):
+        if url.path not in ("/stats", "/stats.json", "/waitlist.csv"):
             return self.send(404)
         if not PASSWORD:
             return self.send(404)
         if not self.authorized():
             return self.send(401)
-        if path == "/stats":
-            return self.send(200, report())
+        if url.path == "/stats":
+            return self.send(200, DASHBOARD, "text/html; charset=utf-8")
+        if url.path == "/stats.json":
+            try:
+                days = min(max(int(parse_qs(url.query).get("days", ["30"])[0]), 1), 365)
+            except ValueError:
+                return self.send(400)
+            return self.send(200, json.dumps(stats(days)), "application/json")
         self.send(200, waitlist_csv(), "text/csv; charset=utf-8")
 
 
 def main():
     if not PASSWORD:
-        print("STATS_PASSWORD is not set, so /stats and /waitlist.csv are off.", flush=True)
+        print("STATS_PASSWORD is not set, so the dashboard and /waitlist.csv are off.", flush=True)
     print(f"Collecting on {HOST}:{PORT} for {', '.join(sorted(ORIGINS))} into {DB_PATH}", flush=True)
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
 

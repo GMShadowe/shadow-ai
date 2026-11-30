@@ -70,10 +70,23 @@ class CollectorTest(unittest.TestCase):
         self.assertNotIn("127.0.0.1", stored[3])
 
         self.assertEqual(self.call("/stats", origin=None)[0], 401)
-        self.assertEqual(self.call("/stats", origin=None, auth="u:wrong")[0], 401)
-        status, body, _ = self.call("/stats", origin=None, auth="u:pw")
+        self.assertEqual(self.call("/stats.json", origin=None, auth="u:wrong")[0], 401)
+        status, body, _ = self.call("/stats.json?days=7", origin=None, auth="u:pw")
         self.assertEqual(status, 200)
-        self.assertIn("news.ycombinator.com", body)
+        data = json.loads(body)
+        self.assertEqual(len(data["days"]), 7)
+        self.assertEqual(data["days"][-1]["views"], 1)
+        self.assertIn(["news.ycombinator.com", 1], data["referrers"])
+        self.assertEqual(self.call("/stats.json?days=x", origin=None, auth="u:pw")[0], 400)
+
+    def test_dashboard_is_served_with_a_strict_policy(self):
+        status, body, headers = self.call("/stats", origin=None, auth="u:pw")
+        self.assertEqual(status, 200)
+        self.assertIn("<title>Waitlist dashboard</title>", body)
+        self.assertIn("frame-ancestors 'none'", headers["Content-Security-Policy"])
+
+    def test_markup_is_not_an_email(self):
+        self.assertEqual(self.call("/waitlist", b"email=%3Cimg%2Fsrc%3Dx%3E%40x.co")[0], 400)
 
     def test_csv_export_defuses_formulas(self):
         self.call("/waitlist", b"email=%3D1%2B1%40x.co")

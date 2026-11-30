@@ -51,9 +51,9 @@ WantedBy=multi-user.target
 
 ## Read it
 
-- `https://collect.shdw.co.in/stats`: last 30 days of views and visitors,
+- `https://collect.shdw.co.in/stats`: the dashboard. Visits and sign-ups per day (7, 30 or 90 days),
   the funnel (saw the page, started the form, joined), referrers,
-  `utm_source`, devices, and the waitlist by computer
+  `utm_source`, devices, the waitlist by computer and the latest sign-ups. It refreshes every minute; `/stats.json?days=30` is the same data
 - `https://collect.shdw.co.in/waitlist.csv`: every sign-up
 
 ## Test
