@@ -493,11 +493,13 @@ export function ArrowUpRightIcon(props: IconProps) {
 }
 
 /* Shadow's mark: a form and the shadow it casts, two strokes. */
+/* Eclipse: you, and the blue shadow behind you. The brand mark, so it is
+   filled where the icons are drawn in strokes. */
 export function LogoMark(props: IconProps) {
   return (
-    <svg {...base} {...props}>
-      <circle cx="10" cy="10" r="5.5" />
-      <path d="M17.6 8.6a5.5 5.5 0 0 1-9 9" opacity="0.55" />
+    <svg width={16} height={16} viewBox="0 0 48 48" aria-hidden="true" {...props}>
+      <circle cx="28" cy="27" r="14" fill="var(--color-signal)" />
+      <circle cx="21" cy="21" r="14" fill="currentColor" />
     </svg>
   );
 }
