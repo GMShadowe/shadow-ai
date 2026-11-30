@@ -221,6 +221,12 @@ class ChatRequest(BaseModel):
     skill: str | None = None
     # Sent from the voice screen: short spoken replies, the fewest steps.
     voice: bool = False
+    # Nothing from it is saved, and memory is neither read nor written.
+    anonymous: bool = False
+    # Plan mode: look around and write a plan, change nothing yet.
+    plan_first: bool = False
+    # Study first: a researcher looks the topic up and hands Shadow a brief.
+    study: bool = False
 
 
 class RenameRequest(BaseModel):
@@ -514,17 +520,32 @@ def _validate(req: ChatRequest) -> tuple[str, list[str], ShortTermMemory]:
     return text or DEFAULT_IMAGE_PROMPT, images, _memory_for(req.conversation_id)
 
 
+# Kept apart from sessions: an anonymous chat closed while its reply is still
+# running drops its session, and the reply must still not be saved.
+_anonymous_chats: set[str] = set()
+
+
+def _anonymous(cid: str) -> bool:
+    return cid in _anonymous_chats
+
+
 def _save_user_message(cid: str, text: str, images: list[str], aid: str) -> None:
+    if _anonymous(cid):
+        return
     storage.ensure_conversation(cid, text, aid=aid)
     names = [storage.save_image(b, aid) for b in images]
     storage.add_message(cid, "user", text, {"images": names} if names else None, aid=aid)
 
 
 def _save_reply(cid: str, event: dict, aid: str) -> None:
+    if _anonymous(cid):
+        return
     # "skill" is the only thing a skill leaves behind: the name, so a later
     # "do that again with the same skill" resolves to something real.
     meta = {k: event.get(k) for k in ("route", "router", "model", "effort", "tools", "skill",
                                       "timing", "steps", "cool")}
+    if event.get("plan_mode"):
+        meta["plan_mode"] = True
     if event.get("voice"):
         meta["voice"] = True
     storage.add_message(cid, "assistant", event["reply"], meta, aid=aid)
@@ -1404,7 +1425,8 @@ def _turn_error(cid: str, exc: Exception, model: str | None, aid: str) -> dict:
     event = errors.event(exc, model=base, tier=tier)
     if event["kind"] != "unknown":
         print(f"[chat] {event['kind']}: {event.get('detail') or event['message']}")
-    storage.add_message(cid, "error", event["message"], aid=aid)
+    if not _anonymous(cid):
+        storage.add_message(cid, "error", event["message"], aid=aid)
     return event
 
 
@@ -1473,8 +1495,9 @@ def _save_stopped(cid: str, text: str, images: list[str], partial: _Partial,
         if memory is not None:
             memory.add("user", text, images)
         tools = partial.finished_tools()
-        storage.add_message(cid, "assistant", reply,
-                            {**partial.meta, "tools": tools, "stopped": True}, aid=aid)
+        if not _anonymous(cid):
+            storage.add_message(cid, "assistant", reply,
+                                {**partial.meta, "tools": tools, "stopped": True}, aid=aid)
         if memory is not None:
             memory.add("assistant", reply, adapters=_route_adapters(partial.meta.get("route")))
         print(f"[chat] stopped, saved {len(reply)} characters and {len(tools)} tool calls")
@@ -1535,7 +1558,7 @@ class _TurnResponse(StreamingResponse):
 
 def _stream_turn_response(cid: str, text: str, memory: ShortTermMemory, model, effort,
                           images: list[str], skill: str | None, aid: str, claim: object,
-                          voice: bool = False):
+                          voice: bool = False, plan_first: bool = False, study_first: bool = False):
     stop = threading.Event()
     partial = _Partial()
     with _sessions_lock:
@@ -1543,7 +1566,8 @@ def _stream_turn_response(cid: str, text: str, memory: ShortTermMemory, model, e
 
     def events():
         finished = False
-        turn = stream_turn(text, memory, model, effort, images, skill, aid, voice=voice)
+        turn = stream_turn(text, memory, model, effort, images, skill, aid, voice=voice, plan_first=plan_first,
+                           study_first=study_first)
         try:
             for event in turn:
                 if stop.is_set():
@@ -1722,9 +1746,14 @@ def chat_stream(req: ChatRequest):
 
     def setup(claim):
         text, images, memory = _validate(req)
+        if req.anonymous:
+            if storage.get_conversation(cid) is not None:
+                raise HTTPException(status_code=400, detail="A saved chat can't become anonymous. Start an anonymous one.")
+            memory.session["anonymous"] = True
+            _anonymous_chats.add(cid)
         _save_user_message(cid, text, images, aid)
         return _stream_turn_response(cid, text, memory, req.model, req.effort,
-                                     images, req.skill, aid, claim, req.voice)
+                                     images, req.skill, aid, claim, req.voice, req.plan_first, req.study)
 
     return _claimed(cid, setup)
 
