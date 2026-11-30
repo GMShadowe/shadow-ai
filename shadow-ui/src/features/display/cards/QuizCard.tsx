@@ -15,6 +15,8 @@ export interface QuizPlace {
   /** Sends a message in this chat; absent where there is no chat to send to. */
   onAsk?: (text: string) => void;
   busy?: boolean;
+  /** In an anonymous chat answers aren't kept: there is no saved reply to keep them on. */
+  unsaved?: boolean;
 }
 
 function optionStyle(q: QuizQuestion, picked: number | null, i: number) {
@@ -40,7 +42,7 @@ export default function QuizCard({ panel, place }: { panel: Quiz; place?: QuizPl
 
   async function keep(next: Answers) {
     setAnswers(next);
-    if (!place) return;
+    if (!place || place.unsaved) return;
     try {
       await saveQuizAnswers(place.messageId, place.index, next);
       setError(null);

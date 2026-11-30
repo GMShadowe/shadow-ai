@@ -6,6 +6,11 @@ Kept in the chat's session, so "carry on" in the next message can pick it up.
 """
 
 MAX_STEPS = 10
+
+# Plan mode: the turn before a big job looks around and writes the plan, and
+# changes nothing. These only look.
+PLAN_MODE_TOOLS = {"plan", "read_file", "list_dir", "find_files", "search_text", "system_info",
+                   "web_search", "fetch_url", "calculate", "task_output", "about_me", "search_memory"}
 MAX_STEP_LENGTH = 160
 
 
@@ -42,6 +47,19 @@ def plan(steps, done=0, session: dict | None = None) -> str:
     if session is not None:
         session["plan"] = entry
     return checklist(entry)
+
+
+def reminder(session: dict | None) -> str:
+    """Added to each tool result the model reads while its plan has steps
+    left. Told once in the schema, the 4B never ticked a step off: the list
+    stayed at 0/4 while every file got written, and at the end it was asked
+    to carry on with work it had already done."""
+    entry = (session or {}).get("plan")
+    if not entry or entry["done"] >= len(entry["steps"]):
+        return ""
+    done = entry["done"]
+    return (f"\n\n(Your plan: {done} of {len(entry['steps'])} done. Next: {entry['steps'][done]}. "
+            f"If that step is finished now, call plan with done={done + 1} and the same steps.)")
 
 
 def unfinished(session: dict | None) -> list[str]:

@@ -41,7 +41,7 @@ export function useChatRunner({ active, options, setActiveId, setConversations, 
   // started before a reload, or one that outlived its Stop.
   const watchingRef = useRef<string | null>(null);
 
-  async function run(convId: string, msgId: string, request: Request) {
+  async function run(convId: string, msgId: string, request: Request, saved = true) {
     setActiveId(convId);
     setPendingId(convId);
 
@@ -81,7 +81,7 @@ export function useChatRunner({ active, options, setActiveId, setConversations, 
       setPendingId(null);
       // The brain assigns the real message ids, so re-read the chat once the
       // turn has landed: ratings and re-runs need the stored ids.
-      reload(convId)
+      if (saved) reload(convId)
         .then((running) => {
           if (running) watch(convId);
         })
@@ -119,7 +119,7 @@ export function useChatRunner({ active, options, setActiveId, setConversations, 
     }
   }
 
-  async function send(text: string, images: ImageAttachment[] = [], skill: string | null = null, voice = false) {
+  async function send(text: string, images: ImageAttachment[] = [], skill: string | null = null, voice = false, first: { plan?: boolean; study?: boolean } = {}) {
     if (pendingId !== null || active.messages === null) return;
     const convId = active.id;
     const reply = placeholder(skill);
@@ -131,16 +131,21 @@ export function useChatRunner({ active, options, setActiveId, setConversations, 
       if (!conv || !conv.messages) return prev;
       const updated: Conversation = {
         ...conv,
-        saved: true,
+        saved: !conv.anonymous,
         updatedAt: new Date().toISOString(),
-        title: conv.messages.length === 0 ? titleFrom(text) : conv.title,
+        title: conv.messages.length === 0 && !conv.anonymous ? titleFrom(text) : conv.title,
         messages: [...conv.messages, user, reply],
       };
       return [updated, ...prev.filter((c) => c.id !== convId)];
     });
 
-    await run(convId, reply.id, (onEvent, signal) =>
-      streamMessage(convId, text, { ...options, images: images.map((i) => i.base64), skill, voice }, onEvent, signal),
+    const anonymous = !!active.anonymous;
+    await run(
+      convId,
+      reply.id,
+      (onEvent, signal) =>
+        streamMessage(convId, text, { ...options, images: images.map((i) => i.base64), skill, voice, anonymous, planFirst: first.plan, studyFirst: first.study }, onEvent, signal),
+      !anonymous,
     );
   }
 

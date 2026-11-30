@@ -10,6 +10,9 @@ export interface SendOptions extends RunOptions {
   images?: string[];
   skill?: string | null;
   voice?: boolean;
+  anonymous?: boolean;
+  planFirst?: boolean;
+  studyFirst?: boolean;
 }
 
 type OnEvent = (event: StreamEvent) => void;
@@ -29,6 +32,9 @@ export function streamMessage(
       model: options.model,
       effort: options.effort,
       images: options.images ?? [],
+      anonymous: options.anonymous ?? false,
+      plan_first: options.planFirst ?? false,
+      study: options.studyFirst ?? false,
       skill: options.skill ?? null,
       voice: options.voice ?? false,
     },
@@ -106,6 +112,9 @@ export const rateReply = ({ conversationId, messageId, rating, reasonCode, reaso
    tools, so a reopened chat shows what was answered. */
 export const saveQuizAnswers = (messageId: string, index: number, answers: (number | null)[]) =>
   send("POST", `/messages/${enc(messageId)}/quiz`, { index, answers }, "Couldn't save your answers");
+
+/** Forgets an anonymous chat in the brain, the only place it was kept. */
+export const forgetChat = (cid: string) => send("POST", `/reset/${enc(cid)}`, undefined, "Couldn't close the anonymous chat");
 
 export const listChatNotes = (cid: string) => request(`/conversations/${enc(cid)}/notes`, "Couldn't load this chat's notes");
 export const addChatNote = (cid: string, text: string) =>
