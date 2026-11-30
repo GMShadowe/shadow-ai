@@ -4,10 +4,11 @@ import type { Json } from "@/lib/api/client";
 import { addChatNote, deleteChatNote, editChatNote, keepChatNote, listChatNotes } from "@/lib/api";
 
 /* Chat memory: notes Shadow keeps about this chat, in its prompt even after
-   older messages are trimmed. Shadow writes them once the chat has been
-   quiet 45s, or 2 minutes in Cool mode, so they are fetched again after each. */
+   older messages are trimmed. Shadow writes them in the background once the
+   chat goes quiet, so the list is read again every few seconds while the
+   window is in front. */
 
-const NOTES_WRITTEN_AFTER_MS = [70_000, 150_000];
+const NOTES_POLL_MS = 10_000;
 
 const ICON_BUTTON =
   "shrink-0 rounded p-1 text-ink-faint opacity-0 transition-[opacity,color] duration-150 hover:text-ink focus-visible:opacity-100 group-hover:opacity-100";
@@ -102,10 +103,10 @@ export default function ChatNotes({ chatId, version }: { chatId: string | null; 
         })
         .catch((e: Error) => live && setError(e.message));
     load();
-    const later = NOTES_WRITTEN_AFTER_MS.map((ms) => window.setTimeout(load, ms));
+    const poll = window.setInterval(() => document.visibilityState === "visible" && load(), NOTES_POLL_MS);
     return () => {
       live = false;
-      later.forEach(window.clearTimeout);
+      window.clearInterval(poll);
     };
   }, [chatId, version, reload]);
 
