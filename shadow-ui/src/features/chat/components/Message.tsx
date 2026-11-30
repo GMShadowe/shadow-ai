@@ -121,6 +121,8 @@ interface MessageProps {
   onRate?: (payload: { rating: Rating; reasonCode: string | null; reason: string }) => Promise<void>;
   onOpenSettings: (section?: string) => void;
   onAsk?: (text: string) => void;
+  /** An anonymous chat's reply: there is nothing saved to rate or to keep quiz answers on. */
+  unsaved?: boolean;
 }
 
 export default function Message({
@@ -135,6 +137,7 @@ export default function Message({
   onRate,
   onOpenSettings,
   onAsk,
+  unsaved = false,
 }: MessageProps) {
   const [editing, setEditing] = useState(false);
   const [zoomed, setZoomed] = useState<string | null>(null);
@@ -287,7 +290,7 @@ export default function Message({
                 <DisplayCard
                   key={i}
                   panel={panel}
-                  place={{ messageId: message.id, index: i, saved: message.quiz?.[String(i)], onAsk, busy }}
+                  place={{ messageId: message.id, index: i, saved: message.quiz?.[String(i)], onAsk, busy, unsaved }}
                 />
               ),
           )}
@@ -318,7 +321,7 @@ export default function Message({
           pinned={canRegenerate}
           busy={busy}
           onRegenerate={onRegenerate}
-          onRate={onRate}
+          onRate={unsaved ? undefined : onRate}
         />
       )}
     </div>

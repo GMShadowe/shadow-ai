@@ -79,6 +79,18 @@ export function TrashIcon(props: IconProps) {
   );
 }
 
+export function IncognitoIcon(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M2 11h20" />
+      <path d="M5 11l2-6h10l2 6" />
+      <circle cx="7" cy="16" r="3" />
+      <circle cx="17" cy="16" r="3" />
+      <path d="M10 16h4" />
+    </svg>
+  );
+}
+
 export function PinIcon(props: IconProps) {
   return (
     <svg {...base} {...props}>

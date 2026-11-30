@@ -138,7 +138,8 @@ interface MessageActionsProps {
   canRegenerate: boolean;
   busy: boolean;
   onRegenerate: () => void;
-  onRate: (payload: { rating: Rating; reasonCode: string | null; reason: string }) => Promise<void>;
+  /** Left out where a reply can't be rated: an anonymous chat saves nothing to rate. */
+  onRate?: (payload: { rating: Rating; reasonCode: string | null; reason: string }) => Promise<void>;
   /** The latest reply keeps its actions showing, as desktop chat apps do. */
   pinned?: boolean;
 }
@@ -174,7 +175,7 @@ export default function MessageActions({ message, reasons, canRegenerate, busy, 
     setRating(next);
     setError(null);
     try {
-      await onRate({ rating: next, reasonCode, reason: reasonText });
+      await onRate?.({ rating: next, reasonCode, reason: reasonText });
       setReason({ code: reasonCode, text: reasonText });
     } catch (e) {
       setRating(previous);
@@ -224,13 +225,17 @@ export default function MessageActions({ message, reasons, canRegenerate, busy, 
           </Action>
         )}
 
-        <Action label="Good reply" onClick={() => rate("up")} active={rating === "up"}>
-          <ThumbUpIcon width={18} height={18} className="nudge-tip-up" />
-        </Action>
+        {onRate && (
+          <>
+            <Action label="Good reply" onClick={() => rate("up")} active={rating === "up"}>
+              <ThumbUpIcon width={18} height={18} className="nudge-tip-up" />
+            </Action>
 
-        <Action label="Bad reply" onClick={() => rate("down")} active={rating === "down"} danger>
-          <ThumbDownIcon width={18} height={18} className="nudge-tip-down" />
-        </Action>
+            <Action label="Bad reply" onClick={() => rate("down")} active={rating === "down"} danger>
+              <ThumbDownIcon width={18} height={18} className="nudge-tip-down" />
+            </Action>
+          </>
+        )}
 
         {rating === "down" && !asking && (reason.code || reason.text) && (
           <button

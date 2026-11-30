@@ -2,8 +2,9 @@ import { API_BASE } from "@/lib/api";
 import type { ConversationSummary, ServerMessage } from "@/lib/api";
 import type { Conversation, Message, StreamEvent, ToolEntry } from "@/types";
 
-export function newConversation(): Conversation {
-  return { id: crypto.randomUUID(), title: "New chat", messages: [], saved: false, updatedAt: null };
+export function newConversation(anonymous = false): Conversation {
+  const fresh: Conversation = { id: crypto.randomUUID(), title: anonymous ? "Anonymous chat" : "New chat", messages: [], saved: false, updatedAt: null };
+  return anonymous ? { ...fresh, anonymous } : fresh;
 }
 
 export function fromSummary(c: ConversationSummary): Conversation {
