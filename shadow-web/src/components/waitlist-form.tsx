@@ -14,7 +14,7 @@ const COMPUTERS = [
   ["Not sure", "Not sure"],
 ];
 
-type State = "idle" | "sending" | "done" | "error";
+type State = "idle" | "sending" | "done" | "error" | "limited";
 
 export function WaitlistForm() {
   const [state, setState] = useState<State>("idle");
@@ -32,7 +32,7 @@ export function WaitlistForm() {
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: body.toString(),
       });
-      setState(res.ok ? "done" : "error");
+      setState(res.ok ? "done" : res.status === 429 ? "limited" : "error");
       track(res.ok ? "waitlist_joined" : "waitlist_error", res.ok ? String(data.get("computer") ?? "") : String(res.status));
     } catch {
       setState("error");
@@ -125,6 +125,9 @@ export function WaitlistForm() {
 
       {state === "error" && (
         <p role="alert" className="m-0 text-sm text-[#f0705f]">That didn&apos;t go through. Check your connection and try again.</p>
+      )}
+      {state === "limited" && (
+        <p role="alert" className="m-0 text-sm text-[#f0705f]">Too many sign-ups from this network today. Try again tomorrow.</p>
       )}
       <p
         title="This form is the one thing here that sends anything out. Shadow itself never sends your data anywhere."
