@@ -21,6 +21,7 @@ things, so the conversion happens here and nowhere else:
 
 import json
 import threading
+import time
 from dataclasses import dataclass, field
 
 import httpx
@@ -103,7 +104,50 @@ def ollama_chat(model: str, messages: list[dict], schemas=None, temperature: flo
         kwargs["tools"] = schemas
     if fmt:
         kwargs["format"] = fmt
+    make_room(model)
     return ollama_client().chat(**kwargs)
+
+
+ROOM_FOR_TWO_GB = 24
+UNLOAD_WAIT_SECONDS = 60
+_ram_gb: int | None = None
+
+
+def room_for_two() -> bool:
+    global _ram_gb
+    if _ram_gb is None:
+        import psutil
+        from hardware import memory_on_the_box
+        _ram_gb = memory_on_the_box(psutil.virtual_memory().total / 1e9)
+    return _ram_gb >= ROOM_FOR_TWO_GB
+
+
+def _others(model: str) -> list[str]:
+    from memory.long_term import EMBED_MODEL
+    keep = {model, f"{model}:latest", EMBED_MODEL, f"{EMBED_MODEL}:latest"}
+    return [m.model for m in ollama_client().ps().models if m.model not in keep]
+
+
+def make_room(model: str) -> None:
+    """Below 24 GB only one chat model is held at a time. Ollama sizes memory
+    by Metal's budget, not the machine's, so it loaded the 9B and the 4B
+    together on a 16 GB Mac (a Plus chat's summary beside the Default
+    assistant's greetings) and swapped it into a five-minute freeze."""
+    if room_for_two():
+        return
+    try:
+        others = _others(model)
+        for name in others:
+            print(f"[model] unloading {name} before {model}: this computer can't hold both")
+            ollama_client().generate(model=name, keep_alive=0)
+        deadline = time.monotonic() + UNLOAD_WAIT_SECONDS
+        while others and time.monotonic() < deadline:
+            time.sleep(0.25)
+            others = _others(model)
+        if others:
+            print(f"[model] {', '.join(others)} still loaded after {UNLOAD_WAIT_SECONDS}s, loading {model} anyway")
+    except Exception as e:
+        print(f"[model] couldn't check what Ollama has loaded, loading {model} anyway: {type(e).__name__}: {e}")
 
 
 _preloading: set[str] = set()
