@@ -1,5 +1,7 @@
 """Keyword fallback router, used only if Laya fails to load."""
 
+from adapters.registry import package_phrases
+
 RULES = {
     "coding": ["code", "script", "function", "bug", "debug", "python", ".py", "javascript",
                "program", "compile", "error in", "refactor", "fix the"],
@@ -7,8 +9,7 @@ RULES = {
                  "news", "latest", "who is", "what is the price"],
     "system": ["run ", "command", "terminal", "install", "open ", "launch", "app",
                "ram", "cpu", "disk", "system info", "my computer", "my mac"],
-    "mail": ["email", "e-mail", "inbox", "unread", "my mail", "draft a", "reply to"],
-    "calendar": ["calendar", "my schedule", "agenda", "meeting", "am i free", "appointment"],
+    **package_phrases("keywords"),
     "files": ["file", "folder", "directory", "rename", "move ", "organize", "read ",
               "find ", "where is", "contains"],
 }
