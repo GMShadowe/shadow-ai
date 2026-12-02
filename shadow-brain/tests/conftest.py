@@ -28,6 +28,8 @@ def data_dir(tmp_path, monkeypatch):
     # Cool mode follows the machine when unset; the tests mustn't.
     import cool
     monkeypatch.setattr(cool, "_default", False)
+    import providers
+    monkeypatch.setattr(providers, "_ram_gb", 32)
     # The embedder runs in the user's Ollama; a test that needs it stubs it.
     from memory import long_term
     monkeypatch.setattr(long_term, "_embed", lambda text: None)
