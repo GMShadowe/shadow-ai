@@ -46,6 +46,7 @@ const TONES: Option<string>[] = [
   { id: "friendly", label: "Friendly" },
   { id: "professional", label: "Professional" },
   { id: "casual", label: "Casual" },
+  { id: "dry", label: "Dry", hint: "No flattery or filler. Code, steps and tables when they help." },
 ];
 
 const LENGTHS: Option<string>[] = [

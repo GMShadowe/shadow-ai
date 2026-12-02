@@ -93,7 +93,7 @@ def _local_model() -> str | None:
     if cfg.get("kind") == "byok":
         print("[greetings] the selected model is BYOK, so memories stay here and the generic greetings are used")
         return None
-    return cfg.get("base_model")
+    return providers.in_use_or(cfg.get("base_model"))
 
 
 def _generated(name: str, facts: list[str], model: str) -> list[str]:
