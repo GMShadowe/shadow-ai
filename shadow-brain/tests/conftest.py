@@ -8,6 +8,18 @@ if BRAIN not in sys.path:
     sys.path.insert(0, BRAIN)
 
 
+class NoOllama:
+    """What the user's Ollama has loaded must not decide a test."""
+
+    def ps(self):
+        class Listing:
+            models = []
+        return Listing
+
+    def __getattr__(self, name):
+        raise ConnectionError("tests don't reach the real Ollama; stub the call")
+
+
 def pytest_collection_finish(session):
     # Importing server touches the real data folder before the redirects run.
     if "server" in sys.modules:
@@ -30,6 +42,7 @@ def data_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(cool, "_default", False)
     import providers
     monkeypatch.setattr(providers, "_ram_gb", 32)
+    monkeypatch.setattr(providers, "_ollama_client", NoOllama())
     # The embedder runs in the user's Ollama; a test that needs it stubs it.
     from memory import long_term
     monkeypatch.setattr(long_term, "_embed", lambda text: None)
