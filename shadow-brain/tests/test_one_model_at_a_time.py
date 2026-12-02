@@ -49,3 +49,17 @@ def test_a_machine_with_room_keeps_both(monkeypatch):
     providers.ollama_chat("qwen3.5:4b", [])
     assert client.unloaded == []
 
+
+def test_greetings_use_the_model_already_loaded(data_dir, monkeypatch):
+    import greetings
+    client = FakeClient(["qwen3.5:9b", "nomic-embed-text:latest"])
+    monkeypatch.setattr(providers, "_ollama_client", client)
+    assert greetings._local_model() == "qwen3.5:9b"
+
+
+def test_greetings_use_the_assistants_model_when_nothing_is_loaded(data_dir, monkeypatch):
+    import greetings
+    from config import load_tier_config
+    monkeypatch.setattr(providers, "_ollama_client", FakeClient(["nomic-embed-text:latest"]))
+    assert greetings._local_model() == load_tier_config()["base_model"]
+
