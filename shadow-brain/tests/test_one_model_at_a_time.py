@@ -63,3 +63,8 @@ def test_greetings_use_the_assistants_model_when_nothing_is_loaded(data_dir, mon
     monkeypatch.setattr(providers, "_ollama_client", FakeClient(["nomic-embed-text:latest"]))
     assert greetings._local_model() == load_tier_config()["base_model"]
 
+
+def test_the_newspaper_uses_the_model_already_loaded(data_dir, monkeypatch):
+    from newspaper import paper
+    monkeypatch.setattr(providers, "_ollama_client", FakeClient(["qwen3.5:9b"]))
+    assert paper._model({"model": "default"}) == "qwen3.5:9b"
