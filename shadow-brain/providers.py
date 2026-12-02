@@ -122,10 +122,25 @@ def room_for_two() -> bool:
     return _ram_gb >= ROOM_FOR_TWO_GB
 
 
-def _others(model: str) -> list[str]:
+def loaded_chat_models() -> list[str]:
     from memory.long_term import EMBED_MODEL
-    keep = {model, f"{model}:latest", EMBED_MODEL, f"{EMBED_MODEL}:latest"}
-    return [m.model for m in ollama_client().ps().models if m.model not in keep]
+    embedder = {EMBED_MODEL, f"{EMBED_MODEL}:latest"}
+    return [m.model for m in ollama_client().ps().models if m.model not in embedder]
+
+
+def in_use_or(model: str | None) -> str | None:
+    """For work nobody is waiting on (greetings, the newspaper): the model
+    already in memory, so it never loads a second one beside the chat's."""
+    try:
+        loaded = loaded_chat_models()
+    except Exception as e:
+        print(f"[model] couldn't ask Ollama what is loaded, using {model}: {e}")
+        return model
+    return loaded[0] if loaded else model
+
+
+def _others(model: str) -> list[str]:
+    return [m for m in loaded_chat_models() if m not in (model, f"{model}:latest")]
 
 
 def make_room(model: str) -> None:
