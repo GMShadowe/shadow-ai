@@ -41,7 +41,7 @@ import usage as usage_store
 from memory.short_term import ShortTermMemory
 from config import (TIER_ORDER, EFFORT_STEPS, all_tiers, get_workspace, is_placeholder,
                     load_tier_config, normalize_tier)
-from settings import SettingsError, get_settings, update_settings
+from settings import SettingsError, get_settings, router_in_use, update_settings
 from tools.state import default_state, offline, tool_state
 from hardware import fits, get_hardware, recommend_tier
 from adapters.registry import list_adapters
@@ -191,7 +191,7 @@ def _migrate_onboarded() -> None:
 
 
 def _maybe_load_laya() -> None:
-    if get_settings()["router"] != "laya":
+    if router_in_use() != "laya":
         return
     try:
         from router.laya_router import load, warmup
@@ -412,7 +412,7 @@ def _settings_payload() -> dict:
     hardware = get_hardware(get_workspace())
     return {
         "version": VERSION,
-        "settings": get_settings(),
+        "settings": {**get_settings(), "router": router_in_use()},
         "profile": assistants.get_profile(),
         "models": _models(hardware),
         # Never includes an API key: custom.public() strips it to a hint.
@@ -561,7 +561,7 @@ def status():
         "default_model": profile["model"],
         "efforts": list(EFFORT_STEPS.keys()),
         "default_effort": profile["effort"],
-        "router": settings["router"],
+        "router": router_in_use(),
         "workspace": get_workspace(),
         "assistant": {"id": profile["id"], "name": profile["name"]},
         # The UI polls /status, so first-run setup is gated on a boolean here
@@ -1769,7 +1769,7 @@ def warm_router(body: WarmRequest | None = None):
     the message they're writing is routed at warm speed. Returns at once; the
     prediction runs on a thread."""
     from router import laya_router
-    router = laya_router.warm_in_background() if get_settings()["router"] == "laya" else "not used"
+    router = laya_router.warm_in_background() if router_in_use() == "laya" else "not used"
     return {"state": router, "model": _warm_model(body.model if body else None)}
 
 
