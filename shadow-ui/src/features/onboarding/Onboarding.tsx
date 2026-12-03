@@ -6,7 +6,7 @@ import { ArrowRightIcon, LogoMark } from "@/components/icons";
 import AssistantWizard, { BLANK, type AssistantProfile, type ToolInfo } from "./AssistantWizard";
 import MachineFigure, { type KeyPress, type Stage } from "./MachineFigure";
 import PullProgress from "./PullProgress";
-import { EMBEDDER, builtInTiers, callouts as makeCallouts, formatBytes, type Hardware, type PartId, type Tier } from "./machine";
+import { EMBEDDER, builtInTiers, callouts as makeCallouts, formatBytes, memoryOnTheBox, type Hardware, type PartId, type Tier } from "./machine";
 import "./onboarding.css";
 
 interface SetupReport {
@@ -153,7 +153,7 @@ function TierPicker({ tiers, value, recommended, onChange, onConsider }: {
 /* Someone who doesn't know a model is running can read a hot, loud laptop as
    something wrong with it. Said before the first answer, not after. Freeing
    the processor is only claimed where Cool mode really does it. */
-function Heat({ cool, freesCpu, onCool }: { cool: boolean; freesCpu: boolean; onCool: (on: boolean) => void }) {
+function Heat({ cool, freesCpu, ram, onCool }: { cool: boolean; freesCpu: boolean; ram: number; onCool: (on: boolean) => void }) {
   return (
     <div className="mb-7 rounded-xl border border-line">
       <div className="px-4 pb-3 pt-3.5">
@@ -162,6 +162,12 @@ function Heat({ cool, freesCpu, onCool }: { cool: boolean; freesCpu: boolean; on
           While it answers, this computer does the work a data centre would. The fans may spin up and it may get warm.
           That's the model running here, and it settles once the answer is done.
         </p>
+        {ram > 0 && ram <= 8 && (
+          <p className="mt-2 text-[13px] leading-relaxed text-ink-muted">
+            This computer has {ram} GB of memory and Shadow uses about 4 GB while it answers. Close heavy apps and
+            browser tabs for the best speed.
+          </p>
+        )}
       </div>
       <div className="flex items-center justify-between gap-4 border-t border-line px-4 py-3">
         <span>
@@ -406,7 +412,7 @@ export default function Onboarding({ onFinished }: { onFinished: () => void }) {
                   <div className="mb-7">
                     <TierPicker tiers={tiers} value={tier} recommended={recommended} onChange={(t) => setTierId(t.id)} onConsider={considerTier} />
                   </div>
-                  <Heat cool={cool} freesCpu={!!report?.cool?.frees_cpu} onCool={setCool} />
+                  <Heat cool={cool} freesCpu={!!report?.cool?.frees_cpu} ram={memoryOnTheBox(hw.ram_total_gb ?? 0)} onCool={setCool} />
                   <div>
                     <Button
                       onClick={() => {

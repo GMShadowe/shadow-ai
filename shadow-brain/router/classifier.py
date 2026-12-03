@@ -3,7 +3,7 @@ Laya or keywords, chosen in settings. Explicit phrases always add their route.""
 
 import re
 from router.keywords import classify_keywords
-from settings import get_settings
+from settings import router_in_use
 
 # Thresholds, tuned so the router leans toward plain chat when unsure
 # rather than firing a tool-using adapter on a weak guess.
@@ -183,7 +183,7 @@ def classify_detailed(text: str, previous: str | None = None, has_images: bool =
         return {"adapters": [], "method": "remember", "probabilities": None, "ms": 0}
 
     result = None
-    if get_settings()["router"] == "laya":
+    if router_in_use() == "laya":
         try:
             from router.laya_router import predict_routes
             probs, ms = predict_routes(text, previous)

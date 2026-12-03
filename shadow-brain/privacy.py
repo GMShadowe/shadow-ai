@@ -165,10 +165,13 @@ def outbound(log_path: str) -> list[dict]:
     })
 
     from router import laya_router
+    from settings import router_in_use
     if laya_router.model_cached():
         laya_active, laya_reason = False, "Already downloaded — never fetched again"
     elif off:
         laya_active, laya_reason = False, "Offline mode is on"
+    elif router_in_use() != "laya":
+        laya_active, laya_reason = False, "Not used: routing is by keywords"
     else:
         laya_active, laya_reason = True, "One download of the router, pinned and checked, then never again"
     rows.append({

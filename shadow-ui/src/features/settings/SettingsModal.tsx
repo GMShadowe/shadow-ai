@@ -85,7 +85,7 @@ const LENGTHS = [
   { id: "detailed", label: "Detailed" },
 ];
 const ROUTERS = [
-  { id: "laya", label: "Laya", hint: "Smarter routing. Uses about 800MB more memory." },
+  { id: "laya", label: "Laya", hint: "Smarter routing. Uses 0.8 to 1.6 GB more memory." },
   { id: "keywords", label: "Keywords", hint: "Lighter and instant, but easily confused." },
 ];
 const TEXT_SIZES = [
