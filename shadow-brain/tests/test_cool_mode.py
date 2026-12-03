@@ -23,10 +23,17 @@ def test_only_bad_values_are_refused():
         settings.update_settings({"cool_mode": "yes"})
 
 
-def test_threads_are_only_limited_where_the_model_runs_on_the_cpu():
-    assert cool.threads(MAC) is None
-    assert cool.threads(GPU_PC) is None
-    assert cool.threads(CPU_PC) == 4
+def test_only_a_computer_without_a_usable_graphics_chip_runs_on_the_processor():
+    import hardware
+    assert not hardware.runs_on_cpu(MAC)
+    assert not hardware.runs_on_cpu(GPU_PC)
+    assert hardware.runs_on_cpu(CPU_PC)
+    assert hardware.runs_on_cpu({**MAC, "machine": "x86_64"})
+
+
+def test_cool_mode_never_limits_the_processor(monkeypatch):
+    monkeypatch.setattr(cool, "_default", True)
+    assert "num_thread" not in providers.ollama_options()
 
 
 def test_cool_mode_caps_steps_and_shortens_keep_alive():
