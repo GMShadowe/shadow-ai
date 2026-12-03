@@ -133,7 +133,8 @@ def fits(hw: dict, requires: dict | list | None) -> bool:
         return any(fits(hw, r) for r in requires)
     return (memory_on_the_box(hw.get("ram_total_gb")) >= requires.get("ram", 0)
             and _nvidia_vram(hw) >= requires.get("nvidia_vram", 0)
-            and _platform_ok(hw, requires.get("platform")))
+            and _platform_ok(hw, requires.get("platform"))
+            and not (requires.get("graphics") and runs_on_cpu(hw)))
 
 
 def recommend_tier(hw: dict) -> str:
@@ -148,7 +149,7 @@ def recommend_tier(hw: dict) -> str:
     ram = memory_on_the_box(hw.get("ram_total_gb"))
     if (ram >= 32 or _nvidia_vram(hw) >= 12) and fits(hw, tiers["primal"].get("requires")):
         return "primal"
-    if ram >= 24:
+    if ram >= 24 and fits(hw, tiers["plus"].get("requires")):
         return "plus"
     return "default"
 
