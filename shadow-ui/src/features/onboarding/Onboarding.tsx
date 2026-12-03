@@ -14,7 +14,7 @@ interface SetupReport {
   tools?: ToolInfo[];
   recommended_model?: string;
   hardware?: Hardware;
-  cool?: { on: boolean; default: boolean; frees_cpu: boolean };
+  cool?: { on: boolean; default: boolean };
 }
 
 /* First run: what this is, this computer and the model it runs, a name, the
@@ -153,7 +153,7 @@ function TierPicker({ tiers, value, recommended, onChange, onConsider }: {
 /* Someone who doesn't know a model is running can read a hot, loud laptop as
    something wrong with it. Said before the first answer, not after. Freeing
    the processor is only claimed where Cool mode really does it. */
-function Heat({ cool, freesCpu, ram, onCool }: { cool: boolean; freesCpu: boolean; ram: number; onCool: (on: boolean) => void }) {
+function Heat({ cool, onCpu, ram, onCool }: { cool: boolean; onCpu: boolean; ram: number; onCool: (on: boolean) => void }) {
   return (
     <div className="mb-7 rounded-xl border border-line">
       <div className="px-4 pb-3 pt-3.5">
@@ -162,6 +162,12 @@ function Heat({ cool, freesCpu, ram, onCool }: { cool: boolean; freesCpu: boolea
           While it answers, this computer does the work a data centre would. The fans may spin up and it may get warm.
           That's the model running here, and it settles once the answer is done.
         </p>
+        {onCpu && (
+          <p className="mt-2 text-[13px] leading-relaxed text-ink-muted">
+            This computer has no graphics chip Shadow can use, so the model runs on the processor. The first answer
+            in a chat can take a minute or more; replies after that come quicker.
+          </p>
+        )}
         {ram > 0 && ram <= 8 && (
           <p className="mt-2 text-[13px] leading-relaxed text-ink-muted">
             This computer has {ram} GB of memory and Shadow uses about 4 GB while it answers. Close heavy apps and
@@ -173,10 +179,7 @@ function Heat({ cool, freesCpu, ram, onCool }: { cool: boolean; freesCpu: boolea
         <span>
           <span className="block text-sm text-ink">Cool mode</span>
           <span className="mt-0.5 block text-[12px] leading-snug text-ink-faint">
-            {freesCpu
-              ? "Does less at once and leaves some of the processor free, so it runs quieter and cooler."
-              : "Does less at once, so it runs quieter and cooler."}{" "}
-            Answers take a little longer.
+            Does less at once, so it runs quieter and cooler. Answers take a little longer.
           </span>
         </span>
         <button
@@ -412,7 +415,7 @@ export default function Onboarding({ onFinished }: { onFinished: () => void }) {
                   <div className="mb-7">
                     <TierPicker tiers={tiers} value={tier} recommended={recommended} onChange={(t) => setTierId(t.id)} onConsider={considerTier} />
                   </div>
-                  <Heat cool={cool} freesCpu={!!report?.cool?.frees_cpu} ram={memoryOnTheBox(hw.ram_total_gb ?? 0)} onCool={setCool} />
+                  <Heat cool={cool} onCpu={!!hw.runs_on_cpu} ram={memoryOnTheBox(hw.ram_total_gb ?? 0)} onCool={setCool} />
                   <div>
                     <Button
                       onClick={() => {

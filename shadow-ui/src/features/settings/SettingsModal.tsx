@@ -1270,9 +1270,7 @@ function BrainSection({ data, save, onChanged }: SectionProps & { onChanged: () 
           <Row
             label="Cool mode"
             description={
-              (data.cool.frees_cpu
-                ? "Does less at once and leaves some of the processor free, so it runs quieter and cooler. "
-                : "Does less at once, so it runs quieter and cooler. ") +
+              "Does less at once, so it runs quieter and cooler. " +
               "Answers take a little longer." +
               (data.cool.default ? " On by default on this computer." : "")
             }
