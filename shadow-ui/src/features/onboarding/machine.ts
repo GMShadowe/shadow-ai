@@ -7,6 +7,7 @@ export interface Hardware {
   ram_total_gb?: number;
   disk_free_gb?: number;
   gpu?: { name: string; vram_gb: number; vendor: string } | null;
+  runs_on_cpu?: boolean;
 }
 
 /* A built-in tier as setup shows it. Everything here comes from the brain's
