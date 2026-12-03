@@ -9,6 +9,8 @@ PC_4080 = {"os": "Windows 11", "machine": "AMD64", "ram_total_gb": 34.4,
 PC_3060 = {"os": "Windows 11", "machine": "AMD64", "ram_total_gb": 17.1,
            "gpu": {"name": "RTX 3060", "vram_gb": 12, "vendor": "nvidia"}}
 LAPTOP_8 = {"os": "Windows 11", "machine": "AMD64", "ram_total_gb": 8.5, "gpu": None}
+DESKTOP_32_NO_CARD = {"os": "Windows 11", "machine": "AMD64", "ram_total_gb": 34.4, "gpu": None}
+INTEL_MAC_32 = {"os": "macOS 15.6", "machine": "x86_64", "ram_total_gb": 34.4, "gpu": None}
 
 
 def test_memory_is_counted_the_way_the_box_says():
@@ -18,7 +20,7 @@ def test_memory_is_counted_the_way_the_box_says():
 
 @pytest.mark.parametrize("hw, tier", [
     (THIS_MAC, "default"), (MAC_36, "inkling"), (PC_4080, "gpt-oss"),
-    (PC_3060, "primal"), (LAPTOP_8, "default"),
+    (PC_3060, "primal"), (LAPTOP_8, "default"), (DESKTOP_32_NO_CARD, "default"), (INTEL_MAC_32, "default"),
 ])
 def test_the_suggestion_is_what_runs_comfortably(hw, tier):
     assert hardware.recommend_tier(hw) == tier
@@ -30,6 +32,14 @@ def test_primal_needs_22_gb_or_a_12_gb_card():
     assert not hardware.fits(THIS_MAC, requires)
     assert hardware.fits(PC_3060, requires)
     assert hardware.fits(MAC_36, requires)
+
+
+@pytest.mark.parametrize("hw", [DESKTOP_32_NO_CARD, INTEL_MAC_32])
+def test_only_default_fits_where_the_model_runs_on_the_processor(hw):
+    from config import load_tier_config
+    assert hardware.fits(hw, load_tier_config("default")["requires"])
+    assert not hardware.fits(hw, load_tier_config("plus")["requires"])
+    assert not hardware.fits(hw, load_tier_config("primal")["requires"])
 
 
 @pytest.mark.parametrize("hw, cool", [(THIS_MAC, True), (LAPTOP_8, True), (MAC_36, False), (PC_3060, False)])
@@ -52,7 +62,7 @@ def test_a_tier_that_doesnt_fit_says_what_it_needs(client, monkeypatch):
     monkeypatch.setattr(server, "_installed_models", lambda: None)
     primal = next(m for m in server._models(THIS_MAC) if m["id"] == "primal")
     assert not primal["available"]
-    assert primal["reason"] == "Needs 22 GB of memory, or 16 GB with a 12 GB NVIDIA card"
+    assert primal["reason"] == "Needs 22 GB of memory and a graphics chip Shadow can use, or 16 GB with a 12 GB NVIDIA card"
 
 
 def test_setup_learns_what_fits_apart_from_what_is_downloaded(client, monkeypatch):
