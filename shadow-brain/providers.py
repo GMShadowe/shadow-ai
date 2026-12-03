@@ -95,10 +95,17 @@ def keep_alive() -> str:
 
 
 def ollama_chat(model: str, messages: list[dict], schemas=None, temperature: float | None = None,
-                stream: bool = False, fmt: dict | None = None):
-    """fmt is a JSON schema the reply must follow (Ollama's structured output)."""
+                stream: bool = False, fmt: dict | None = None, warming: bool = False):
+    """fmt is a JSON schema the reply must follow (Ollama's structured output).
+    warming reads the messages and writes one token, so the next real request
+    that starts the same way finds them already read."""
+    if not warming:
+        _wait_for_preload(model)
+    options = ollama_options(temperature)
+    if warming:
+        options["num_predict"] = 1
     kwargs = {"model": model, "messages": messages, "think": False, "stream": stream,
-              "options": ollama_options(temperature), "keep_alive": keep_alive()}
+              "options": options, "keep_alive": keep_alive()}
     if schemas:
         kwargs["tools"] = schemas
     if fmt:
@@ -106,8 +113,18 @@ def ollama_chat(model: str, messages: list[dict], schemas=None, temperature: flo
     return ollama_client().chat(**kwargs)
 
 
-_preloading: set[str] = set()
+_preloading: dict[str, threading.Event] = {}
 _preload_lock = threading.Lock()
+PRELOAD_WAIT_SECONDS = 60
+
+
+def _wait_for_preload(model: str) -> None:
+    """Sent alongside a warm-up that is still reading the chat, a message
+    would read it all a second time instead of finding it read."""
+    with _preload_lock:
+        done = _preloading.get(model)
+    if done and not done.wait(PRELOAD_WAIT_SECONDS):
+        print(f"[model] the warm-up of {model} is still running after {PRELOAD_WAIT_SECONDS}s, sending anyway")
 
 
 def is_loaded(model: str) -> bool:
@@ -115,9 +132,11 @@ def is_loaded(model: str) -> bool:
     return model in names or f"{model}:latest" in names
 
 
-def preload(model: str) -> str:
+def preload(model: str, start: tuple[list[dict], list[dict] | None] | None = None) -> str:
     """Loads a chat model with the options a real message will send, so the
-    message doesn't wait for it. Returns at once; the load runs on a thread."""
+    message doesn't wait for it. With the start of a chat (its messages and
+    tool schemas) it reads that too: an unloaded model has forgotten the chat,
+    and re-reading it is most of the wait. Returns at once; runs on a thread."""
     try:
         if is_loaded(model):
             return "loaded"
@@ -127,20 +146,21 @@ def preload(model: str) -> str:
     with _preload_lock:
         if model in _preloading:
             return "loading"
-        _preloading.add(model)
-    threading.Thread(target=_load, args=(model,), daemon=True).start()
+        _preloading[model] = threading.Event()
+    threading.Thread(target=_load, args=(model, start), daemon=True).start()
     return "loading"
 
 
-def _load(model: str) -> None:
+def _load(model: str, start: tuple[list[dict], list[dict] | None] | None) -> None:
+    messages, schemas = start or ([], None)
     try:
-        ollama_chat(model, [])
-        print(f"[model] {model} loaded ahead of the message")
+        ollama_chat(model, messages, schemas, warming=True)
+        print(f"[model] {model} loaded ahead of the message" + (f", with {len(messages)} messages read" if messages else ""))
     except Exception as e:
         print(f"[model] couldn't load {model} ahead of the message: {e}")
     finally:
         with _preload_lock:
-            _preloading.discard(model)
+            _preloading.pop(model).set()
 
 
 def ollama_stream(model: str, messages: list[dict], schemas, temperature, num_ctx: int = NUM_CTX):

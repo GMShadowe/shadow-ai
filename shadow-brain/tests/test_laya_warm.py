@@ -58,5 +58,5 @@ def test_a_warmup_and_a_real_prediction_take_turns(monkeypatch):
 
 def test_the_endpoint_does_nothing_without_laya(client, monkeypatch):
     import providers
-    monkeypatch.setattr(providers, "preload", lambda model: "loaded")
+    monkeypatch.setattr(providers, "preload", lambda model, start=None: "loaded")
     assert client.post("/router/warm").json() == {"state": "not used", "model": "loaded"}
