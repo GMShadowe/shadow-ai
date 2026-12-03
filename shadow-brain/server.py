@@ -22,7 +22,7 @@ import auth
 import errors
 import permissions
 import storage
-from orchestrator import handle_turn, stream_turn, LOG_PATH
+from orchestrator import chat_start, handle_turn, stream_turn, LOG_PATH
 import cool
 import custom
 import tasks as background_tasks
@@ -1760,6 +1760,7 @@ def chat_stream(req: ChatRequest):
 
 class WarmRequest(BaseModel):
     model: str | None = None
+    conversation_id: str | None = None
 
 
 @app.post("/router/warm")
@@ -1770,10 +1771,11 @@ def warm_router(body: WarmRequest | None = None):
     prediction runs on a thread."""
     from router import laya_router
     router = laya_router.warm_in_background() if get_settings()["router"] == "laya" else "not used"
-    return {"state": router, "model": _warm_model(body.model if body else None)}
+    return {"state": router, "model": _warm_model(body.model if body else None,
+                                                   body.conversation_id if body else None)}
 
 
-def _warm_model(picked: str | None) -> str:
+def _warm_model(picked: str | None, cid: str | None = None) -> str:
     """Loads the model the next message will use: the one picked in the
     composer, which is sent with the message, else the assistant's own. It
     used to load the assistant's always, so picking Default still loaded the
@@ -1785,7 +1787,10 @@ def _warm_model(picked: str | None) -> str:
         return "unknown"
     if cfg.get("kind") == "byok" or not cfg.get("base_model"):
         return "not used"
-    return providers.preload(cfg["base_model"])
+    with _sessions_lock:
+        memory = sessions.get(cid) if cid else None
+    start = chat_start(memory, cfg["base_model"]) if memory else None
+    return providers.preload(cfg["base_model"], start)
 
 
 @app.post("/chat/stop")

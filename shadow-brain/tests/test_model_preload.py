@@ -88,3 +88,25 @@ def test_a_message_waits_for_a_warm_up_still_reading_the_chat(monkeypatch):
     sender.join(2)
     assert order == ["warm", "message"]
 
+
+
+def test_typing_in_a_chat_warms_it_with_its_last_request(client, monkeypatch):
+    import config
+    import server
+    from memory.short_term import ShortTermMemory
+    model = config.load_tier_config(server.assistants.get_profile()["model"])["base_model"]
+    memory = ShortTermMemory()
+    memory.add("user", "hello")
+    memory.add("assistant", "hi there")
+    memory.session["last_request"] = {"model": model, "stable": "stable prompt", "tools": ["read_file"]}
+    monkeypatch.setitem(server.sessions, "c1", memory)
+    starts = []
+    monkeypatch.setattr(server.providers, "preload", lambda m, start=None: starts.append(start) or "loading")
+    client.post("/router/warm", json={"model": None, "conversation_id": "c1"})
+    client.post("/router/warm", json={"model": "plus" if model != config.load_tier_config("plus")["base_model"] else "default",
+                                      "conversation_id": "c1"})
+    messages, schemas = starts[0]
+    assert messages[0] == {"role": "system", "content": "stable prompt"}
+    assert [m["content"] for m in messages[1:]] == ["hello", "hi there"]
+    assert [s["function"]["name"] for s in schemas] == ["read_file"]
+    assert starts[1] is None

@@ -16,7 +16,7 @@ from newspaper import paper as newspaper
 from tools.plan import PLAN_MODE_TOOLS, checklist, unfinished
 from memory.short_term import ShortTermMemory
 from memory import chat_notes, long_term, recent, saver
-from tools.registry import call_tool
+from tools.registry import call_tool, get_schemas
 from config import load_tier_config, max_steps, EFFORT_STEPS, default_effort, get_workspace
 from assistants import active_id, get_profile
 from tools.state import MAC_ONLY_TOOLS, PRIVATE_TOOLS, OUTBOUND_TOOLS, UNTRUSTED_TOOLS, offline, tool_state
@@ -363,6 +363,16 @@ def assemble(stable: str, turn: str, history: list[dict], question: dict,
         return [{"role": "system", "content": stable + "\n\n" + turn}, *history, *before, question, *after]
     return [{"role": "system", "content": stable}, *history, *before,
             {"role": "system", "content": turn}, question, *after]
+
+
+def chat_start(memory: ShortTermMemory, model: str) -> tuple[list[dict], list[dict] | None] | None:
+    """What the next turn's request will most likely start with: the last
+    turn's stable prompt and tools, then the history as it is now. None when
+    the chat hasn't had a turn on this model since the brain started."""
+    last = memory.session.get("last_request")
+    if not last or last["model"] != model:
+        return None
+    return [{"role": "system", "content": last["stable"]}, *memory.get()], get_schemas(last["tools"])
 
 
 def skill_request(user_input: str, skill: dict | None) -> str:
@@ -838,6 +848,8 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     timing = TurnTiming(started)
     if tier_cfg.get("kind") != "byok" and not _loaded(tier_cfg["base_model"]):
         yield {"type": "status", "text": "Loading the model"}
+    if tier_cfg.get("kind") != "byok":
+        memory.session["last_request"] = {"model": tier_cfg["base_model"], "stable": stable, "tools": list(allowed)}
     timing.model_start()
     for event in stream_model(working, allowed or None, steps,
                               merge_temperature(adapters), tier_cfg["base_model"], ask,
