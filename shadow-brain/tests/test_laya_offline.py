@@ -14,6 +14,7 @@ def fake_laya(monkeypatch):
     fake.load = lambda source, **kw: calls.append(source) or object()
     monkeypatch.setitem(sys.modules, "laya", fake)
     monkeypatch.setattr(laya_router, "_agent", None)
+    monkeypatch.setattr(laya_router, "_select_device", lambda torch: "cuda")
     return calls
 
 

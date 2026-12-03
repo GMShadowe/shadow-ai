@@ -15,6 +15,7 @@ def fake_laya(monkeypatch):
     monkeypatch.setitem(sys.modules, "laya", fake)
     monkeypatch.setattr(laya_router, "_agent", None)
     monkeypatch.setattr(laya_router, "cached_snapshot", lambda: "/pinned")
+    monkeypatch.setattr(laya_router, "_select_device", lambda torch: "cuda")
     return calls
 
 

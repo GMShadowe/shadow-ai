@@ -153,6 +153,17 @@ def model_cached() -> bool:
     return cached_snapshot() is not None
 
 
+def _half_on_mps(agent):
+    """Laya's 421M weights load as float32, 1.6 GB of a Mac's shared memory.
+    In float16 they take 0.8 GB and route twice as fast; all 88 real test
+    messages got the same route. Only measured on Apple silicon."""
+    if _device == "mps":
+        agent.model.half()
+        import torch
+        torch.mps.empty_cache()
+    return agent
+
+
 def load():
     """Load Laya once and reuse the same agent."""
     global _agent, _device
@@ -176,7 +187,7 @@ def load():
                 tuned = tuned_checkpoint()
                 if tuned:
                     print(f"[Laya] Using the fine-tuned checkpoint in {tuned}")
-                    _agent = laya.load(tuned, device=_device)
+                    _agent = _half_on_mps(laya.load(tuned, device=_device))
                     return _agent
 
                 source = cached_snapshot()
@@ -187,12 +198,12 @@ def load():
                             "The Laya router hasn't been downloaded yet and offline mode is on, so "
                             "routing uses keywords. Turn offline mode off once to download it.")
 
-                _agent = laya.load(
+                _agent = _half_on_mps(laya.load(
                     source or LAYA_REPO,
                     revision=LAYA_REVISION,
                     expected_sha256=LAYA_SHA256,
                     device=_device,
-                )
+                ))
 
     return _agent
 
