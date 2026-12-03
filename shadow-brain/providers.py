@@ -83,8 +83,7 @@ def ollama_options(temperature: float | None = None) -> dict:
     # Every call to a chat model must send the same num_ctx: Ollama reloads
     # the whole model when it changes, and a greeting or a memory save sent
     # without it cost two reloads.
-    import cool
-    options = {"num_ctx": NUM_CTX, **cool.ollama_options()}
+    options = {"num_ctx": NUM_CTX}
     if temperature is not None:
         options["temperature"] = temperature
     return options

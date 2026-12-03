@@ -30,6 +30,7 @@ def get_hardware(workspace: str) -> dict:
         "gpu": gpu(),
         "low_power": low_power_mode(),
     }
+    info["runs_on_cpu"] = runs_on_cpu(info)
     try:
         import psutil
         vm = psutil.virtual_memory()
@@ -44,6 +45,14 @@ def get_hardware(workspace: str) -> dict:
     info["disk_free_gb"] = round(disk.free / 1e9, 1)
     info["disk_total_gb"] = round(disk.total / 1e9, 1)
     return info
+
+
+def runs_on_cpu(hw: dict) -> bool:
+    """No graphics chip Ollama can use, so the model runs on the processor:
+    reading a chat is about 9x slower there (94 against 846 tokens a second
+    for the 4B on an M5). AMD cards aren't read yet, so they count as none."""
+    is_apple_silicon = (hw.get("os") or "").startswith("macOS") and hw.get("machine") == "arm64"
+    return not is_apple_silicon and not hw.get("gpu")
 
 
 def gpu() -> dict | None:

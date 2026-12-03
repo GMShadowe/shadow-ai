@@ -1,12 +1,11 @@
 """Cool mode: the model does less at once, so the machine runs quieter and
 cooler, and answers take a little longer.
 
-On Apple silicon the model runs on the graphics chip, so limiting CPU
-threads changes almost nothing there; what cools a Mac is less work. So
-Cool mode everywhere caps the steps a turn may take, pauses between them,
-and holds memory saving back until the chat is quiet. Only on a computer
-with no graphics card for Ollama to use, where the model runs on the CPU,
-does it also leave some of the processor free.
+What cools a machine is less work, so Cool mode caps the steps a turn may
+take, pauses between them, and holds memory saving back until the chat is
+quiet. It used to halve the processor threads where the model runs on the
+processor; there that doubled a wait that is already the longest Shadow has
+(43s before the first word of a 4K-token chat on an M5's processor alone).
 """
 
 import platform
@@ -36,28 +35,13 @@ def on() -> bool:
 def _machine() -> dict:
     import hardware
     hw = {"os": "macOS" if platform.system() == "Darwin" else platform.system(),
-          "machine": platform.machine(), "gpu": hardware.gpu(), "ram_total_gb": None, "cpu_physical": None}
+          "machine": platform.machine(), "gpu": hardware.gpu(), "ram_total_gb": None}
     try:
         import psutil
         hw["ram_total_gb"] = round(psutil.virtual_memory().total / 1e9, 1)
-        hw["cpu_physical"] = psutil.cpu_count(logical=False)
     except ImportError:
         pass
     return hw
-
-
-def runs_on_cpu(hw: dict) -> bool:
-    is_apple_silicon = (hw.get("os") or "").startswith("macOS") and hw.get("machine") == "arm64"
-    return not is_apple_silicon and not hw.get("gpu")
-
-
-def threads(hw: dict | None = None) -> int | None:
-    """CPU threads for Ollama in Cool mode, or None to leave its own choice."""
-    hw = hw or _machine()
-    if not runs_on_cpu(hw):
-        return None
-    cores = hw.get("cpu_physical") or 0
-    return max(2, cores // 2) if cores else None
 
 
 def steps(limit: int) -> int:
@@ -66,13 +50,6 @@ def steps(limit: int) -> int:
 
 def pause() -> float:
     return STEP_PAUSE_SECONDS if on() else 0.0
-
-
-def ollama_options() -> dict:
-    if not on():
-        return {}
-    n = threads()
-    return {"num_thread": n} if n else {}
 
 
 def keep_alive(normal: str) -> str:
@@ -88,6 +65,5 @@ def report(hw: dict) -> dict:
     return {
         "on": on(),
         "default": default(),
-        "frees_cpu": runs_on_cpu(hw),
         "suggest_low_power": on() and hw.get("low_power") is False,
     }
