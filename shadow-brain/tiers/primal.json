@@ -4,14 +4,15 @@
   "base_model": "gemma4:12b",
   "requires": [
     {
-      "ram": 22
+      "ram": 22,
+      "graphics": true
     },
     {
       "ram": 16,
       "nvidia_vram": 12
     }
   ],
-  "needs": "22 GB of memory, or 16 GB with a 12 GB NVIDIA card",
+  "needs": "22 GB of memory and a graphics chip Shadow can use, or 16 GB with a 12 GB NVIDIA card",
   "vision": true,
   "adapters": false,
   "download_gb": 7.6,

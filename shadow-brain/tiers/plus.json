@@ -3,9 +3,10 @@
   "description": "Better answers, runs warmer.",
   "base_model": "qwen3.5:9b",
   "requires": {
-    "ram": 16
+    "ram": 16,
+    "graphics": true
   },
-  "needs": "16 GB of memory",
+  "needs": "16 GB of memory and a graphics chip Shadow can use",
   "vision": true,
   "download_gb": 7.6
 }

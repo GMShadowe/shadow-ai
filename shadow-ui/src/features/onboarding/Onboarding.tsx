@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import type { ModelInfo } from "@/types";
 
-import { getNeededModels, getSettings, updateSettings } from "@/lib/api";
+import { getNeededModels, getSettings, testCustomModel, updateSettings } from "@/lib/api";
+import type { Json } from "@/lib/api/client";
+import EndpointForm from "@/features/settings/EndpointForm";
 import { ArrowRightIcon, LogoMark } from "@/components/icons";
 import AssistantWizard, { BLANK, type AssistantProfile, type ToolInfo } from "./AssistantWizard";
 import MachineFigure, { type KeyPress, type Stage } from "./MachineFigure";
@@ -14,7 +16,7 @@ interface SetupReport {
   tools?: ToolInfo[];
   recommended_model?: string;
   hardware?: Hardware;
-  cool?: { on: boolean; default: boolean; frees_cpu: boolean };
+  cool?: { on: boolean; default: boolean };
 }
 
 /* First run: what this is, this computer and the model it runs, a name, the
@@ -153,7 +155,7 @@ function TierPicker({ tiers, value, recommended, onChange, onConsider }: {
 /* Someone who doesn't know a model is running can read a hot, loud laptop as
    something wrong with it. Said before the first answer, not after. Freeing
    the processor is only claimed where Cool mode really does it. */
-function Heat({ cool, freesCpu, ram, onCool }: { cool: boolean; freesCpu: boolean; ram: number; onCool: (on: boolean) => void }) {
+function Heat({ cool, onCpu, ram, onCool }: { cool: boolean; onCpu: boolean; ram: number; onCool: (on: boolean) => void }) {
   return (
     <div className="mb-7 rounded-xl border border-line">
       <div className="px-4 pb-3 pt-3.5">
@@ -162,6 +164,12 @@ function Heat({ cool, freesCpu, ram, onCool }: { cool: boolean; freesCpu: boolea
           While it answers, this computer does the work a data centre would. The fans may spin up and it may get warm.
           That's the model running here, and it settles once the answer is done.
         </p>
+        {onCpu && (
+          <p className="mt-2 text-[13px] leading-relaxed text-ink-muted">
+            This computer has no graphics chip Shadow can use, so the model runs on the processor. The first answer
+            in a chat can take a minute or more; replies after that come quicker.
+          </p>
+        )}
         {ram > 0 && ram <= 8 && (
           <p className="mt-2 text-[13px] leading-relaxed text-ink-muted">
             This computer has {ram} GB of memory and Shadow uses about 4 GB while it answers. Close heavy apps and
@@ -173,10 +181,7 @@ function Heat({ cool, freesCpu, ram, onCool }: { cool: boolean; freesCpu: boolea
         <span>
           <span className="block text-sm text-ink">Cool mode</span>
           <span className="mt-0.5 block text-[12px] leading-snug text-ink-faint">
-            {freesCpu
-              ? "Does less at once and leaves some of the processor free, so it runs quieter and cooler."
-              : "Does less at once, so it runs quieter and cooler."}{" "}
-            Answers take a little longer.
+            Does less at once, so it runs quieter and cooler. Answers take a little longer.
           </span>
         </span>
         <button
@@ -210,6 +215,7 @@ export default function Onboarding({ onFinished }: { onFinished: () => void }) {
   const [tierId, setTierId] = useState("default");
   const [cool, setCool] = useState(false);
   const [custom, setCustom] = useState(false);
+  const [apiModel, setApiModel] = useState<{ id: string; label: string; host: string } | null>(null);
   const [hovered, setHovered] = useState<PartId | null>(null);
   const [considering, setConsidering] = useState<Tier | null>(null);
   const [keyPress, setKeyPress] = useState<KeyPress | null>(null);
@@ -234,6 +240,7 @@ export default function Onboarding({ onFinished }: { onFinished: () => void }) {
   const tiers = useMemo(() => builtInTiers(report?.models ?? []), [report]);
   const recommended = report?.recommended_model ?? "default";
   const tier = tiers.find((t) => t.id === tierId) ?? tiers[0];
+  const fitsNothing = tiers.length > 0 && tiers.every((t) => !t.fits);
   const name = profile.name.trim();
   const display = name || "Shadow";
   const index = STAGES.indexOf(stage);
@@ -274,7 +281,7 @@ export default function Onboarding({ onFinished }: { onFinished: () => void }) {
     setSaving(true);
     setError(null);
     try {
-      const model = custom ? profile.model : (tier?.id ?? "default");
+      const model = apiModel?.id ?? (custom ? profile.model : (tier?.id ?? "default"));
       await updateSettings({ ...profile, name, model, cool_mode: cool });
       setTierId(model);
       const needed = await getNeededModels(model);
@@ -290,6 +297,20 @@ export default function Onboarding({ onFinished }: { onFinished: () => void }) {
     } finally {
       setSaving(false);
     }
+  }
+
+  /* Under 8 GB nothing of Shadow's own fits, so setup goes on with the
+     model the key reaches, once it has answered. */
+  async function apiModelAdded(r: Json) {
+    const m = r.model;
+    const test = await testCustomModel(m.id).catch((e: Error) => ({ ok: false, detail: e.message }));
+    if (!test.ok) {
+      setError(test.detail);
+      return;
+    }
+    setApiModel({ id: m.id, label: m.label, host: m.host });
+    setProfile((p) => ({ ...p, model: m.id }));
+    go("name");
   }
 
   async function finish() {
@@ -397,7 +418,19 @@ export default function Onboarding({ onFinished }: { onFinished: () => void }) {
                 </>
               )}
 
-              {stage === "computer" && tier && (
+              {stage === "computer" && fitsNothing && (
+                <>
+                  <Title
+                    sub={`Shadow's own models need 8 GB of memory and this computer has ${memoryOnTheBox(hw.ram_total_gb ?? 0)} GB. It can still work here through a model you reach with an API key.`}
+                  >
+                    Shadow's models don't fit here.
+                  </Title>
+                  <EndpointForm onAdded={apiModelAdded} />
+                  {banner}
+                </>
+              )}
+
+              {stage === "computer" && tier && !fitsNothing && (
                 <>
                   <Title sub="Shadow looked at this machine and suggests a model it runs comfortably. Point at a part to see what it's for, or at a model to see if it fits.">
                     {tier.id === recommended ? "This computer runs" : "You picked"}{" "}
@@ -412,7 +445,7 @@ export default function Onboarding({ onFinished }: { onFinished: () => void }) {
                   <div className="mb-7">
                     <TierPicker tiers={tiers} value={tier} recommended={recommended} onChange={(t) => setTierId(t.id)} onConsider={considerTier} />
                   </div>
-                  <Heat cool={cool} freesCpu={!!report?.cool?.frees_cpu} ram={memoryOnTheBox(hw.ram_total_gb ?? 0)} onCool={setCool} />
+                  <Heat cool={cool} onCpu={!!hw.runs_on_cpu} ram={memoryOnTheBox(hw.ram_total_gb ?? 0)} onCool={setCool} />
                   <div>
                     <Button
                       onClick={() => {
@@ -445,7 +478,7 @@ export default function Onboarding({ onFinished }: { onFinished: () => void }) {
                     className="w-full border-b border-line bg-transparent pb-2 font-serif text-[2rem] text-ink placeholder:text-ink-faint/50 transition-colors duration-150 focus:border-signal focus:outline-none"
                   />
                   <p className="mt-5 text-[13px] leading-relaxed text-ink-faint">
-                    Quick start uses <span className="text-ink">{tier.label}</span>, medium effort, a friendly tone
+                    Quick start uses <span className="text-ink">{apiModel?.label ?? tier.label}</span>, medium effort, a friendly tone
                     {cool ? ", Cool mode" : ""}, and asks you before anything that can run a command.
                   </p>
                   {banner}
@@ -453,9 +486,11 @@ export default function Onboarding({ onFinished }: { onFinished: () => void }) {
                     <Button onClick={saveAndContinue} disabled={!name || saving} arrow>
                       {saving ? "Saving…" : "Quick start"}
                     </Button>
-                    <Button quiet onClick={() => setCustom(true)} disabled={saving}>
-                      Customize
-                    </Button>
+                    {!apiModel && (
+                      <Button quiet onClick={() => setCustom(true)} disabled={saving}>
+                        Customize
+                      </Button>
+                    )}
                   </div>
                 </>
               )}
@@ -531,7 +566,8 @@ export default function Onboarding({ onFinished }: { onFinished: () => void }) {
                     <div className="min-w-0">
                       <div className="truncate text-sm text-ink">{display}</div>
                       <div className="font-mono text-[11px] text-ink-faint">
-                        {tier?.label ?? tierId} · {tier?.base ?? ""} · {profile.effort} effort{cool ? " · cool mode" : ""}
+                        {apiModel ? `${apiModel.label} · ${apiModel.host}` : `${tier?.label ?? tierId} · ${tier?.base ?? ""}`} ·{" "}
+                        {profile.effort} effort{cool ? " · cool mode" : ""}
                       </div>
                     </div>
                   </div>

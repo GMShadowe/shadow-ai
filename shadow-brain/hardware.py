@@ -30,6 +30,7 @@ def get_hardware(workspace: str) -> dict:
         "gpu": gpu(),
         "low_power": low_power_mode(),
     }
+    info["runs_on_cpu"] = runs_on_cpu(info)
     try:
         import psutil
         vm = psutil.virtual_memory()
@@ -44,6 +45,14 @@ def get_hardware(workspace: str) -> dict:
     info["disk_free_gb"] = round(disk.free / 1e9, 1)
     info["disk_total_gb"] = round(disk.total / 1e9, 1)
     return info
+
+
+def runs_on_cpu(hw: dict) -> bool:
+    """No graphics chip Ollama can use, so the model runs on the processor:
+    reading a chat is about 9x slower there (94 against 846 tokens a second
+    for the 4B on an M5). AMD cards aren't read yet, so they count as none."""
+    is_apple_silicon = (hw.get("os") or "").startswith("macOS") and hw.get("machine") == "arm64"
+    return not is_apple_silicon and not hw.get("gpu")
 
 
 def gpu() -> dict | None:
@@ -124,7 +133,8 @@ def fits(hw: dict, requires: dict | list | None) -> bool:
         return any(fits(hw, r) for r in requires)
     return (memory_on_the_box(hw.get("ram_total_gb")) >= requires.get("ram", 0)
             and _nvidia_vram(hw) >= requires.get("nvidia_vram", 0)
-            and _platform_ok(hw, requires.get("platform")))
+            and _platform_ok(hw, requires.get("platform"))
+            and not (requires.get("graphics") and runs_on_cpu(hw)))
 
 
 def recommend_tier(hw: dict) -> str:
@@ -139,7 +149,7 @@ def recommend_tier(hw: dict) -> str:
     ram = memory_on_the_box(hw.get("ram_total_gb"))
     if (ram >= 32 or _nvidia_vram(hw) >= 12) and fits(hw, tiers["primal"].get("requires")):
         return "primal"
-    if ram >= 24:
+    if ram >= 24 and fits(hw, tiers["plus"].get("requires")):
         return "plus"
     return "default"
 
