@@ -183,7 +183,9 @@ TOOLS = {
 
 
 def get_schemas(names: list[str]) -> list[dict]:
-    return [TOOLS[n]["schema"] for n in names if n in TOOLS]
+    # Ollama renders the schemas first: the same tools in another order would re-read the whole chat.
+    wanted = set(names)
+    return [tool["schema"] for name, tool in TOOLS.items() if name in wanted]
 
 
 def preview(name: str, arguments: dict) -> str | None:
