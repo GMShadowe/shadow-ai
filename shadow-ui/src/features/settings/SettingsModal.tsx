@@ -4,6 +4,7 @@ import type { AccentId, Appearance, ThemeId } from "@/theme/appearance";
 import { THEMES, ACCENTS, DEFAULT_APPEARANCE } from "@/theme/appearance";
 import ConnectorsSection from "./ConnectorsSection";
 import MemorySection from "./MemorySection";
+import EndpointForm from "./EndpointForm";
 import {
   AboutIcon,
   AppearanceIcon,
@@ -1057,7 +1058,6 @@ function OwnModels({ data, onChanged }: { data: Json; onChanged: () => void }) {
   const [busy, setBusy] = useState<Json>(null);
   const [adding, setAdding] = useState<Json>(null); // "byom" | "byok" | null
   const [pick, setPick] = useState("");
-  const [key, setKey] = useState({ label: "", base_url: "", model: "", key: "", vision: false });
 
   useEffect(() => {
     if (adding !== "byom" || installed !== null) return;
@@ -1094,12 +1094,10 @@ function OwnModels({ data, onChanged }: { data: Json; onChanged: () => void }) {
       setPick("");
     });
 
-  const addEndpoint = () =>
+  const endpointAdded = (r: Json) =>
     run("add", async () => {
-      const r = await addCustomModel({ kind: "byok", ...key });
       await refresh(r);
       setAdding(null);
-      setKey({ label: "", base_url: "", model: "", key: "", vision: false });
       const test = await testCustomModel(r.model.id);
       setResult({ id: r.model.id, ...test });
     });
@@ -1226,75 +1224,7 @@ function OwnModels({ data, onChanged }: { data: Json; onChanged: () => void }) {
         </div>
       )}
 
-      {adding === "byok" && (
-        <div className="animate-rise mt-3 rounded-lg border border-danger/40 bg-danger/5 p-3">
-          <div className="flex items-start gap-2.5">
-            <OutboundIcon width={15} height={15} className="mt-0.5 shrink-0 text-danger" />
-            <div className="text-xs leading-relaxed text-ink">
-              <strong className="font-medium text-danger">This sends your conversation off this computer, and bills you for it.</strong>{" "}
-              Everything in a turn goes to the endpoint you name: your messages, files Shadow read, tool
-              results, and any images you attach. The provider decides what it keeps. Shadow's other models all
-              run here; this one doesn't. Your key is stored in Shadow's data folder, readable only by you, and
-              is sent to that endpoint and nowhere else.
-              <div className="mt-2">
-                The cost is yours. One message is not one call: Shadow works in steps, and at high
-                effort a single turn can be dozens of calls, each one sending the whole conversation
-                so far. Shadow counts the tokens the provider reports and can cap them, but it
-                cannot know your rates, so it never shows a price.
-              </div>
-            </div>
-          </div>
-
-          <div className="mt-3 space-y-2">
-            {[
-              ["base_url", "Base URL", "https://api.openai.com/v1"],
-              ["model", "Model name", "gpt-4o-mini"],
-              ["label", "Name it (optional)", "Work GPT"],
-            ].map(([field, label, placeholder]) => (
-              <label key={field} className="block">
-                <span className="text-[11px] text-ink-muted">{label}</span>
-                <input
-                  value={String(key[field as keyof typeof key])}
-                  onChange={(e) => setKey({ ...key, [field]: e.target.value })}
-                  placeholder={placeholder}
-                  className="mt-0.5 w-full rounded-md border border-line bg-panel-alt px-2.5 py-1.5 font-mono text-[13px] text-ink placeholder:text-ink-muted focus:border-signal focus:outline-none"
-                />
-              </label>
-            ))}
-            <label className="block">
-              <span className="text-[11px] text-ink-muted">API key</span>
-              <input
-                type="password"
-                value={key.key}
-                onChange={(e) => setKey({ ...key, key: e.target.value })}
-                placeholder="sk-…"
-                autoComplete="off"
-                className="mt-0.5 w-full rounded-md border border-line bg-panel-alt px-2.5 py-1.5 font-mono text-[13px] text-ink placeholder:text-ink-muted focus:border-signal focus:outline-none"
-              />
-            </label>
-            <label className="flex items-center justify-between gap-3 pt-1">
-              <span className="text-xs text-ink-muted">
-                This model can see images. Leave off if you're not sure — attachments will be refused rather
-                than silently dropped.
-              </span>
-              <Toggle checked={key.vision} onChange={(v) => setKey({ ...key, vision: v })} />
-            </label>
-          </div>
-
-          <div className="mt-3 flex items-center justify-between gap-2">
-            <span className="text-[11px] text-ink-muted">Shadow tests it as soon as you add it.</span>
-            <div className="flex gap-2">
-              <SmallButton onClick={() => setAdding(null)}>Cancel</SmallButton>
-              <SmallButton
-                onClick={addEndpoint}
-                disabled={!key.base_url || !key.model || !key.key || busy === "add"}
-              >
-                {busy === "add" ? "Adding" : "Add and test"}
-              </SmallButton>
-            </div>
-          </div>
-        </div>
-      )}
+      {adding === "byok" && <EndpointForm onAdded={endpointAdded} onCancel={() => setAdding(null)} />}
     </div>
   );
 }
