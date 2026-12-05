@@ -40,8 +40,8 @@ export function PipelineFigure() {
       <g className="part p-router">
         <Box x={3.6} y={2.6} w={1.6} d={1.6} h={1.4} />
         <g transform={`matrix(${C * k} ${S * k} ${-C * k} ${S * k} ${mx} ${my})`} className="mark">
-          <circle cx="10" cy="10" r="5.5" />
-          <path d="M17.6 8.6a5.5 5.5 0 0 1-9 9" opacity="0.55" />
+          <circle cx="11.7" cy="11.3" r="5.8" fill="var(--bubble)" stroke="none" />
+          <circle cx="8.8" cy="8.8" r="5.8" fill="var(--signal)" stroke="none" />
         </g>
       </g>
 

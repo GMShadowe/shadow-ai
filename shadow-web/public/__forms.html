@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Forms</title></head>
+<body>
+<!-- Netlify finds forms in static files at deploy time; the waitlist page posts here. -->
+<form name="waitlist" data-netlify="true" netlify-honeypot="bot-field" hidden>
+  <input type="hidden" name="form-name" value="waitlist">
+  <input name="bot-field">
+  <input type="email" name="email">
+  <select name="computer">
+    <option>Mac with Apple silicon</option>
+    <option>Windows with an NVIDIA card</option>
+    <option>Windows without one</option>
+    <option>Linux</option>
+    <option>Not sure</option>
+  </select>
+</form>
+</body>
+</html>
