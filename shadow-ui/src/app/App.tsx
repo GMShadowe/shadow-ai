@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { splitVideos } from "@/lib/videos";
 import { answerPermission, searchChats } from "@/lib/api";
 import { loadPref, PREF, savePref } from "@/lib/prefs";
 import { useExit } from "@/hooks/useExit";
@@ -358,7 +359,7 @@ export default function App() {
                     {!isEmpty && <TaskTray key={active.id} chatId={active.id} busy={runner.pendingId === active.id} onOpenPaper={() => setPaperOpen(true)} />}
                     <Composer
                       ref={composerRef}
-                      onSend={(text, images, skill, first) => runner.send(text, images, skill, false, first)}
+                      onSend={(text, images, skill, first, videos) => runner.send(text, images, skill, false, first, videos)}
                       onStop={runner.stop}
                       onTyping={runner.typing}
                       streaming={runner.pendingId === active.id}
@@ -369,12 +370,13 @@ export default function App() {
                           : "Waiting for Shadow…"
                       }
                       canAttach={currentModel?.vision ?? false}
+                      canAttachVideo={!active.anonymous}
                       skills={skills}
                       offline={brain.offline}
                       onToggleOffline={() => brain.toggleOffline().catch((e) => window.alert((e as Error).message))}
                       onOpenVoice={openVoice}
                       assistantName={assistantName}
-                      history={[...new Set((active.messages ?? []).filter((m) => m.role === "user" && m.content).map((m) => m.content).reverse())].slice(0, 6)}
+                      history={[...new Set((active.messages ?? []).map((m) => (m.role === "user" ? splitVideos(m.content).text : "")).filter(Boolean).reverse())].slice(0, 6)}
                       onDeepSearch={() => {
                         // Reading several pages takes steps: at least High.
                         if (["low", "medium"].includes(effort)) changeEffort("high");

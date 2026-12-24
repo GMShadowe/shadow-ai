@@ -6,6 +6,9 @@ import { seconds, useNow } from "@/hooks/useNow";
 import type { ToolRun } from "@/types";
 import { planOf, planSummary, type Plan } from "./planList";
 
+/* Tools that take long enough to deserve words while they run. */
+const RUNNING_LABEL: Record<string, string> = { watch_video: "Watching the video" };
+
 function shorten(value: unknown) {
   const text = typeof value === "string" ? value : JSON.stringify(value);
   const flat = (text ?? "").replace(/\s+/g, " ");
@@ -94,7 +97,7 @@ export default function ToolCall({ call, step, latestPlan = false }: ToolCallPro
           className={`flex w-full items-center gap-2.5 px-3 py-2 text-left font-mono text-xs ${running ? "cursor-default" : "hover:bg-ink/[0.03]"}`}
         >
           <span className="shrink-0 tabular-nums text-ink-muted/70">{String(step).padStart(2, "0")}</span>
-          <span className={`shrink-0 ${running ? "shimmer" : "text-ink/90"}`}>{call.name}</span>
+          <span className={`shrink-0 ${running ? "shimmer" : "text-ink/90"}`}>{(running && RUNNING_LABEL[call.name]) || call.name}</span>
           <span className="min-w-0 flex-1 truncate text-ink-muted">{args}</span>
           {!!call.args?.auto && <span className="shrink-0 text-[10px] uppercase tracking-[0.05em] text-ink-muted">auto</span>}
           {took !== undefined && call.startedAt && (

@@ -100,3 +100,15 @@ export const dismissTask = (tid: string) =>
 export const getNewspaper = () => request("/newspaper", "Couldn't load the paper");
 export const getNewspaperIssue = (date: string) => request(`/newspaper/${enc(date)}`, "Couldn't load that issue");
 export const makeNewspaper = (chat: string | null) => send("POST", "/newspaper", { chat }, "Couldn't start the paper");
+
+export interface Person {
+  id?: string;
+  name: string;
+  brief: string;
+  email: string;
+}
+export const listPeople = () => request<{ people: Person[]; max: number }>("/people", "Couldn't load people");
+export const savePerson = (person: Person) =>
+  send<{ person: Person }>("POST", "/people", person, "Couldn't save that person");
+export const deletePerson = (id: string) =>
+  request(`/people/${enc(id)}`, "Couldn't remove that person", { method: "DELETE" });

@@ -17,6 +17,8 @@ interface AssistantSummary extends AssistantProfile {
   active: boolean;
   chats: number;
   memories: number;
+  notes: number;
+  people: number;
 }
 
 interface AssistantList {
@@ -109,19 +111,19 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
 /* Deleting takes the chats, the memory and the images with it, so the
    confirmation says the real numbers rather than asking "are you sure?". */
 function ConfirmDelete({ assistant, onCancel, onConfirm, busy }: { assistant: AssistantSummary; onCancel: () => void; onConfirm: () => void; busy: boolean }) {
-  const { name, chats, memories } = assistant;
-  const nothing = !chats && !memories;
+  const { name, chats, memories, notes, people } = assistant;
+  const nothing = !chats && !memories && !notes && !people;
   return (
     <div className="animate-fade absolute inset-0 z-10 flex flex-col rounded-2xl bg-panel p-5">
       <div className="text-[15px] font-semibold tracking-[-0.01em] text-ink">Delete {name}?</div>
       <p className="mt-2 text-[13px] leading-relaxed text-ink-muted">
         {nothing
-          ? "It has no chats or memories yet, so nothing is lost but the assistant itself."
-          : `This permanently deletes ${plural(chats, "chat", "chats")} and ${plural(
+          ? "It has no chats, memories, notes or people yet, so nothing is lost but the assistant itself."
+          : `This permanently deletes ${plural(chats, "chat", "chats")}, ${plural(
               memories,
               "memory",
               "memories",
-            )}, and any images in them. It can't be undone.`}
+            )}, ${plural(notes, "note", "notes")} of its own and ${plural(people, "saved person", "saved people")}, and any images in the chats. It can't be undone.`}
       </p>
       <div className="mt-auto flex items-center gap-2 pt-4">
         <button

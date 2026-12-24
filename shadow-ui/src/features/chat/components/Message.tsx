@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { CheckIcon, CloseIcon, CopyIcon, PencilIcon, PlanIcon } from "@/components/icons";
+import { CheckIcon, CloseIcon, CopyIcon, PencilIcon, PlanIcon, VideoIcon } from "@/components/icons";
 import Lightbox from "@/components/ui/Lightbox";
 import DisplayCard from "@/features/display/cards/DisplayCard";
 import { panelFor } from "@/features/display/panels";
 import Markdown from "@/features/markdown/Markdown";
+import { splitVideos } from "@/lib/videos";
 import type { FeedbackReason, Message as MessageT, Rating } from "@/types";
 import { touchedFiles } from "../lib/conversation";
 import ErrorAction from "./ErrorAction";
@@ -161,8 +162,25 @@ export default function Message({
       );
     }
 
+    // Shown as chips; the lines stay in the text, so an edit keeps the video.
+    const parsed = splitVideos(message.content);
+    const shown = parsed.text;
+    const videos = parsed.videos.length ? parsed.videos : (message.videos ?? []);
+
     return (
       <div className="group animate-rise flex flex-col items-end gap-2">
+        {videos.length > 0 && (
+          <div className="flex max-w-[80%] flex-wrap justify-end gap-2">
+            {videos.map((v) => (
+              <span key={v.file} className="flex h-9 max-w-64 items-center gap-2 rounded-xl border border-line bg-panel px-2.5 text-[13px] text-ink">
+                <VideoIcon width={14} height={14} className="shrink-0 text-signal" />
+                <span className="min-w-0 truncate" title={v.name}>
+                  {v.name}
+                </span>
+              </span>
+            ))}
+          </div>
+        )}
         {!!message.images?.length && (
           <div className="flex max-w-[80%] flex-wrap justify-end gap-2">
             {message.images.map((src, i) => (
@@ -180,13 +198,13 @@ export default function Message({
           </div>
         )}
         {zoomed && <Lightbox src={zoomed} onClose={() => setZoomed(null)} />}
-        {message.content && (
+        {shown && (
           <div className="max-w-[75%] whitespace-pre-wrap break-words rounded-2xl rounded-tr-md bg-bubble px-4 py-2.5 text-[15px] leading-6 text-bubble-ink">
-            {message.content}
+            {shown}
           </div>
         )}
         <div className="flex items-center gap-0.5">
-        {message.content && <CopyMine text={message.content} />}
+        {shown && <CopyMine text={shown} />}
         {canEdit && (
           <button
             type="button"

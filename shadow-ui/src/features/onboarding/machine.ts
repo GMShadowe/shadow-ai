@@ -32,6 +32,8 @@ export interface Callout {
 }
 
 export const EMBEDDER = { label: "Memory", base: "nomic-embed-text", bytes: 274_302_450, approx: false };
+/* Describes a video's frames, so any chat model can answer about a video. */
+export const VIDEO_MODEL = { label: "Video", base: "qwen3.5:2b", bytes: 1_900_000_000, approx: true };
 
 export function toTier(m: ModelInfo): Tier {
   return {
