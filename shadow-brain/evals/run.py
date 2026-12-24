@@ -115,8 +115,15 @@ def run_case(case: dict, tier: str, effort: str, aid: str) -> dict:
     memory = ShortTermMemory()
     for item in case.get("history", []):
         memory.add(item["role"], item["content"], adapters=item.get("adapters"))
+    images = []
+    if spec := case.get("screen"):
+        from PIL import Image
+        from tools import screen
+        shot = screen.shot_of(Image.open(os.path.join(os.path.dirname(__file__), spec["file"])),
+                              spec["app"], spec["title"])
+        memory.session["screen"], images = shot, [shot["image"]]
     started = time.time()
-    result = handle_turn(case["input"], memory, tier=tier, effort=effort, aid=aid)
+    result = handle_turn(case["input"], memory, tier=tier, effort=effort, images=images, aid=aid)
     return {
         "reply": result.get("reply", ""),
         "route": result.get("route", ""),
