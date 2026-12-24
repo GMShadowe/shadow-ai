@@ -20,6 +20,15 @@ psutil==7.2.2
 icalendar==7.3.2
 recurring-ical-events==3.8.2
 
+# Watching videos (tools/video.py): decoding, metadata and the soundtrack.
+# faster-whisper pulls it in too; pinned here because Shadow uses it directly.
+# The frames are seen by qwen3.5:2b through Ollama, downloaded in setup.
+av==19.0.2
+pillow==13.0.0
+# Text on video frames, read by the Mac's own reader (Vision): no model to
+# download, and it read links the 2B got wrong. Other systems go without.
+pyobjc-framework-Vision==13.1; sys_platform == "darwin"
+
 # Voice mode (speech to text). Both run locally; the whisper weights are
 # downloaded once, like an Ollama model pull.
 faster-whisper==1.2.1
