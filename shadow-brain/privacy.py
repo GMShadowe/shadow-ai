@@ -10,6 +10,7 @@ import os
 import custom
 import feedback
 import preview
+import routines
 import usage
 from memory import recent
 from assistants import ASSISTANTS_DIR, STATE_PATH, active_id, chats_db_path, get_profile, images_dir, memory_db_path, videos_dir
@@ -349,6 +350,8 @@ def storage(log_path: str) -> list[dict]:
          "detail": f"{len(recent.load(aid))} short summary(ies), so a new chat knows what you were doing."},
         _notes_row(),
         _people_row(aid),
+        {"id": "routines", "label": "Routines", "path": routines.PATH, "bytes": _size(routines.PATH),
+         "detail": "What each one asks and when. Every run is saved as a chat."},
         {"id": "images", "label": "Images you sent", "path": images_dir(),
          "bytes": images_bytes, "detail": f"{images_count} file(s)."},
         {"id": "videos", "label": "Videos you sent", "path": videos_dir(),
