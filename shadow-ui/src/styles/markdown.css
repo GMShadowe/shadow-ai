@@ -120,3 +120,6 @@
 .hljs-attr, .hljs-attribute, .hljs-property, .hljs-selector-class, .hljs-selector-id, .hljs-variable, .hljs-params { color: var(--code-attr); }
 .hljs-meta { color: var(--color-ink-muted); }
 .hljs-deletion { color: var(--color-danger); }
+
+.md .katex { font-size: 1.1em; }
+.md .katex-display { overflow-x: auto; overflow-y: hidden; padding-block: 0.25em; }
