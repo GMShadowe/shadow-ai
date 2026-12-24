@@ -60,6 +60,14 @@ def data_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(calendar_app, "_run", no_calendar_app)
     from tools import mac_calendar
     monkeypatch.setattr(mac_calendar, "_run", no_calendar_app)
+    import routines
+    import selection
+
+    def no_mac_services(*args, **kwargs):
+        raise AssertionError("a test reached the real Services menu")
+
+    monkeypatch.setattr(selection, "_run", no_mac_services)
+    monkeypatch.setattr(routines, "_notify", lambda name: None)
     from tools import screen
 
     def no_screen(*args, **kwargs):

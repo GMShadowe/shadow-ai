@@ -11,6 +11,8 @@ def redirect_data(data: str, setattr=setattr) -> None:
     import custom
     import feedback
     import orchestrator
+    import routines
+    import selection
     import settings
     import skills
     import usage
@@ -23,6 +25,8 @@ def redirect_data(data: str, setattr=setattr) -> None:
     setattr(custom, "PATH", os.path.join(data, "custom_models.json"))
     setattr(feedback, "PATH", os.path.join(data, "feedback.json"))
     setattr(orchestrator, "LOG_PATH", os.path.join(data, "turns.jsonl"))
+    setattr(routines, "PATH", os.path.join(data, "routines.json"))
+    setattr(selection, "SERVICE_DIR", os.path.join(data, "Ask Shadow.workflow"))
     setattr(settings, "SETTINGS_PATH", os.path.join(data, "settings.json"))
     setattr(usage, "PATH", os.path.join(data, "byok_usage.json"))
     setattr(files, "BACKUP_DIR", os.path.join(data, "backups"))
