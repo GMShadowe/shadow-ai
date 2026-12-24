@@ -1,5 +1,5 @@
-import type { Rating, StreamEvent } from "@/types";
-import { enc, request, send, stream } from "./client";
+import type { Rating, StreamEvent, VideoAttachment } from "@/types";
+import { ApiError, enc, request, send, stream, url } from "./client";
 
 export interface RunOptions {
   model: string | null;
@@ -8,6 +8,7 @@ export interface RunOptions {
 
 export interface SendOptions extends RunOptions {
   images?: string[];
+  videos?: VideoAttachment[];
   skill?: string | null;
   voice?: boolean;
   anonymous?: boolean;
@@ -32,6 +33,7 @@ export function streamMessage(
       model: options.model,
       effort: options.effort,
       images: options.images ?? [],
+      videos: options.videos ?? [],
       anonymous: options.anonymous ?? false,
       plan_first: options.planFirst ?? false,
       study: options.studyFirst ?? false,
@@ -41,6 +43,36 @@ export function streamMessage(
     onEvent,
     signal,
   );
+}
+
+export interface UploadedVideo extends VideoAttachment {
+  bytes: number;
+  seconds: number;
+}
+
+/* A video goes up as its raw bytes, before the message is sent: the brain
+   streams it to disk. XHR rather than fetch, because only XHR reports upload
+   progress, and a phone video is a gigabyte. */
+export function uploadVideo(file: File, onProgress: (fraction: number) => void, signal: AbortSignal): Promise<UploadedVideo> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", url(`/videos?name=${enc(file.name)}`));
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    xhr.onload = () => {
+      let data: Record<string, unknown> = {};
+      try {
+        data = JSON.parse(xhr.responseText);
+      } catch {
+        /* a proxy error page; the status still says what happened */
+      }
+      if (xhr.status === 200) resolve(data as unknown as UploadedVideo);
+      else reject(new ApiError((data.detail as string) || `Couldn't attach ${file.name} (${xhr.status}).`, xhr.status));
+    };
+    xhr.onerror = () => reject(new ApiError(`Couldn't attach ${file.name}: Shadow's brain didn't answer. Check it's running and try again.`));
+    xhr.onabort = () => reject(new DOMException("Upload cancelled", "AbortError"));
+    signal.addEventListener("abort", () => xhr.abort(), { once: true });
+    xhr.send(file);
+  });
 }
 
 /* Answer the same question again. The brain drops the old reply first, so
@@ -78,8 +110,8 @@ export const stopChat = (conversationId: string | null) =>
 
 /* Laya is slow for its first prediction after under a minute idle. Typing
    is the warning that a message is coming, so it gets warmed then. */
-export const warmRouter = (model: string | null) =>
-  send("POST", "/router/warm", { model }, "Couldn't warm the router");
+export const warmRouter = (model: string | null, conversationId: string | null) =>
+  send("POST", "/router/warm", { model, conversation_id: conversationId }, "Couldn't warm the router");
 
 export const answerPermission = (id: string, decision: string) =>
   send("POST", `/permission/${enc(id)}`, { decision }, "Couldn't send your answer");

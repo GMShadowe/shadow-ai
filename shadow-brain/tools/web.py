@@ -134,6 +134,29 @@ def _search_one(query: str) -> str:
     return "\n".join(lines)
 
 
+# Sites whose pages are drawn by scripts or sit behind a login: fetching them returns nothing useful.
+UNREADABLE_HOSTS = ("youtube.com", "youtu.be", "x.com", "twitter.com", "instagram.com", "facebook.com",
+                    "tiktok.com", "linkedin.com", "reddit.com")
+
+
+def readable_urls(results: str) -> list[str]:
+    urls = []
+    for match in re.finditer(r"^\s+(https?://\S+)\s*$", results or "", re.M):
+        host = re.sub(r"^https?://(www\.)?", "", match.group(1)).split("/")[0].lower()
+        if not any(host == h or host.endswith("." + h) for h in UNREADABLE_HOSTS):
+            urls.append(match.group(1))
+    return urls
+
+
+# A site that refuses or times out shouldn't leave the model with snippets
+# only: the next result is read instead, up to this many tries.
+AUTO_READ_TRIES = 3
+
+
+def failed_page(page: str) -> bool:
+    return page.startswith(("Error", "Blocked"))
+
+
 MAX_PAGE_BYTES = 2_000_000
 MAX_RESPONSE_BYTES = 1_000_000
 

@@ -30,6 +30,7 @@ PROFILE_DEFAULTS = {
     "location": "",
     "tools": {},  # tool name -> "on" / "ask" / "off"
     "allowed_commands": [],  # run_command rules, like "npm test" (tools/command_rules.py)
+    "notes_folder": "",  # empty: the assistant's own notes folder; else a folder of markdown, like an Obsidian vault
 }
 
 NEW_ASSISTANT_TOOLS = {"run_command": "ask"}
@@ -219,7 +220,16 @@ def counts(aid: str) -> dict:
     """
     import sqlite3
 
-    out = {"chats": 0, "memories": 0}
+    out = {"chats": 0, "memories": 0, "notes": 0, "people": 0}
+    try:
+        with open(os.path.join(ASSISTANTS_DIR, aid, "people.json"), "r", encoding="utf-8") as f:
+            out["people"] = len(json.load(f))
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError, TypeError) as e:
+        print(f"[assistants] couldn't count people for {aid}: {e}")
+    for _, _, filenames in os.walk(notes_dir(aid)):
+        out["notes"] += sum(name.endswith(".md") for name in filenames)
     for key, filename, table in (("chats", "chats.db", "conversations"),
                                  ("memories", "memory.db", "memories")):
         path = os.path.join(ASSISTANTS_DIR, aid, filename)
@@ -317,6 +327,21 @@ def get_profile(aid: str | None = None) -> dict:
     return profile
 
 
+def _notes_folder(value) -> str:
+    path = os.path.expanduser(str(value or "").strip())
+    if not path:
+        return ""
+    if not os.path.isabs(path):
+        raise AssistantError(f"Give the notes folder as a full path, like {os.path.expanduser('~/Notes')}.")
+    if not os.path.isdir(path):
+        raise AssistantError(f"There's no folder at {path}. Check the path, or create the folder first.")
+    full = os.path.realpath(path)
+    data = os.path.realpath(os.path.dirname(ASSISTANTS_DIR))
+    if full == data or full.startswith(data + os.sep) or data.startswith(full + os.sep):
+        raise AssistantError("That folder holds Shadow's own data. Pick a folder of notes outside it.")
+    return full
+
+
 def update_profile(patch: dict, aid: str | None = None) -> dict:
     aid = aid or active_id()
     ensure(aid)
@@ -325,6 +350,8 @@ def update_profile(patch: dict, aid: str | None = None) -> dict:
     current = get_profile(aid)
     current.update({k: v for k, v in patch.items() if k in PROFILE_DEFAULTS})
     current.pop("id", None)
+    if "notes_folder" in patch:
+        current["notes_folder"] = _notes_folder(patch.get("notes_folder"))
     if "allowed_commands" in patch:
         # Only what "Always allow" itself would offer: a rule for "python3"
         # or "rm" can't come in through the settings API either.
@@ -361,5 +388,14 @@ def memory_db_path(aid: str | None = None) -> str:
     return os.path.join(_assistant_dir(aid or active_id()), "memory.db")
 
 
+def notes_dir(aid: str | None = None) -> str:
+    """The assistant's own notes, deleted with it. A folder the user picked is never here."""
+    return os.path.join(ASSISTANTS_DIR, aid or active_id(), "notes")
+
+
 def images_dir(aid: str | None = None) -> str:
     return os.path.join(_assistant_dir(aid or active_id()), "images")
+
+
+def videos_dir(aid: str | None = None) -> str:
+    return os.path.join(_assistant_dir(aid or active_id()), "videos")

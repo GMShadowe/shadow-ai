@@ -44,9 +44,13 @@ export interface Failure {
 
 export interface Message {
   id: string;
+  /** The React key it was first drawn under, kept when the brain's id replaces the client's. */
+  key?: string;
   role: Role;
   content: string;
   images?: string[];
+  /** Uploaded videos; the brain also records each as a line in the saved text. */
+  videos?: VideoAttachment[];
   tools?: ToolEntry[];
   route?: string | null;
   router?: RouterDecision | null;
@@ -159,6 +163,12 @@ export interface SkillDetail {
   trusted: boolean;
   /** Files that came with it, beside its SKILL.md. */
   files: string[];
+}
+
+export interface VideoAttachment {
+  /** The name the brain stored it under, from POST /videos. */
+  file: string;
+  name: string;
 }
 
 export interface ImageAttachment {

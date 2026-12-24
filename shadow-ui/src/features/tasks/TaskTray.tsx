@@ -2,15 +2,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Json } from "@/lib/api/client";
 import { dismissTask, getChatTasks, getTask, stopTask } from "@/lib/api";
 import { CloseIcon } from "@/components/icons";
+import { useExit } from "@/hooks/useExit";
+import { clock } from "@/lib/format";
 import { useNow } from "@/hooks/useNow";
 
 const POLL_MS = 2000;
 const LOG_POLL_MS = 1500;
-
-function clock(seconds: number) {
-  const s = Math.max(0, Math.floor(seconds));
-  return s < 3600 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : `${Math.floor(s / 3600)}h${Math.floor((s % 3600) / 60)}m`;
-}
 
 const DOT: Record<string, string> = {
   running: "bg-signal animate-pulse",
@@ -35,6 +32,7 @@ export default function TaskTray({ chatId, busy, onOpenPaper }: { chatId: string
   const logRef = useRef<HTMLPreElement>(null);
   const running = list.some((t) => t.status === "running");
   const now = useNow(running, 1000);
+  const detailView = useExit(!!open && detail?.id === open);
 
   const refresh = useCallback(() => {
     getChatTasks(chatId)
@@ -76,7 +74,7 @@ export default function TaskTray({ chatId, busy, onOpenPaper }: { chatId: string
   }, [detail?.tail]);
 
   if (!list.length) return null;
-  const shown = open ? detail : null;
+  const shown = detailView.mounted ? detail : null;
 
   async function act(fn: () => Promise<unknown>) {
     setError(null);
@@ -91,8 +89,8 @@ export default function TaskTray({ chatId, busy, onOpenPaper }: { chatId: string
   return (
     <div className="px-4 pb-2">
       <div className="mx-auto max-w-[48rem]">
-        {shown && shown.id === open && (
-          <div className="animate-rise mb-2 overflow-hidden rounded-xl border border-line bg-panel">
+        {shown && (
+          <div className={`${detailView.leaving ? "animate-rise-out" : "animate-rise"} mb-2 overflow-hidden rounded-xl border border-line bg-panel`}>
             <div className="flex items-center gap-2 border-b border-line px-3 py-2">
               <span className={`h-2 w-2 shrink-0 rounded-full ${DOT[shown.status] ?? "bg-ink-muted"}`} />
               <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-ink" title={shown.title}>

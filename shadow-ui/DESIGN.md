@@ -28,6 +28,16 @@ One family, all inline in `src/components/icons/Icons.tsx` — no icon library.
 round caps and joins, rendered at 16-20px. Two or three strokes each; where a
 dot is needed, a zero-length stroke.
 
+They are drawn in Shadow's own hand, not copied from a stock set. Three
+habits make the family: a large outline (a frame or a ring, via `frame()` and
+`ring()`) is left open by one even gap at its top-right, as the mark is cut by
+even gaps; arrowheads and ticks are soft curves, not hard chevrons; and the
+brand spark (`spark()`) marks the icons that are Shadow's own (skills, models,
+deep search).
+
+Settings groups its pages in the sidebar under 12px `ink-faint` headings:
+Your assistant, What it can do, This computer, Shadow.
+
 ## Color roles
 Every value comes from the theme in `src/theme/appearance.ts`; components
 never name a hex. Charcoal, the default, is the brand palette: Charcoal
@@ -110,16 +120,28 @@ controls are 10px; blocks are rounded-2xl; the prompt bar is 20px. Pills
 - Icon state swaps (copy → copied) cross-fade both icons with scale 0.25 → 1
   and a 4px blur, over 300ms.
 - The empty chat enters in steps 100ms apart (`.stage`), once per new chat.
+- Settings: each section icon hints at its page under the pointer, once per
+  hover (the dial's needle swings, the lock's shackle lifts, the spark
+  twinkles; parts are tagged `i-*` in `Icons.tsx`, whole icons take a
+  `nudge-*`), never on the page you're on. The active marker slides between
+  rows; a clicked page's title rises in and its rows follow 30ms apart, at
+  most 180ms (`.rows-in`), while a page reached with the arrow keys appears
+  at once. Toggles fill from the knob's side and land with a 1px overshoot;
+  sliding thumbs lean toward where they're going (`useStretch`); a save that
+  went through swaps Save for a tick for 1.2s (`useDone`).
 - Reduced motion: movement goes, opacity stays.
 
 The vocabulary is `animate-rise`, `animate-fade`, `animate-pop` and their
-reverse, `animate-pop-out` / `animate-fade-out`, plus the named effects in
+reverse, `animate-rise-out` / `animate-pop-out` / `animate-fade-out`, plus the named effects in
 `src/styles/effects.css`. Popovers, menus and the settings window stay
 mounted for their closing animation - `hooks/useExit.ts` is the one way.
 
 Two more rules that are easy to miss:
 - **Nothing says it is loading for the first quarter second.** `wait-to-show`
   delays a waiting state by 250ms.
+- **A message keeps its React key when the brain's id arrives**
+  (`keepKeys`, on the reload after every turn); a new key remounts it and
+  replays its entrance at the end of every reply.
 - **Moving an element means animating it, not remounting it.** The prompt bar
   lives in one place in the tree and is never rebuilt; an empty chat just
   keeps more room under it (`.dock`), so the first message slides it down.

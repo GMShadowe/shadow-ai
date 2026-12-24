@@ -354,7 +354,7 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                     and not user_allowed(name, args, allowed, rules)):
                 pid = permissions.create()
                 event = {"type": "permission", "id": pid, "name": name, "args": args}
-                affects = preview(name, args)
+                affects = preview(name, args, session)
                 if affects:
                     event["preview"] = affects
                 rule = offered_rule(name, args, allowed)

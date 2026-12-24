@@ -198,22 +198,20 @@ font CDN.
 
 ### The mark
 
-A form and the shadow it casts: a circle, and an arc that is its shadow.
-
-```svg
-<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round">
-  <circle cx="10" cy="10" r="5.5"/>
-  <path d="M17.6 8.6a5.5 5.5 0 0 1-9 9" opacity="0.55"/>
-</svg>
-```
+The spark pinwheel: five tall sparks at one angle around an open centre,
+filled in one colour (Cream on Charcoal, Charcoal on Cream, Blue Regatta on
+the app icon). The paths live in one place each surface copies from:
+`shadow-web/src/components/brand.tsx` (`PINWHEEL`). The app's copy is
+`LogoMark` in `shadow-ui/src/components/icons/Icons.tsx`; it is the one icon
+that is filled, not stroked.
 
 - **Wordmark:** "Shadow" in Geist 600, next to the mark. The mark's width
   is about 1.2× the cap height, with a gap of 0.4× the mark between them.
-- **App icon / favicon:** `shadow-ui/public/favicon.svg`. A Blue Regatta
-  rounded tile (radius 8 of 32) with a solid Cream circle, its Charcoal
-  shadow down and to the right, and a Cream sparkle in the corner. Use it
-  as-is for social avatars and app icons.
-- **Clear space:** at least the height of the circle on every side.
+- **App icon / favicon:** `shadow-ui/public/favicon.svg`, the same file
+  as `shadow-web/src/app/icon.svg`. A Blue Regatta pinwheel on a Charcoal
+  rounded tile (radius 11 of 48). Use it as-is for social avatars and app
+  icons.
+- **Clear space:** at least half the mark's width on every side.
   **Smallest size:** 16px.
 - **The logo always links to `/`.**
 - Don't recolour the mark outside the palette, stretch it, outline it, add

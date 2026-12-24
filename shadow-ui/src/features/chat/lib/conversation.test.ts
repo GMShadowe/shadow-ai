@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Message, StreamEvent } from "@/types";
-import { applyEvent, fromServer, metaLine, placeholder, sourcesOf, titleFrom, touchedFiles } from "./conversation";
+import { applyEvent, fromServer, keepKeys, metaLine, placeholder, sourcesOf, titleFrom, touchedFiles } from "./conversation";
 
 function play(events: StreamEvent[], start: Message = placeholder()): Message {
   return events.reduce(applyEvent, start);
@@ -144,5 +144,20 @@ describe("small helpers", () => {
     const m = fromServer({ id: "1", role: "user", content: "hi", images: ["a.png"] } as never);
     expect(m.images).toEqual(["/api/images/a.png"]);
     expect(m.streaming).toBe(false);
+  });
+
+  it("keeps on-screen keys when the brain's ids arrive", () => {
+    const shown = [
+      { id: "client-u", role: "user", content: "hi" },
+      { id: "client-a", key: "first", role: "assistant", content: "" },
+    ] as Message[];
+    const fresh = [
+      { id: "7", role: "user", content: "hi" },
+      { id: "8", role: "assistant", content: "hello" },
+      { id: "9", role: "user", content: "new" },
+    ] as Message[];
+    expect(keepKeys(shown, fresh).map((m) => m.key)).toEqual(["client-u", "first", undefined]);
+    expect(keepKeys(shown, fresh)[0].id).toBe("7");
+    expect(keepKeys([{ id: "e", role: "error", content: "x" }] as Message[], fresh)[0].key).toBeUndefined();
   });
 });

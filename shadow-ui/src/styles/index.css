@@ -43,6 +43,8 @@
      existing utility picks up the stronger curve. */
   --ease-smooth: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  /* A bare `transition-colors` takes this curve too, not Tailwind's default. */
+  --default-transition-timing-function: var(--ease-smooth);
 
   --animate-rise: rise 280ms var(--ease-smooth) both;
   --animate-fade: fade 200ms var(--ease-smooth) both;

@@ -9,7 +9,7 @@ import settings
 import study
 from memory.short_term import ShortTermMemory
 from orchestrator import handle_turn
-from tests.helpers import call, quiet_turn, system_text
+from tests.helpers import call, quiet_turn, system_text, checked
 
 PAGE = "Laya is a small router model. " * 200
 BRIEF = "Topics: Laya, shape-shifting UI\n\nLaya picks adapters for a message (laya.example)."
@@ -97,3 +97,48 @@ def test_only_asking_to_study_starts_one():
     assert study.asked("Can you study up on CRDTs")
     assert not study.asked("make me a study plan for my exams")
     assert not study.asked("study plan for physics")
+
+
+RESULTS = "1. Laya - a router\n   https://laya.example\n   Laya picks adapters."
+
+
+def snippets_only(monkeypatch, page):
+    route(monkeypatch, [])
+    monkeypatch.setattr(model, "call_tool", lambda name, args: RESULTS)
+    monkeypatch.setattr(study, "call_tool", checked(lambda name, args: page))
+    return quiet_turn(monkeypatch, [call("web_search", {"queries": ["laya"]})],
+                      "Topics: Laya\n\nLaya is a famous painter.", BRIEF, "Laya routes messages.")[0]
+
+
+def test_notes_from_snippets_alone_are_written_again_from_the_top_page(monkeypatch):
+    fake = snippets_only(monkeypatch, PAGE)
+    result = handle_turn("study up on laya", ShortTermMemory())
+
+    rewrite = fake.seen[2]
+    assert fake.tools[2] == []
+    assert any(PAGE[:60] in m["content"] for m in rewrite) and rewrite[-1]["content"] == study.WRITE_FROM_PAGES
+    assert "famous painter" not in json.dumps(rewrite)
+    notes = {t["name"]: t for t in result["tools"]}["study"]
+    assert notes["result"].startswith(BRIEF) and notes["result"].endswith("Pages read:\n- https://laya.example")
+    assert notes["args"]["pages"] == ["https://laya.example"]
+    assert "famous painter" not in json.dumps(fake.seen[3])
+
+
+def test_notes_are_thrown_away_when_no_page_will_load(monkeypatch):
+    fake = snippets_only(monkeypatch, "Error fetching https://laya.example: the site answered HTTP 403.")
+    result = handle_turn("study up on laya", ShortTermMemory())
+    assert "study" not in [t["name"] for t in result["tools"]]
+    assert "couldn't find anything" in system_text(fake.seen[-1])
+    assert "famous painter" not in json.dumps(fake.seen[-1])
+
+
+def test_only_pages_that_came_back_count_as_read():
+    both = "Page https://a.example:\nGood page.\n\nPage https://b.example:\nError fetching https://b.example: timed out"
+    assert study._loaded(["https://a.example", "https://b.example"], both) == ["https://a.example"]
+    assert study._loaded(["https://a.example"], model.DENIED.format(name="fetch_url")) == []
+
+
+def test_asking_for_deep_research_starts_one():
+    assert study.asked("do deep research on phi-4 mini benchmarks")
+    assert study.asked("deep research into local LLMs")
+    assert not study.asked("what is deep research")

@@ -5,13 +5,15 @@ import json
 import os
 import re
 import sqlite3
+import shutil
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
-from assistants import chats_db_path, images_dir
+from assistants import chats_db_path, images_dir, videos_dir
 
 IMAGE_NAME = re.compile(r"^[0-9a-f]{32}\.(jpg|png|webp|gif)$")
+VIDEO_NAME = re.compile(r"^v[0-9a-f]{32}\.(mp4|mov|m4v|mkv|webm|avi|3gp)$")
 
 
 def _now() -> str:
@@ -86,6 +88,31 @@ def save_image(b64: str, aid: str | None = None) -> str:
     return name
 
 
+def video_path(name: str, aid: str | None = None) -> str | None:
+    if not VIDEO_NAME.match(name or ""):
+        return None
+    path = os.path.join(videos_dir(aid), name)
+    return path if os.path.isfile(path) else None
+
+
+def attached_videos(cid: str, aid: str | None = None) -> list[dict]:
+    """Every video sent in a chat as {file, name}, newest last."""
+    with _db(aid) as conn:
+        rows = conn.execute("SELECT meta FROM messages WHERE conversation_id = ? AND meta LIKE '%\"videos\"%' "
+                            "ORDER BY seq", (cid,)).fetchall()
+    return [v for r in rows for v in json.loads(r["meta"] or "{}").get("videos", [])]
+
+
+def _remove_attachments(meta: dict) -> None:
+    paths = [image_path(n) for n in meta.get("images", [])]
+    paths += [video_path(v.get("file", "")) for v in meta.get("videos", [])]
+    for path in filter(None, paths):
+        try:
+            os.remove(path)
+        except OSError as e:
+            print(f"[storage] couldn't delete {path}: {e}")
+
+
 def image_path(name: str) -> str | None:
     if not IMAGE_NAME.match(name):
         return None
@@ -152,10 +179,7 @@ def delete_conversation(cid: str) -> None:
         rows = conn.execute("SELECT meta FROM messages WHERE conversation_id = ?", (cid,)).fetchall()
         conn.execute("DELETE FROM conversations WHERE id = ?", (cid,))
     for r in rows:
-        for name in json.loads(r["meta"] or "{}").get("images", []):
-            path = image_path(name)
-            if path:
-                os.remove(path)
+        _remove_attachments(json.loads(r["meta"] or "{}"))
 
 
 def delete_all_conversations() -> int:
@@ -166,13 +190,9 @@ def delete_all_conversations() -> int:
         conn.execute("DELETE FROM conversations")
         conn.execute("DELETE FROM messages")
     for r in rows:
-        for name in json.loads(r["meta"] or "{}").get("images", []):
-            path = image_path(name)
-            if path:
-                try:
-                    os.remove(path)
-                except OSError as e:
-                    print(f"[storage] couldn't delete image {name}: {e}")
+        _remove_attachments(json.loads(r["meta"] or "{}"))
+    # Every video goes, sent or not: one uploaded and then taken off the message belongs to no chat.
+    shutil.rmtree(videos_dir(), ignore_errors=True)
     return removed
 
 
@@ -299,13 +319,7 @@ def delete_after(cid: str, seq: int) -> int:
         cur = conn.execute("DELETE FROM messages WHERE conversation_id = ? AND seq > ?", (cid, seq))
         removed = cur.rowcount
     for r in rows:
-        for name in json.loads(r["meta"] or "{}").get("images", []):
-            path = image_path(name)
-            if path:
-                try:
-                    os.remove(path)
-                except OSError as e:
-                    print(f"[storage] couldn't delete image {name}: {e}")
+        _remove_attachments(json.loads(r["meta"] or "{}"))
     return removed
 
 

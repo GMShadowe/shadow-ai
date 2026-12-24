@@ -6,6 +6,7 @@ import base64
 import binascii
 import json
 import os
+import uuid
 import platform
 import threading
 import time
@@ -14,6 +15,7 @@ from contextlib import asynccontextmanager
 
 import ollama
 from fastapi import Body, FastAPI, HTTPException, Request
+from starlette.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
@@ -22,7 +24,7 @@ import auth
 import errors
 import permissions
 import storage
-from orchestrator import handle_turn, stream_turn, LOG_PATH
+from orchestrator import chat_start, handle_turn, stream_turn, LOG_PATH
 import cool
 import custom
 import tasks as background_tasks
@@ -41,11 +43,11 @@ import usage as usage_store
 from memory.short_term import ShortTermMemory
 from config import (TIER_ORDER, EFFORT_STEPS, all_tiers, get_workspace, is_placeholder,
                     load_tier_config, normalize_tier)
-from settings import SettingsError, get_settings, update_settings
+from settings import SettingsError, get_settings, router_in_use, update_settings
 from tools.state import default_state, offline, tool_state
 from hardware import fits, get_hardware, recommend_tier
 from adapters.registry import list_adapters
-from tools import display, shell
+from tools import display, screen, shell, video
 from tools.registry import TOOLS
 
 from memory import chat_notes, long_term, recent, saver
@@ -56,6 +58,9 @@ MAX_IMAGE_BYTES = 8 * 1024 * 1024
 # Four images at the cap, base64-encoded, plus the message around them.
 MAX_BODY_BYTES = 48 * 1024 * 1024
 DEFAULT_IMAGE_PROMPT = "What's in this image?"
+DEFAULT_VIDEO_PROMPT = "What happens in this video?"
+MAX_VIDEO_BYTES = 2 * 1024 ** 3
+MAX_VIDEOS = 2
 
 TOOL_GROUPS = {
     "Files": ["read_file", "write_file", "edit_file", "move_file", "delete_file", "delete_dir",
@@ -65,6 +70,8 @@ TOOL_GROUPS = {
     "Screen": ["show_list", "show_chart", "show_quiz"],
     "Mail": ["mail_search", "mail_read", "mail_draft", "mail_send"],
     "Calendar": ["calendar_events", "calendar_add", "calendar_move", "calendar_delete"],
+    "Notes": ["notes_find", "notes_read", "notes_write"],
+    "People": ["people_find", "people_save"],
     "Self": ["about_me", "search_memory", "calculate"],
 }
 
@@ -101,7 +108,7 @@ async def require_token(request: Request, call_next):
     if refusal:
         status, reason = refusal
         return JSONResponse({"detail": reason}, status_code=status)
-    if _declared_length(request) > MAX_BODY_BYTES:
+    if request.url.path != "/videos" and _declared_length(request) > MAX_BODY_BYTES:
         return JSONResponse({"detail": "That request is too large. Send fewer or smaller images."},
                             status_code=413)
     return await call_next(request)
@@ -191,7 +198,7 @@ def _migrate_onboarded() -> None:
 
 
 def _maybe_load_laya() -> None:
-    if get_settings()["router"] != "laya":
+    if router_in_use() != "laya":
         return
     try:
         from router.laya_router import load, warmup
@@ -210,12 +217,19 @@ def _laya_loaded() -> bool:
 
 
 
+class VideoAttachment(BaseModel):
+    file: str
+    name: str = "video"
+
+
 class ChatRequest(BaseModel):
     conversation_id: str
     message: str
     model: str | None = None
     effort: str | None = None
     images: list[str] = []
+    # Uploaded first through POST /videos; the file is the name it returned.
+    videos: list[VideoAttachment] = []
     # Set when the user picked a skill in the composer; otherwise skills.named_in
     # may find one the message names ("run the build-taste skill").
     skill: str | None = None
@@ -412,7 +426,7 @@ def _settings_payload() -> dict:
     hardware = get_hardware(get_workspace())
     return {
         "version": VERSION,
-        "settings": get_settings(),
+        "settings": {**get_settings(), "router": router_in_use()},
         "profile": assistants.get_profile(),
         "models": _models(hardware),
         # Never includes an API key: custom.public() strips it to a hint.
@@ -504,8 +518,16 @@ def _validate(req: ChatRequest) -> tuple[str, list[str], ShortTermMemory]:
 
     text = req.message.strip()
     images = _decode_images(req.images)
-    if not text and not images:
+    videos = _check_videos(req)
+    if not text and not images and not videos:
         raise HTTPException(status_code=400, detail="Message is empty.")
+    if videos:
+        text = (text or DEFAULT_VIDEO_PROMPT) + "".join(
+            f"\n\n[Video attached: {v['name']}, file {v['file']}]" for v in videos)
+    memory = _memory_for(req.conversation_id)
+    if not images and screen.asks_about_screen(text):
+        shot = _look_at_screen(req.model)
+        images, memory.session["screen"] = [shot["image"]], shot
     if images and not load_tier_config(req.model).get("vision", False):
         raise HTTPException(status_code=400, detail="This model can't see images. Pick a different one.")
     if not req.skill and text:
@@ -517,7 +539,21 @@ def _validate(req: ChatRequest) -> tuple[str, list[str], ShortTermMemory]:
             raise HTTPException(status_code=403, detail=str(e)) from e
         except skills.SkillError as e:
             raise HTTPException(status_code=404, detail=str(e)) from e
-    return text or DEFAULT_IMAGE_PROMPT, images, _memory_for(req.conversation_id)
+    return text or DEFAULT_IMAGE_PROMPT, images, memory
+
+
+def _look_at_screen(model: str | None) -> dict:
+    cfg = load_tier_config(model)
+    if cfg.get("kind") == "byok":
+        raise HTTPException(status_code=400, detail=(
+            f"{cfg['label']} sends the conversation to {cfg.get('host') or 'its provider'}, so Shadow won't show "
+            "it your screen. Pick a local model to ask about your screen."))
+    if not cfg.get("vision", False):
+        raise HTTPException(status_code=400, detail="This model can't see your screen. Pick a different one.")
+    try:
+        return screen.capture()
+    except screen.ScreenError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
 
 # Kept apart from sessions: an anonymous chat closed while its reply is still
@@ -529,12 +565,32 @@ def _anonymous(cid: str) -> bool:
     return cid in _anonymous_chats
 
 
-def _save_user_message(cid: str, text: str, images: list[str], aid: str) -> None:
+def _check_videos(req: ChatRequest) -> list[dict]:
+    if not req.videos:
+        return []
+    if req.anonymous:
+        raise HTTPException(status_code=400, detail="Videos can't be sent in an anonymous chat yet, because the "
+                                                    "file would stay on this computer after the chat is gone.")
+    if len(req.videos) > MAX_VIDEOS:
+        raise HTTPException(status_code=400, detail=f"You can attach up to {MAX_VIDEOS} videos.")
+    for v in req.videos:
+        if not storage.video_path(v.file):
+            raise HTTPException(status_code=400, detail="That video isn't on this computer any more. Attach it again.")
+    # The name is shown to the model inside brackets, so nothing in it may close them or start a line.
+    return [{"file": v.file, "name": " ".join(v.name.replace("[", "(").replace("]", ")").split())[:80] or "video"}
+            for v in req.videos]
+
+
+def _save_user_message(cid: str, text: str, images: list[str], aid: str, videos: list[dict] | None = None) -> None:
     if _anonymous(cid):
         return
     storage.ensure_conversation(cid, text, aid=aid)
-    names = [storage.save_image(b, aid) for b in images]
-    storage.add_message(cid, "user", text, {"images": names} if names else None, aid=aid)
+    meta = {}
+    if names := [storage.save_image(b, aid) for b in images]:
+        meta["images"] = names
+    if videos:
+        meta["videos"] = videos
+    storage.add_message(cid, "user", text, meta or None, aid=aid)
 
 
 def _save_reply(cid: str, event: dict, aid: str) -> None:
@@ -561,7 +617,7 @@ def status():
         "default_model": profile["model"],
         "efforts": list(EFFORT_STEPS.keys()),
         "default_effort": profile["effort"],
-        "router": settings["router"],
+        "router": router_in_use(),
         "workspace": get_workspace(),
         "assistant": {"id": profile["id"], "name": profile["name"]},
         # The UI polls /status, so first-run setup is gated on a boolean here
@@ -604,7 +660,7 @@ def write_settings(patch: dict = Body(...)):
             assistants.update_profile(profile_patch)
             if profile_patch.get("recent_chats") is False:
                 recent.forget(assistants.active_id())
-    except ValueError as e:
+    except (ValueError, assistants.AssistantError) as e:
         raise HTTPException(status_code=400, detail=str(e))
     if patch.get("router") == "laya":
         _maybe_load_laya()
@@ -819,6 +875,7 @@ def models_needed(tier: str = TIER_ORDER[0]):
     # The embedder is not optional: long-term memory has nothing to store
     # without it, and fails with no explanation on screen.
     wanted.append(EMBED_MODEL)
+    wanted.append(video.VISION_MODEL)
 
     installed = _installed_models()
     if installed is None:
@@ -826,7 +883,8 @@ def models_needed(tier: str = TIER_ORDER[0]):
         # and let the UI show the real reason.
         return {"wanted": wanted, "missing": [], "ollama_up": False}
     return {"wanted": wanted,
-            "missing": [m for m in wanted if not _have_model(m, installed)],
+            "missing": [m for m in wanted if not _have_model(m, installed)
+                        and not (m == video.VISION_MODEL and video.installed_name(installed))],
             "ollama_up": True}
 
 
@@ -1293,6 +1351,36 @@ def clear_log():
     return {"ok": True}
 
 
+@app.post("/videos")
+async def upload_video(request: Request, name: str):
+    """The video's bytes as the body, saved for a message to attach. Streamed to
+    disk, never held in memory: a phone video is easily a gigabyte."""
+    ext = os.path.splitext(name)[1].lower()
+    if ext not in video.VIDEO_EXTENSIONS:
+        raise HTTPException(status_code=400, detail="Only MP4, MOV, M4V, MKV, WebM, AVI and 3GP videos can be attached.")
+    folder = assistants.videos_dir()
+    os.makedirs(folder, exist_ok=True)
+    file = f"v{uuid.uuid4().hex}{ext}"
+    part = os.path.join(folder, file + ".part")
+    size = 0
+    try:
+        with open(part, "wb") as out:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > MAX_VIDEO_BYTES:
+                    raise HTTPException(status_code=413, detail="That video is over 2 GB. Trim it and attach it again.")
+                out.write(chunk)
+        try:
+            info = await run_in_threadpool(video.probe, part)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=f"{name} {e}") from e
+        os.replace(part, os.path.join(folder, file))
+    finally:
+        if os.path.exists(part):
+            os.remove(part)
+    return {"file": file, "name": name, "bytes": size, "seconds": info["duration"]}
+
+
 @app.get("/images/{name}")
 def image(name: str):
     path = storage.image_path(name)
@@ -1727,7 +1815,7 @@ def chat(req: ChatRequest):
     claim = _claim(cid)
     try:
         text, images, memory = _validate(req)
-        _save_user_message(cid, text, images, aid)
+        _save_user_message(cid, text, images, aid, _check_videos(req))
         try:
             result = handle_turn(text, memory, req.model, req.effort, images, req.skill, aid)
         except Exception as e:
@@ -1751,7 +1839,7 @@ def chat_stream(req: ChatRequest):
                 raise HTTPException(status_code=400, detail="A saved chat can't become anonymous. Start an anonymous one.")
             memory.session["anonymous"] = True
             _anonymous_chats.add(cid)
-        _save_user_message(cid, text, images, aid)
+        _save_user_message(cid, text, images, aid, _check_videos(req))
         return _stream_turn_response(cid, text, memory, req.model, req.effort,
                                      images, req.skill, aid, claim, req.voice, req.plan_first, req.study)
 
@@ -1760,6 +1848,7 @@ def chat_stream(req: ChatRequest):
 
 class WarmRequest(BaseModel):
     model: str | None = None
+    conversation_id: str | None = None
 
 
 @app.post("/router/warm")
@@ -1769,11 +1858,12 @@ def warm_router(body: WarmRequest | None = None):
     the message they're writing is routed at warm speed. Returns at once; the
     prediction runs on a thread."""
     from router import laya_router
-    router = laya_router.warm_in_background() if get_settings()["router"] == "laya" else "not used"
-    return {"state": router, "model": _warm_model(body.model if body else None)}
+    router = laya_router.warm_in_background() if router_in_use() == "laya" else "not used"
+    return {"state": router, "model": _warm_model(body.model if body else None,
+                                                   body.conversation_id if body else None)}
 
 
-def _warm_model(picked: str | None) -> str:
+def _warm_model(picked: str | None, cid: str | None = None) -> str:
     """Loads the model the next message will use: the one picked in the
     composer, which is sent with the message, else the assistant's own. It
     used to load the assistant's always, so picking Default still loaded the
@@ -1785,7 +1875,10 @@ def _warm_model(picked: str | None) -> str:
         return "unknown"
     if cfg.get("kind") == "byok" or not cfg.get("base_model"):
         return "not used"
-    return providers.preload(cfg["base_model"])
+    with _sessions_lock:
+        memory = sessions.get(cid) if cid else None
+    start = chat_start(memory, cfg["base_model"]) if memory else None
+    return providers.preload(cfg["base_model"], start)
 
 
 @app.post("/chat/stop")
@@ -1890,6 +1983,39 @@ def delete_memory(mid: str):
 def clear_memory():
     long_term.clear()
     return {"ok": True}
+
+class PersonIn(BaseModel):
+    id: str | None = None
+    name: str
+    brief: str = ""
+    email: str = ""
+
+
+@app.get("/people")
+def list_people():
+    from tools import people
+    try:
+        return {"people": people.load(), "max": people.MAX_PEOPLE}
+    except people.PeopleError as e:
+        raise HTTPException(status_code=500, detail=str(e)) from e
+
+
+@app.post("/people")
+def save_person(body: PersonIn):
+    from tools import people
+    try:
+        return {"person": people.upsert(body.model_dump())}
+    except people.PeopleError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@app.delete("/people/{pid}")
+def delete_person(pid: str):
+    from tools import people
+    if not people.remove(pid):
+        raise HTTPException(status_code=404, detail="No one with that id is saved.")
+    return {"ok": True}
+
 
 @app.get("/greetings")
 def get_greetings():

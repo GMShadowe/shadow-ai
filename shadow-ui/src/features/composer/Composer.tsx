@@ -1,14 +1,27 @@
 import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
-import { ArrowUpIcon, CloseIcon, DeepSearchIcon, PlanIcon, StudyIcon, GlobeIcon, GlobeOffIcon, ImageIcon, MicIcon, SkillsIcon, StopIcon } from "@/components/icons";
+import { ArrowUpIcon, CloseIcon, DeepSearchIcon, PlanIcon, StudyIcon, GlobeIcon, GlobeOffIcon, ImageIcon, MicIcon, SkillsIcon, StopIcon, VideoIcon } from "@/components/icons";
 import IconButton from "@/components/ui/IconButton";
 import Tooltip from "@/components/ui/Tooltip";
+import { uploadVideo } from "@/lib/api";
+import { clock } from "@/lib/format";
 import { fileToImage } from "@/lib/images";
-import type { ImageAttachment, Skill } from "@/types";
+import { isVideoFile } from "@/lib/videos";
+import type { ImageAttachment, Skill, VideoAttachment } from "@/types";
 import PlusMenu from "./PlusMenu";
 import SkillMenu from "./SkillMenu";
 import SkillReview from "./SkillReview";
 
 const MAX_IMAGES = 4;
+const MAX_VIDEOS = 2;
+
+/* A video in the composer: uploading (progress 0-1) until the brain names its file. */
+interface PendingVideo {
+  id: string;
+  name: string;
+  progress: number;
+  file?: string;
+  seconds?: number;
+}
 const MAX_HEIGHT = 216; // nine lines, then it scrolls
 
 /* A skill is invoked by typing "/name" as the first thing in the message.
@@ -32,7 +45,7 @@ export interface ComposerHandle {
 
 interface ComposerProps {
   ref?: Ref<ComposerHandle>;
-  onSend: (text: string, images: ImageAttachment[], skill: string | null, first: { plan: boolean; study: boolean }) => void;
+  onSend: (text: string, images: ImageAttachment[], skill: string | null, first: { plan: boolean; study: boolean }, videos: VideoAttachment[]) => void;
   onStop: () => void;
   onTyping?: () => void;
   onValueChange?: (hasText: boolean) => void;
@@ -41,6 +54,8 @@ interface ComposerProps {
   /** Why the composer is disabled, shown as its placeholder. */
   disabledHint?: string;
   canAttach: boolean;
+  /** Off in anonymous chats: the brain would keep the file after the chat is gone. */
+  canAttachVideo: boolean;
   skills?: Skill[];
   offline: boolean;
   onToggleOffline: () => void;
@@ -70,6 +85,7 @@ export default function Composer({
   disabled,
   disabledHint = "Waiting for Shadow…",
   canAttach,
+  canAttachVideo,
   skills = [],
   offline,
   onToggleOffline,
@@ -81,6 +97,8 @@ export default function Composer({
 }: ComposerProps) {
   const [value, setValue] = useState("");
   const [images, setImages] = useState<ImageAttachment[]>([]);
+  const [videos, setVideos] = useState<PendingVideo[]>([]);
+  const uploads = useRef(new Map<string, AbortController>());
   const [notice, setNotice] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   // The skill picked for the next message; cleared on send.
@@ -139,12 +157,46 @@ export default function Composer({
     return () => clearTimeout(timer);
   }, [notice]);
 
+  function addVideos(files: File[]) {
+    if (!canAttachVideo) {
+      setNotice("Videos can't be sent in an anonymous chat.");
+      return;
+    }
+    const room = MAX_VIDEOS - videos.length;
+    if (room <= 0) {
+      setNotice(`You can attach up to ${MAX_VIDEOS} videos.`);
+      return;
+    }
+    if (files.length > room) setNotice(`Only the first ${room} video(s) fit.`);
+    for (const file of files.slice(0, room)) {
+      const id = crypto.randomUUID();
+      const abort = new AbortController();
+      uploads.current.set(id, abort);
+      setVideos((prev) => [...prev, { id, name: file.name, progress: 0 }]);
+      const patch = (change: Partial<PendingVideo>) => setVideos((prev) => prev.map((v) => (v.id === id ? { ...v, ...change } : v)));
+      uploadVideo(file, (progress) => patch({ progress }), abort.signal)
+        .then((done) => patch({ progress: 1, file: done.file, seconds: done.seconds }))
+        .catch((e: Error) => {
+          setVideos((prev) => prev.filter((v) => v.id !== id));
+          if (e.name !== "AbortError") setNotice(e.message);
+        })
+        .finally(() => uploads.current.delete(id));
+    }
+  }
+
+  function removeVideo(id: string) {
+    uploads.current.get(id)?.abort();
+    setVideos((prev) => prev.filter((v) => v.id !== id));
+  }
+
   async function addFiles(list: FileList | File[]) {
     const all = [...list];
+    const clips = all.filter(isVideoFile);
+    if (clips.length) addVideos(clips);
     const files = all.filter((f) => f.type.startsWith("image/"));
-    const rejected = all.length - files.length;
+    const rejected = all.length - files.length - clips.length;
     if (files.length === 0) {
-      if (rejected > 0) setNotice("Only images can be attached.");
+      if (rejected > 0) setNotice("Only images and videos can be attached.");
       return;
     }
     if (!canAttach) {
@@ -159,7 +211,7 @@ export default function Composer({
     try {
       const added = await Promise.all(files.slice(0, room).map(fileToImage));
       setImages((prev) => [...prev, ...added].slice(0, MAX_IMAGES));
-      if (rejected > 0) setNotice(`${rejected} file(s) weren't images, so they were left out.`);
+      if (rejected > 0) setNotice(`${rejected} file(s) weren't images or videos, so they were left out.`);
       else if (files.length > room) setNotice(`Only the first ${room} image(s) fit.`);
     } catch (e) {
       setNotice((e as Error).message);
@@ -179,8 +231,9 @@ export default function Composer({
     textRef.current?.focus();
   }
 
-  const hasContent = value.trim().length > 0 || images.length > 0 || skill !== null;
-  const canSend = !disabled && !streaming && hasContent;
+  const uploading = videos.some((v) => !v.file);
+  const hasContent = value.trim().length > 0 || images.length > 0 || videos.length > 0 || skill !== null;
+  const canSend = !disabled && !streaming && hasContent && !uploading;
 
   function submit() {
     if (!canSend) return;
@@ -195,7 +248,7 @@ export default function Composer({
         text = text.slice(typed[0].length).trim();
       }
     }
-    if (!text && images.length === 0) {
+    if (!text && images.length === 0 && videos.length === 0) {
       if (!chosen) return;
       text = `/${chosen.name}`;
     }
@@ -209,9 +262,11 @@ export default function Composer({
   }
 
   function finishSend(text: string, name: string | null) {
-    onSend(text, images, name, { plan: planFirst, study });
+    const attached = videos.flatMap((v) => (v.file ? [{ file: v.file, name: v.name }] : []));
+    onSend(text, images, name, { plan: planFirst, study }, attached);
     change("");
     setImages([]);
+    setVideos([]);
     setSkill(null);
     setDeep(false);
     setPlanFirst(false);
@@ -257,7 +312,7 @@ export default function Composer({
 
           {dragging && (
             <div className="animate-fade pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl border-2 border-dashed border-ink/30 bg-composer/95 text-[14px] text-ink">
-              Drop images here
+              {canAttachVideo ? "Drop images or videos here" : "Drop images here"}
             </div>
           )}
 
@@ -279,6 +334,44 @@ export default function Composer({
                     <CloseIcon width={11} height={11} />
                   </button>
                 </div>
+              ))}
+            </div>
+          )}
+
+          {videos.length > 0 && (
+            <div className="flex flex-wrap gap-2 px-1.5 pb-1 pt-1">
+              {videos.map((v) => (
+                <span
+                  key={v.id}
+                  className="animate-pop relative flex h-9 max-w-64 items-center gap-2 overflow-hidden rounded-xl border border-line bg-panel pl-2.5 pr-1 text-[13px] text-ink"
+                >
+                  <VideoIcon width={14} height={14} className="shrink-0 text-signal" />
+                  <span className="min-w-0 truncate" title={v.name}>
+                    {v.name}
+                  </span>
+                  <span className="shrink-0 font-mono text-[11.5px] tabular-nums text-ink-muted">
+                    {v.file ? clock(v.seconds ?? 0) : `${Math.round(v.progress * 100)}%`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => removeVideo(v.id)}
+                    aria-label={v.file ? `Remove ${v.name}` : `Stop attaching ${v.name}`}
+                    className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-ink-muted transition-[background-color,color,scale] duration-150 hover:bg-ink/[0.07] hover:text-ink enabled:active:scale-[0.92]"
+                  >
+                    <CloseIcon width={11} height={11} />
+                  </button>
+                  {!v.file && (
+                    <span
+                      role="progressbar"
+                      aria-label={`Attaching ${v.name}`}
+                      aria-valuenow={Math.round(v.progress * 100)}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      className="absolute inset-x-0 bottom-0 h-0.5 origin-left bg-signal transition-transform duration-300"
+                      style={{ transform: `scaleX(${v.progress})` }}
+                    />
+                  )}
+                </span>
               ))}
             </div>
           )}
@@ -431,7 +524,7 @@ export default function Composer({
             }}
             onPaste={(e) => {
               const files = [...e.clipboardData.files];
-              if (files.some((f) => f.type.startsWith("image/"))) {
+              if (files.some((f) => f.type.startsWith("image/") || isVideoFile(f))) {
                 e.preventDefault();
                 addFiles(files);
               }
@@ -444,7 +537,7 @@ export default function Composer({
             <input
               ref={fileRef}
               type="file"
-              accept="image/*"
+              accept={canAttachVideo ? "image/*,video/*,.mkv,.avi,.3gp" : "image/*"}
               multiple
               hidden
               onChange={(e) => {
@@ -457,11 +550,15 @@ export default function Composer({
               items={[
                 {
                   id: "photos",
-                  label: "Photos",
-                  hint: canAttach ? "Attach, or paste and drop them in" : "This model can't see images",
+                  label: canAttachVideo ? "Photos and videos" : "Photos",
+                  hint: canAttach
+                    ? "Attach, or paste and drop them in"
+                    : canAttachVideo
+                      ? "Videos only: this model can't see images"
+                      : "This model can't see images",
                   icon: ImageIcon,
                   tone: "bg-signal/15 text-signal",
-                  disabled: !canAttach,
+                  disabled: !canAttach && !canAttachVideo,
                   onPick: () => fileRef.current?.click(),
                 },
                 {

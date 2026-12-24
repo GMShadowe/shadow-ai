@@ -60,6 +60,13 @@ def data_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(calendar_app, "_run", no_calendar_app)
     from tools import mac_calendar
     monkeypatch.setattr(mac_calendar, "_run", no_calendar_app)
+    from tools import screen
+
+    def no_screen(*args, **kwargs):
+        raise AssertionError("a test reached the real screen")
+
+    monkeypatch.setattr(screen, "_windows", no_screen)
+    monkeypatch.setattr(screen, "_grab", no_screen)
     return data
 
 
