@@ -20,3 +20,23 @@ def test_only_arithmetic_is_accepted():
 def test_research_has_it_and_it_is_a_normal_tool():
     assert "calculate" in get_adapter("research")["tools"]
     assert call_tool("calculate", {"expression": "9535 + 31000"}) == "9535 + 31000 = 40,535 (Indian grouping: 40,535)"
+
+
+def test_science_maths_keeps_its_significant_figures():
+    assert calculate("1.6e-19 * 2") == "1.6e-19 * 2 = 3.2e-19"
+    assert calculate("sqrt(2)") == "sqrt(2) = 1.414213562"
+    assert calculate("2^10") == "2^10 = 1,024 (Indian grouping: 1,024)"
+    assert calculate("sin(pi/2)") == "sin(pi/2) = 1"
+    assert calculate("6.674e-11 * 5.972e24 / 6.371e6**2") == "6.674e-11 * 5.972e24 / 6.371e6**2 = 9.819532033"
+    assert calculate("factorial(5)") == "factorial(5) = 120"
+    assert calculate("0.1 + 0.2") == "0.1 + 0.2 = 0.3"
+    assert calculate("6.022e23 * 2") == "6.022e23 * 2 = 1.2044e+24"
+
+
+def test_bad_maths_is_a_plain_error():
+    assert calculate("sqrt(-1)").startswith("Error: expected a nonnegative input")
+    assert calculate("(-8) ** 0.5") == "Error: that has no real-number result."
+    assert calculate("factorial(1000)").startswith("Error: factorial takes")
+    assert calculate("exp(1000)") == "Error: the result is too large to work out."
+    for text in ["pow(2, 3)", "sqrt(x=4)", "math.sqrt(4)", "e.real"]:
+        assert calculate(text).startswith("Error"), text
