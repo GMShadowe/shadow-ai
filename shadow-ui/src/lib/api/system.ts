@@ -112,3 +112,39 @@ export const savePerson = (person: Person) =>
   send<{ person: Person }>("POST", "/people", person, "Couldn't save that person");
 export const deletePerson = (id: string) =>
   request(`/people/${enc(id)}`, "Couldn't remove that person", { method: "DELETE" });
+
+/* Text selected in another app, waiting in the brain for the page that the
+   Ask Shadow menu item opened. */
+export interface Selection {
+  text: string;
+  cut: boolean;
+}
+export interface SelectionService {
+  supported: boolean;
+  installed: boolean;
+  warning?: string | null;
+}
+export const getSelection = (id: string) => request<Selection>(`/selection/${enc(id)}`, "Couldn't get the selected text");
+export const getSelectionService = () =>
+  request<SelectionService>("/selection/service", "Couldn't check the Services menu");
+export const setSelectionService = (on: boolean) =>
+  send<SelectionService>("PUT", "/selection/service", { on }, "Couldn't change the Services menu");
+
+/* Routines: a message Shadow sends itself at a set time. Days are 0 (Monday) to 6. */
+export interface Routine {
+  id?: string;
+  name: string;
+  message: string;
+  newspaper: boolean;
+  time: string;
+  days: number[];
+  aid: string;
+  enabled: boolean;
+  running?: boolean;
+}
+export const listRoutines = () => request<{ routines: Routine[]; max: number }>("/routines", "Couldn't load your routines");
+export const saveRoutine = (routine: Routine) => send("POST", "/routines", routine, "Couldn't save that routine");
+export const runRoutine = (id: string) =>
+  request(`/routines/${enc(id)}/run`, "Couldn't run that routine", { method: "POST" });
+export const deleteRoutine = (id: string) =>
+  request(`/routines/${enc(id)}`, "Couldn't remove that routine", { method: "DELETE" });
