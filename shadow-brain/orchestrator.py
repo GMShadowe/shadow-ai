@@ -26,6 +26,7 @@ from settings import get_settings
 import cool
 import permissions
 import providers
+import selection
 import skills
 import study
 from tools import people, screen
@@ -640,6 +641,9 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     if not skill and newspaper.is_command(user_input):
         yield from _newspaper_turn(user_input, memory, profile, aid, tier_cfg)
         return
+    if not skill and selection.is_about_selection(user_input):
+        yield from _selection_turn(user_input, memory, tier, profile, aid, tier_cfg, started)
+        return
     effort = effort if effort in EFFORT_STEPS else (
         profile["effort"] if profile["effort"] in EFFORT_STEPS else default_effort())
     # A spoken answer is waited for in silence, so voice turns take the fewest steps.
@@ -985,6 +989,53 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
            "router": decision, "model": tier_cfg["label"], "effort": effort,
            "skill": skill["name"] if skill else None, "usage": spend, "voice": voice,
            "timing": timing.summary(), "steps": steps, "cool": cooling, "plan_mode": plan_first}
+
+
+def _selection_turn(user_input: str, memory: ShortTermMemory, tier: str, profile: dict, aid: str, tier_cfg: dict,
+                    started: float):
+    """A question about text selected in another app. It never reaches the
+    router and gets no tools: an email that says "latest news" would otherwise
+    be searched for on the web, and a web page could ask for a file."""
+    anonymous = bool(memory.session.get("anonymous"))
+    if anonymous:
+        profile = {**profile, "location": "", "anonymous": True}
+    cooling = cool.on()
+    yield {"type": "route", "route": "chat", "router": None, "model": tier_cfg["label"], "effort": "low",
+           "skill": None, "steps": 1, "cool": cooling}
+    memory.session["aid"] = aid
+    memory.session["sends_out"] = tier_cfg.get("kind") == "byok"
+    question = {"role": "user", "content": user_input}
+    working = assemble(stable_prompt(tier, profile, memory.session.get("recent"), anonymous), selection.NOTE,
+                       memory.get(), question, [], split=tier_cfg.get("kind") != "byok")
+    timing = TurnTiming(started)
+    if tier_cfg.get("kind") != "byok" and not _loaded(tier_cfg["base_model"]):
+        yield {"type": "status", "text": "Loading the model"}
+    reply, spend = "", None
+    timing.model_start()
+    for event in stream_model(working, None, 1, None, tier_cfg["base_model"], [],
+                              tier_cfg if tier_cfg.get("custom") else None, aid,
+                              question=question, session=memory.session):
+        if event["type"] == "stats":
+            timing.add_step(event)
+            continue
+        if event["type"] == "final":
+            reply = event["text"]
+            continue
+        if event["type"] == "token":
+            timing.first_token()
+        if event["type"] == "usage":
+            spend = {"turn": event["turn"], "today": event["today"],
+                     "endpoint": event["endpoint"], "host": event.get("host", "")}
+        yield event
+    timing.finish()
+    memory.add("user", user_input)
+    memory.add("assistant", reply)
+    if spend:
+        import usage as usage_store
+        usage_store.count_turn(spend["endpoint"])
+    yield {"type": "done", "reply": reply, "route": "chat", "tools": [], "assistant": aid, "router": None,
+           "model": tier_cfg["label"], "effort": "low", "skill": None, "usage": spend, "voice": False,
+           "timing": timing.summary(), "steps": 1, "cool": cooling}
 
 
 def _newspaper_turn(user_input: str, memory: ShortTermMemory, profile: dict, aid: str, tier_cfg: dict):
