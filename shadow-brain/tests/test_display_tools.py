@@ -80,3 +80,16 @@ def test_a_display_tool_can_be_turned_off(data_dir):
     allowed, blocked = [], []
     granted = add_display_tools(allowed, blocked, ["show_list", "show_chart"])
     assert granted == ["show_list"] and blocked == ["show_chart"]
+
+
+@pytest.mark.parametrize("text, wanted", [
+    ("calculate the escape velocity of Mars", True),
+    ("what is 23 * 47", True),
+    ("what's 18% of 2400", True),
+    ("find the derivative of x^2 sin x", True),
+    ("I need to work out at the gym", False),
+    ("meeting on 12/03, 10-15 minutes", False),
+    ("help me solve this problem with my boss", False),
+])
+def test_maths_questions_get_the_calculator(text, wanted):
+    assert ("calculate" in display_tools(text)) is wanted

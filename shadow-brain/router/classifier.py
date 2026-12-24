@@ -3,7 +3,7 @@ Laya or keywords, chosen in settings. Explicit phrases always add their route.""
 
 import re
 from router.keywords import classify_keywords
-from settings import get_settings
+from settings import router_in_use
 
 # Thresholds, tuned so the router leans toward plain chat when unsure
 # rather than firing a tool-using adapter on a weak guess.
@@ -44,8 +44,20 @@ EXPLICIT = {
                  "schedule a meeting", "set up a meeting", "book a meeting", "move my meeting",
                  "cancel my meeting", "delete the event", "reschedule"],
     "files": ["what kind of file", "what type of file", "type of file is", "file type of"],
+    "notes": ["my notes", "my note", "in my note", "to my note", "a note", "the note", "take a note",
+              "make a note", "note down", "note this", "jot down", "jot this", "shopping list", "grocery list",
+              "my vault", "obsidian"],
+    "people": ["her email is", "his email is", "their email is", "'s email is", "email address is", "email id is",
+               "mail id is", "save contact", "add contact",
+               "add a contact", "my contacts", "people i know", "who do i know", "add to people", "save her",
+               "save him", "save them as", "who are my", "my friends", "my friend ", "my family",
+               "my colleagues", "my coworkers", "my contact"],
 }
 FILE_WORDS = ["file", "folder", "directory"]
+# "email vihaan to ..." is a command: no phrase list holds every name.
+MAIL_COMMAND_RE = re.compile(
+    r"^\s*(?:(?:hey|ok|okay|so|please|pls|can you|could you|will you)[\s,]+)*(?:e-?mail|mail)\s+"
+    r"(?!(?:is|was|are|server|servers|address|addresses|id)\b)\w", re.I)
 # Naming a file action is as explicit as "search the web". Laya splits its
 # confidence six ways, so "read notes.md" scored under MIN_CONFIDENCE and
 # arrived as plain chat with no file tools.
@@ -65,6 +77,38 @@ NOT_A_FILE_RE = re.compile(
 
 
 LINK_RE = re.compile(r"\b(?:https?://|www\.)\S+", re.I)
+
+
+# A site named without https:// or www. ("what is inside ai.shdw.co.in?"). Laya
+# read that as a file and sent it to the files adapter at 0.92. Endings that
+# are also file types (.md, .py, .sh) are left out.
+DOMAIN_RE = re.compile(
+    r"(?<![\w@./-])(?:[a-z0-9-]+\.)+(?:com|org|net|io|ai|co|in|dev|app|me|xyz|gg|tv|edu|gov|uk|us|ca|au|de|"
+    r"fr|jp|site|tech|info|page)\b(?![\w-]|\.\w)", re.I)
+
+
+def named_sites(text: str) -> list[str]:
+    """The pages a message names, as URLs, unless it names a file too."""
+    text = text or ""
+    if names_a_file(text):
+        return []
+    links = [m.rstrip(".,;:!?)'\"") for m in LINK_RE.findall(text)]
+    domains = [m.group(0) for m in DOMAIN_RE.finditer(LINK_RE.sub("", text))]
+    found = [u if u.lower().startswith("http") else "https://" + u for u in links + domains]
+    return list(dict.fromkeys(found))
+
+
+# Pointing at a site without naming it: "fetch the website", "open the link",
+# or a bare "lookup" after a reply that gave one. The site comes from the chat.
+REFERS_TO_SITE_RE = re.compile(
+    r"\b(?:fetch|open|check|visit|read|look\s*(?:it\s*)?up|lookup|go to|browse|see)\b.{0,25}?"
+    r"\b(?:website|site|link|page|url)\b"
+    r"|^\s*(?:pls |please )?(?:look\s*(?:it\s*)?up|lookup|fetch it|open it|check it|read it)\s*(?:pls|please)?[.!?]*\s*$",
+    re.I)
+
+
+def refers_to_site(text: str) -> bool:
+    return bool(REFERS_TO_SITE_RE.search(text or "")) and not names_a_file(text or "")
 
 
 def names_a_file(text: str) -> bool:
@@ -113,6 +157,17 @@ PLAY_SONG_RE = re.compile(
     r"\b(?:on|in|from|using)\s+(?:my\s+)?(?:spotify|apple music|youtube music)\b"
     r"|\bplay (?:the )?(?:song|track)\b", re.I)
 
+# Maths the model would otherwise do in its head. "solve", "work out" and
+# "evaluate" alone stay out (problems with a boss, the gym, an essay), as do
+# - and / between digits (dates, ranges).
+MATH_RE = re.compile(
+    r"\b(calculate|compute|how much is|solve (?:for|the equation)|square root|"
+    r"derivative|integral|integrate|differentiate|% of)\b|\d\s*(?:[+*^×÷]|\*\*)\s*\(?\d",
+    re.I)
+
+# A video on this computer. A link is left out: watch_video reads files only.
+VIDEO_RE = re.compile(r"\.(?:mp4|mov|m4v|mkv|webm|avi|3gp)\b|\b(?:videos?|footage|screen recordings?)\b", re.I)
+
 SKILL_RE = re.compile(r"\b(add|install|get|download|find|search\s+(?:up|for)|look\s+up)\b.{0,60}\bskills?\b",
                       re.IGNORECASE)
 
@@ -135,8 +190,12 @@ def display_tools(text: str, has_images: bool = False) -> list[str]:
     # With a picture attached, "image" is about that picture.
     if not has_images and IMAGES_RE.search(text):
         wanted.append("show_images")
+    if MATH_RE.search(text):
+        wanted.append("calculate")
     if SKILL_RE.search(text):
         wanted += ["web_search", "add_skill"]
+    if VIDEO_RE.search(LINK_RE.sub("", text)):
+        wanted += ["watch_video", "find_files"]
     if PLAY_SONG_RE.search(text) and "web_search" not in wanted:
         wanted.append("web_search")
     return wanted
@@ -166,6 +225,15 @@ def _decide(probs: dict) -> list[str]:
     return picked
 
 
+COMPOSE_RE = re.compile(r"\b(?:send|write|draft|shoot|drop)\b.{0,25}\b(?:e-?mail|mail)\b", re.I)
+READING_MAIL_RE = re.compile(r"\b(?:repl(?:y|ied|ies)|inbox|unread|received|got|sent me|from)\b", re.I)
+
+
+def writes_mail(text: str) -> bool:
+    """Asks for a new email to be written, as against reading or answering one."""
+    return bool(MAIL_COMMAND_RE.search(text) or COMPOSE_RE.search(text)) and not READING_MAIL_RE.search(text)
+
+
 def _explicit_routes(text: str) -> list[str]:
     lowered = text.lower()
     routes = []
@@ -174,6 +242,8 @@ def _explicit_routes(text: str) -> list[str]:
             if route == "research" and any(w in lowered for w in FILE_WORDS) and "web" not in lowered:
                 continue
             routes.append(route)
+    if MAIL_COMMAND_RE.search(text) and "mail" not in routes:
+        routes.append("mail")
     return routes
 
 
@@ -183,7 +253,7 @@ def classify_detailed(text: str, previous: str | None = None, has_images: bool =
         return {"adapters": [], "method": "remember", "probabilities": None, "ms": 0}
 
     result = None
-    if get_settings()["router"] == "laya":
+    if router_in_use() == "laya":
         try:
             from router.laya_router import predict_routes
             probs, ms = predict_routes(text, previous)
@@ -208,6 +278,13 @@ def classify_detailed(text: str, previous: str | None = None, has_images: bool =
     if names_a_file(text) and "files" not in result["adapters"]:
         result["adapters"].append("files")
         result["method"] += "+explicit"
+
+    # A named site is read from the web, unless the message is building something with it.
+    if (named_sites(text) or refers_to_site(text)) and not {"coding", "system"} & set(result["adapters"]):
+        result["adapters"] = [a for a in result["adapters"] if a != "files"]
+        if "research" not in result["adapters"]:
+            result["adapters"].append("research")
+            result["method"] += "+site"
 
     # Explicit "search/look up" always wins.
     for route in _explicit_routes(text):

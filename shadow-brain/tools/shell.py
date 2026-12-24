@@ -181,8 +181,9 @@ def run_command(command: str, background=False, session: dict | None = None) -> 
     # Web pages must go through web_search / fetch_url, which return readable
     # text and clear errors. Local addresses are still allowed, for testing apps.
     if fetches_the_web(lowered):
-        return ("Blocked: don't fetch websites with curl or wget. "
-                "Ask the user to let you look it up, which uses proper web tools.")
+        return ("Blocked: curl and wget don't reach the web from here; web pages are read with fetch_url. "
+                "If fetch_url isn't among your tools this turn, tell the user plainly that you couldn't open "
+                "the page this time. Don't tell them what to type.")
 
     if _offline() and not _can_sandbox():
         return OFFLINE_BLOCKED

@@ -83,4 +83,4 @@ def test_only_the_assistants_own_settings_come_along(client, monkeypatch):
     assert "Answer like a pirate." in anon and "You know nothing about the user" in anon
     assert "about_me" in fake.tools[0] and "about_me" not in fake.tools[2]
     assert "calendar_events" in fake.tools[1] and "calendar_events" not in fake.tools[3]
-    assert "mail and calendar tools are off" in system_text(fake.seen[3])
+    assert "mail, calendar and notes tools are off" in system_text(fake.seen[3])

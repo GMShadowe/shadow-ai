@@ -34,6 +34,8 @@ def redirect_data(data: str, setattr=setattr) -> None:
     calendars._cache.clear()
     from newspaper import paper
     setattr(paper, "DATA_DIR", os.path.join(data, "newspaper"))
+    from router import laya_router
+    setattr(laya_router, "TUNED_DIR", os.path.join(data, "laya"))
 
 
 def call(name: str, arguments) -> Call:
@@ -77,3 +79,17 @@ def system_text(messages: list[dict]) -> str:
     """Every system message in a request: the prompt that stays the same for
     a chat, and the one written for this turn."""
     return "\n\n".join(m["content"] for m in messages if m.get("role") == "system")
+
+
+def checked(fake):
+    """A stand-in for call_tool that still refuses what the real one would:
+    the automatic search and page read sent {"query"} and {"url"} for two
+    weeks after the tools came to take lists, and every test faked the call."""
+    def call(name, args):
+        from tools.registry import TOOLS
+        params = TOOLS[name]["schema"]["function"]["parameters"]
+        missing = [r for r in params.get("required", []) if r not in args]
+        unknown = [k for k in args if k not in params["properties"]]
+        assert not missing and not unknown, f"{name} called with {args}"
+        return fake(name, args)
+    return call

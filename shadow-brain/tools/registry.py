@@ -1,7 +1,9 @@
 """Every tool Shadow has, in one place. Each entry has the function
 to run and the schema the model sees. Adapters pick a subset."""
 
-from tools import files, shell, web, desktop, meta, display, skill_tools, calc, mail, plan, media, agenda, mac_calendar
+import inspect
+
+from tools import files, shell, web, desktop, meta, display, skill_tools, calc, mail, plan, media, agenda, mac_calendar, notes, people, video
 
 
 def _schema(name: str, description: str, props: dict, required: list[str]) -> dict:
@@ -79,7 +81,9 @@ TOOLS = {
                 "name is the skill's name when the repo holds several. The user reviews it before it can be used.",
                 {"source": S, "name": S}, ["source"]), "caution"),
     "system_info": _tool(desktop.system_info,
-        _schema("system_info", "Get OS, CPU, RAM and disk information about this computer.", {}, [])),
+        _schema("system_info", "A snapshot of this computer right now: OS, CPU and memory in use, disk, "
+                "battery, how long it has been on, the apps using the most CPU and memory, and what Shadow's "
+                "own models are using.", {}, []), session=True),
     "web_search": _tool(web.web_search,
         _schema("web_search", "Search the web. Put every search you need in one call: they run at the same "
                 "time. Returns the top 5 results for each, with titles, links and snippets.",
@@ -109,8 +113,10 @@ TOOLS = {
         _schema("show_images", "Search the web for pictures and put them on the user's screen.",
                 {"query": S, "count": {"type": "integer"}}, ["query"])),
     "calculate": _tool(calc.calculate,
-        _schema("calculate", "Work out arithmetic exactly: conversions, totals, differences, percentages. "
-                "Numbers and + - * / % ** ( ) only. Large results also come in lakh and crore.",
+        _schema("calculate", "Work out maths exactly: conversions, totals, percentages, formulas. "
+                "Numbers, + - * / % ** ( ), pi, e and sqrt, sin, cos, tan, asin, acos, atan, ln, log10, "
+                "log2, exp, abs, factorial, hypot (trig in radians; radians() converts). "
+                "Write 1.6e-19 for 1.6 x 10^-19. Large results also come in lakh and crore.",
                 {"expression": S}, ["expression"])),
     "mail_search": _tool(mail.mail_search,
         _schema("mail_search", "Search the user's inbox, newest first, without marking anything read. Returns up to "
@@ -125,13 +131,13 @@ TOOLS = {
     "mail_draft": _tool(mail.mail_draft,
         _schema("mail_draft", "Save an email in the user's Drafts folder without sending it. reply_to is the id of "
                 "the message being answered, if any.",
-                {"to": S, "subject": S, "body": S, "reply_to": S}, ["to", "body"]),
-        "caution", preview=mail.describe_draft),
+                {"to": {"type": "string", "description": "an email address, or the name of a person the user saved, whose address is filled in for you"}, "subject": S, "body": S, "reply_to": S}, ["to", "body"]),
+        "caution", preview=mail.describe_draft, session=True),
     "mail_send": _tool(mail.mail_send,
         _schema("mail_send", "Send an email from the user's account. The user approves every send. reply_to is the "
                 "id of the message being answered, if any.",
-                {"to": S, "subject": S, "body": S, "reply_to": S}, ["to", "body"]),
-        "dangerous", preview=mail.describe_send),
+                {"to": {"type": "string", "description": "an email address, or the name of a person the user saved, whose address is filled in for you"}, "subject": S, "body": S, "reply_to": S}, ["to", "body"]),
+        "dangerous", preview=mail.describe_send, session=True),
     "calendar_events": _tool(agenda.calendar_events,
         _schema("calendar_events", "Read the user's calendars: every event from a day, for a number of days, "
                 "with times, places and notes. Read-only.",
@@ -155,6 +161,27 @@ TOOLS = {
                 "start time when several share the title.",
                 {"title": S, "day": S, "at": S, "calendar": S}, ["title", "day"]),
         "dangerous", preview=mac_calendar.describe_delete),
+    "notes_find": _tool(notes.notes_find,
+        _schema("notes_find", "Search the user's notes by words in their title or text. Left empty, lists the "
+                "most recently changed. Gives each note's exact title, for notes_read and notes_write.",
+                {"query": S}, []), session=True),
+    "notes_read": _tool(notes.notes_read,
+        _schema("notes_read", "Read one of the user's notes in full, by the title notes_find gave.",
+                {"title": S}, ["title"]), session=True),
+    "notes_write": _tool(notes.notes_write,
+        _schema("notes_write", "Write a note in markdown. mode append adds the text to the end of the note, "
+                "starting it if there's none by that title; replace rewrites the whole note, so read it first "
+                "and send all of it.",
+                {"title": S, "text": S, "mode": {"type": "string", "description": "append or replace"}},
+                ["title", "text"]), "caution", session=True),
+    "people_find": _tool(people.people_find,
+        _schema("people_find", "Look up the people the user has told you about: their name and a short brief. "
+                "Left empty, lists everyone. To email one, put their name in the mail tool's 'to'.",
+                {"query": S}, []), session=True),
+    "people_save": _tool(people.people_save,
+        _schema("people_save", "Save a person the user knows, or change one: name, a short brief of who they "
+                "are to the user, and their email if the user gave it. A brief replaces the old one, so send "
+                "all of it.", {"name": S, "brief": S, "email": S}, ["name"]), "caution", session=True),
     "task_output": _tool(shell.task_output,
         _schema("task_output", "See what a background task has printed since it started, and whether it has "
                 "finished. wait (up to 25 seconds) holds on for it to finish first.",
@@ -166,6 +193,11 @@ TOOLS = {
                 "name for Music).",
                 {"action": S, "app": {"type": "string", "description": "spotify or music"}, "track": S,
                  "level": {"type": "integer"}}, ["action"]), "caution"),
+    "watch_video": _tool(video.watch_video,
+        _schema("watch_video", "Watch a video file inside the workspace: what its metadata says (length, camera, "
+                "when and where it was filmed, chapters), what its sound is like, and what is seen every few "
+                "seconds. It can't hear words. Takes a while on a long video. For a video attached to a message, "
+                "path is the file named in the message.", {"path": S}, ["path"]), session=True),
     "plan": _tool(plan.plan,
         _schema("plan", "Write down the steps of a task with several parts, then call again with done raised "
                 "as you finish each one. Send the whole list every time, and keep the same list unless the "
@@ -183,16 +215,21 @@ TOOLS = {
 
 
 def get_schemas(names: list[str]) -> list[dict]:
-    return [TOOLS[n]["schema"] for n in names if n in TOOLS]
+    # Ollama renders the schemas first: the same tools in another order would re-read the whole chat.
+    wanted = set(names)
+    return [tool["schema"] for name, tool in TOOLS.items() if name in wanted]
 
 
-def preview(name: str, arguments: dict) -> str | None:
+def preview(name: str, arguments: dict, session: dict | None = None) -> str | None:
     fn = TOOLS.get(name, {}).get("preview")
     if not fn:
         return None
+    kwargs = {k: v for k, v in (arguments or {}).items()
+              if k in TOOLS[name]["schema"]["function"]["parameters"]["properties"]}
+    if "session" in inspect.signature(fn).parameters:
+        kwargs["session"] = session
     try:
-        return str(fn(**{k: v for k, v in (arguments or {}).items()
-                         if k in TOOLS[name]["schema"]["function"]["parameters"]["properties"]}))
+        return str(fn(**kwargs))
     except Exception as e:
         print(f"[tools] couldn't preview {name}: {e}")
         return f"Couldn't work out what this would affect: {e}"

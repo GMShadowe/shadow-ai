@@ -2,7 +2,7 @@
 snippets; the next result is read instead."""
 from memory.short_term import ShortTermMemory
 from orchestrator import handle_turn
-from tests.helpers import quiet_turn
+from tests.helpers import checked, quiet_turn
 
 RESULTS = ("1. Colleges\n   https://blocked.example/a\n   snippet\n"
            "2. More colleges\n   https://slow.example/b\n   snippet\n"
@@ -17,16 +17,16 @@ def test_a_failed_read_moves_on_to_the_next_result(monkeypatch):
     calls = []
 
     def tool(name, args):
-        calls.append((name, args.get("url") or args.get("query")))
+        calls.append((name, (args.get("urls") or args.get("queries"))[0]))
         if name == "web_search":
             return RESULTS
-        if "blocked" in args["url"]:
+        if "blocked" in args["urls"][0]:
             return "Error fetching https://blocked.example/a: the site answered HTTP 403."
-        if "slow" in args["url"]:
+        if "slow" in args["urls"][0]:
             return "Error fetching https://slow.example/b: The read operation timed out"
         return "LDCE: ₹6,000 a year"
 
-    monkeypatch.setattr(orchestrator, "call_tool", tool)
+    monkeypatch.setattr(orchestrator, "call_tool", checked(tool))
     fake, _ = quiet_turn(monkeypatch, "Here they are.")
     handle_turn("what are the fees at it colleges in ahmedabad", ShortTermMemory())
 
