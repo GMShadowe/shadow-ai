@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import type { Json } from "@/lib/api/client";
 import type { AccentId, Appearance, ThemeId } from "@/theme/appearance";
 import { THEMES, ACCENTS, DEFAULT_APPEARANCE } from "@/theme/appearance";
 import ConnectorsSection from "./ConnectorsSection";
+import PeopleSection from "./PeopleSection";
 import MemorySection from "./MemorySection";
 import {
   AboutIcon,
@@ -12,17 +13,18 @@ import {
   DataIcon,
   DownloadIcon,
   GeneralIcon,
-  MailIcon,
   MemoryIcon,
+  PeopleIcon,
   OutboundIcon,
   PersonalityIcon,
+  PlugIcon,
   PrivacyIcon,
   SearchIcon,
   SkillsIcon,
   ToolsIcon,
   TrashIcon,
 } from "@/components/icons";
-import { Row, GroupTitle, Note, Segmented, TriState, SmallButton, Toggle, SavedInput, Pill, Bytes } from "./controls";
+import { Row, GroupTitle, Note, Segmented, TriState, SmallButton, Toggle, SavedInput, Pill, Bytes, useDone } from "./controls";
 import { useExit } from "@/hooks/useExit";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { formatBytes } from "./format";
@@ -48,24 +50,25 @@ import {
 
 /* The brain's settings payload is passed through and read field by field,
    so it is deliberately loose here. */
-type Save = (patch: Record<string, unknown>) => Promise<void>;
+type Save = (patch: Record<string, unknown>) => Promise<unknown>;
 interface SectionProps {
   data: Json;
   save: Save;
 }
 
 const SECTIONS = [
-  { id: "general", label: "General", icon: GeneralIcon, hint: "Name, model, effort and where Shadow is allowed to work." },
-  { id: "personality", label: "Personality", icon: PersonalityIcon, hint: "How Shadow sounds, and what it knows about you." },
-  { id: "memory", label: "Memory", icon: MemoryIcon, hint: "What Shadow keeps in mind between chats." },
-  { id: "tools", label: "Tools", icon: ToolsIcon, hint: "What Shadow is allowed to do on this computer." },
-  { id: "skills", label: "Skills", icon: SkillsIcon, hint: "Instructions you can invoke with a slash command." },
-  { id: "connectors", label: "Connectors", icon: MailIcon, hint: "Your mail and calendars, read from this computer." },
-  { id: "privacy", label: "Privacy", icon: PrivacyIcon, hint: "Everything that can leave this computer, in one list." },
-  { id: "appearance", label: "Appearance", icon: AppearanceIcon, hint: "Theme, accent, shape and text size." },
-  { id: "brain", label: "Models & brain", icon: BrainIcon, hint: "Router, model sizes and what your computer can run." },
-  { id: "data", label: "Data", icon: DataIcon, hint: "Everything stored here, and how to delete it." },
-  { id: "about", label: "About", icon: AboutIcon, hint: "Version, what's running right now, shortcuts." },
+  { id: "general", group: "Your assistant", label: "General", icon: GeneralIcon, hint: "Name, model, effort and where Shadow is allowed to work." },
+  { id: "personality", nudge: "nudge-tilt", group: "Your assistant", label: "Personality", icon: PersonalityIcon, hint: "How Shadow sounds, and what it knows about you." },
+  { id: "memory", nudge: "nudge-dip", group: "Your assistant", label: "Memory", icon: MemoryIcon, hint: "What Shadow keeps in mind between chats." },
+  { id: "people", group: "Your assistant", label: "People", icon: PeopleIcon, hint: "The people you know, and how to email them." },
+  { id: "tools", nudge: "nudge-wrench", group: "What it can do", label: "Tools", icon: ToolsIcon, hint: "What Shadow is allowed to do on this computer." },
+  { id: "skills", group: "What it can do", label: "Skills", icon: SkillsIcon, hint: "Instructions you can invoke with a slash command." },
+  { id: "connectors", nudge: "nudge-push", group: "What it can do", label: "Connectors", icon: PlugIcon, hint: "Your mail and calendars, read from this computer." },
+  { id: "brain", group: "This computer", label: "Models & brain", icon: BrainIcon, hint: "Router, model sizes and what your computer can run." },
+  { id: "appearance", group: "This computer", label: "Appearance", icon: AppearanceIcon, hint: "Theme, accent, shape and text size." },
+  { id: "privacy", group: "This computer", label: "Privacy", icon: PrivacyIcon, hint: "Everything that can leave this computer, in one list." },
+  { id: "data", nudge: "nudge-settle", group: "This computer", label: "Data", icon: DataIcon, hint: "Everything stored here, and how to delete it." },
+  { id: "about", group: "Shadow", label: "About", icon: AboutIcon, hint: "Version, what's running right now, shortcuts." },
 ];
 
 const EFFORTS = [
@@ -77,6 +80,7 @@ const TONES = [
   { id: "friendly", label: "Friendly" },
   { id: "professional", label: "Professional" },
   { id: "casual", label: "Casual" },
+  { id: "dry", label: "Dry", hint: "No flattery or filler. Code, steps and tables when they help." },
 ];
 const LENGTHS = [
   { id: "short", label: "Short" },
@@ -84,7 +88,7 @@ const LENGTHS = [
   { id: "detailed", label: "Detailed" },
 ];
 const ROUTERS = [
-  { id: "laya", label: "Laya", hint: "Smarter routing. Uses about 800MB more memory." },
+  { id: "laya", label: "Laya", hint: "Smarter routing. Uses 0.8 to 1.6 GB more memory." },
   { id: "keywords", label: "Keywords", hint: "Lighter and instant, but easily confused." },
 ];
 const TEXT_SIZES = [
@@ -139,6 +143,7 @@ function GeneralSection({ data, save }: SectionProps) {
 function PersonalitySection({ data, save }: SectionProps) {
   const s = data.profile;
   const [instructions, setInstructions] = useState(s.custom_instructions);
+  const [saved, flashSaved] = useDone();
   useEffect(() => setInstructions(s.custom_instructions), [s.custom_instructions]);
 
   return (
@@ -173,8 +178,9 @@ function PersonalitySection({ data, save }: SectionProps) {
             {instructions.length}/1000 · Shadow always stays honest, whatever you write here.
           </span>
           <SmallButton
-            onClick={() => save({ custom_instructions: instructions })}
+            onClick={async () => (await save({ custom_instructions: instructions })) && flashSaved()}
             disabled={instructions === s.custom_instructions}
+            done={saved}
           >
             Save
           </SmallButton>
@@ -1445,7 +1451,23 @@ export default function SettingsModal({ open, initialSection, onClose, onSaved, 
   const [report, setReport] = useState<Json>(null);
   const [reportError, setReportError] = useState<Json>(null);
   const navRef = useRef<HTMLElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+  // A page reached with the arrow keys appears at once; a click animates it.
+  const [byKey, setByKey] = useState(false);
+  const [marker, setMarker] = useState<{ y: number; moved: boolean } | null>(null);
+  const [lastNotice, setLastNotice] = useState("");
+  if (notice && notice !== lastNotice) setLastNotice(notice);
+  const noticeShown = useExit(!error && !!notice);
+
+  useLayoutEffect(() => {
+    const row = listRef.current?.querySelector<HTMLElement>(`[data-section="${section}"]`);
+    if (!row) {
+      setMarker(null);
+      return;
+    }
+    setMarker((m) => ({ y: row.offsetTop + row.offsetHeight / 2 - 8, moved: !!m }));
+  }, [section, shell.mounted]);
   useFocusTrap(dialogRef, shell.mounted && !shell.leaving);
 
   useEffect(() => {
@@ -1522,6 +1544,7 @@ export default function SettingsModal({ open, initialSection, onClose, onSaved, 
     e.preventDefault();
     const i = SECTIONS.findIndex((s) => s.id === section);
     const next = SECTIONS[(i + (e.key === "ArrowDown" ? 1 : SECTIONS.length - 1)) % SECTIONS.length];
+    setByKey(true);
     setSection(next.id);
     navRef.current?.querySelector<HTMLElement>(`[data-section="${next.id}"]`)?.focus();
   }
@@ -1544,12 +1567,20 @@ export default function SettingsModal({ open, initialSection, onClose, onSaved, 
         return <PersonalitySection data={data} save={save} />;
       case "memory":
         return <MemorySection data={data} save={save} />;
+      case "people":
+        return <PeopleSection />;
       case "tools":
         return <ToolsSection data={data} save={save} />;
       case "skills":
         return <SkillsSection offline={!!data?.settings?.offline} />;
       case "connectors":
-        return <ConnectorsSection offline={!!data?.settings?.offline} />;
+        return (
+          <ConnectorsSection
+            offline={!!data?.settings?.offline}
+            notesFolder={data?.profile?.notes_folder ?? ""}
+            saveSettings={save}
+          />
+        );
       case "privacy":
         return (
           <PrivacySection
@@ -1603,35 +1634,47 @@ export default function SettingsModal({ open, initialSection, onClose, onSaved, 
           ref={navRef}
           onKeyDown={onNavKey}
           aria-label="Settings sections"
-          className="flex w-56 shrink-0 flex-col border-r border-line bg-bg/40 p-3"
+          className="set-nav flex w-56 shrink-0 flex-col border-r border-line bg-bg/40 p-3"
         >
-          <div className="px-2.5 pb-4 pt-2 text-sm font-semibold tracking-[-0.01em] text-ink">Settings</div>
-          <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
-            {SECTIONS.map((s) => {
+          <div className="px-2.5 pb-3 pt-2 text-sm font-semibold tracking-[-0.01em] text-ink">Settings</div>
+          <div ref={listRef} className="relative flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
+            {marker && (
+              <span
+                aria-hidden="true"
+                className={`absolute left-0 top-0 z-10 h-4 w-0.5 rounded-full bg-phosphor ${marker.moved ? "transition-[translate] duration-200 ease-smooth" : "tick-in"}`}
+                style={{ translate: `0 ${marker.y}px` }}
+              />
+            )}
+            {SECTIONS.map((s, i) => {
               const active = section === s.id;
               const Icon = s.icon;
+              const opensGroup = s.group !== SECTIONS[i - 1]?.group;
               return (
-                <button
-                  key={s.id}
-                  type="button"
-                  data-section={s.id}
-                  data-autofocus={active ? "" : undefined}
-                  aria-current={active ? "page" : undefined}
-                  onClick={() => setSection(s.id)}
-                  className={`relative flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition-[background-color,color,transform] duration-150 ease-smooth focus-visible:outline-offset-[-2px] enabled:active:scale-[0.99] ${
-                    active ? "bg-panel-alt text-ink" : "text-ink/70 hover:bg-panel-alt/60 hover:text-ink"
-                  }`}
-                >
-                  {active && (
-                    <span className="absolute left-0 top-1/2 h-4 w-0.5 -translate-y-1/2 rounded-full bg-phosphor" />
+                <div key={s.id} className="contents">
+                  {opensGroup && (
+                    <div className={`px-2.5 pb-1 text-[12px] text-ink-faint ${i ? "pt-3" : ""}`}>{s.group}</div>
                   )}
-                  <Icon
-                    width={15}
-                    height={15}
-                    className={`shrink-0 transition-colors duration-150 ${active ? "text-phosphor" : "text-ink-muted"}`}
-                  />
-                  <span className="truncate">{s.label}</span>
-                </button>
+                  <button
+                    type="button"
+                    data-section={s.id}
+                    data-autofocus={active ? "" : undefined}
+                    aria-current={active ? "page" : undefined}
+                    onClick={() => {
+                      setByKey(false);
+                      setSection(s.id);
+                    }}
+                    className={`relative flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm transition-[background-color,color] duration-150 ease-smooth focus-visible:outline-offset-[-2px] active:bg-ink/[0.11] ${
+                      active ? "bg-panel-alt text-ink" : "text-ink/70 hover:bg-panel-alt/60 hover:text-ink"
+                    }`}
+                  >
+                    <Icon
+                      width={15}
+                      height={15}
+                      className={`shrink-0 transition-colors duration-150 ${s.nudge ?? ""} ${active ? "text-phosphor" : "text-ink-muted"}`}
+                    />
+                    <span className="truncate">{s.label}</span>
+                  </button>
+                </div>
               );
             })}
           </div>
@@ -1643,13 +1686,15 @@ export default function SettingsModal({ open, initialSection, onClose, onSaved, 
 
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="flex shrink-0 items-center gap-4 border-b border-line px-7 py-4">
-            <div className="min-w-0 flex-1">
+            <div key={section} className={`min-w-0 flex-1 ${byKey ? "" : "animate-rise"}`}>
               <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">{current?.label}</h2>
               <p className="mt-0.5 truncate text-[12px] text-ink-muted">{current?.hint}</p>
             </div>
             <span className="min-w-0 truncate text-xs">
               {error && <span className="text-danger">{error}</span>}
-              {!error && notice && <span className="text-phosphor">{notice}</span>}
+              {!error && noticeShown.mounted && (
+                <span className={`inline-block text-phosphor ${noticeShown.leaving ? "animate-rise-out" : "animate-rise"}`}>{lastNotice}</span>
+              )}
             </span>
             <button
               type="button"
@@ -1660,7 +1705,7 @@ export default function SettingsModal({ open, initialSection, onClose, onSaved, 
               <CloseIcon width={15} height={15} />
             </button>
           </header>
-          <div key={section} className="animate-fade min-h-0 flex-1 overflow-y-auto overscroll-contain px-7 py-5">
+          <div key={section} className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-7 py-5 ${byKey ? "" : "rows-in animate-fade"}`}>
             {renderSection()}
           </div>
         </div>
