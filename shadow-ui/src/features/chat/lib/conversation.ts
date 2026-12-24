@@ -1,3 +1,4 @@
+import { SELECTED } from "@/lib/selection";
 import { API_BASE } from "@/lib/api";
 import type { ConversationSummary, ServerMessage } from "@/lib/api";
 import type { Conversation, Message, StreamEvent, ToolEntry } from "@/types";
@@ -49,7 +50,7 @@ export function placeholder(skill: string | null = null): Message {
 }
 
 export function titleFrom(text: string): string {
-  return (text || "Image").replace(/\s+/g, " ").slice(0, 60);
+  return (text.split(SELECTED).pop() || "Image").replace(/\s+/g, " ").slice(0, 60);
 }
 
 /** The brain's explanation of a failure, carried on the thrown error. */

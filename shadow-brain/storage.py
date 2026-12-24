@@ -10,6 +10,7 @@ import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
+from selection import MARK
 from assistants import chats_db_path, images_dir, videos_dir
 
 IMAGE_NAME = re.compile(r"^[0-9a-f]{32}\.(jpg|png|webp|gif)$")
@@ -146,9 +147,13 @@ def get_conversation(cid: str) -> dict | None:
     return {**dict(conv), "messages": messages}
 
 
+def title_from(message: str) -> str:
+    return " ".join(message.split(MARK)[-1].split())[:60] or "New chat"
+
+
 def ensure_conversation(cid: str, first_message: str, aid: str | None = None) -> None:
     now = _now()
-    title = " ".join(first_message.split())[:60] or "New chat"
+    title = title_from(first_message)
     with _db(aid) as conn:
         conn.execute(
             "INSERT OR IGNORE INTO conversations (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",

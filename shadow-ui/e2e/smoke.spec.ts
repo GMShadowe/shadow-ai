@@ -82,3 +82,18 @@ test("the sidebar can be kept open or closed, and remembers it", async ({ page }
   await page.mouse.move(900, 400);
   await expect(sidebar).toHaveAttribute("data-expanded", String(!startedOpen));
 });
+
+test("text selected in another app is asked about from the page it opens", async ({ page }) => {
+  const brain = await fakeBrain(page);
+  const id = "a1".repeat(16);
+  await page.route(`**/api/selection/${id}`, (route) => route.fulfill({ json: { text: "Meet at noon.", cut: false } }));
+  await page.goto(`/?ask=${id}`);
+
+  await expect(page.getByText("Meet at noon.")).toBeVisible();
+  await expect(page).toHaveURL("/");
+  await page.getByRole("button", { name: /^Reply/ }).click();
+
+  await expect.poll(() => brain.sent.length).toBe(1);
+  expect(brain.sent[0].message).toBe("Write a reply to this that I can send.\n\n[Selected text]\nMeet at noon.");
+  await expect(page.getByLabel("Selected text", { exact: true })).toBeHidden();
+});

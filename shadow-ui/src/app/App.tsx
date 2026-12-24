@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { withSelection } from "@/lib/selection";
 import { splitVideos } from "@/lib/videos";
 import { answerPermission, searchChats } from "@/lib/api";
 import { loadPref, PREF, savePref } from "@/lib/prefs";
@@ -11,13 +12,14 @@ import { sourcesOf } from "@/features/chat/lib/conversation";
 import { Composer, type ComposerHandle } from "@/features/composer";
 import TaskTray from "@/features/tasks/TaskTray";
 import RunPicker from "@/features/composer/RunPicker";
-import { HomeHero, Suggestions, suggestionsFor, type Suggestion } from "@/features/home";
+import { HomeHero, SelectionCard, Suggestions, suggestionsFor, type Suggestion } from "@/features/home";
 import { HistoryPanel, Inspector, Sidebar, TopBar } from "@/features/layout";
 import PreviewProvider from "@/features/markdown/PreviewProvider";
 import { useBrain } from "./hooks/useBrain";
 import { useChatRunner } from "./hooks/useChatRunner";
 import { useConversations } from "./hooks/useConversations";
 import { useGreetings } from "./hooks/useGreetings";
+import { useSelection } from "./hooks/useSelection";
 import { useSkills } from "./hooks/useSkills";
 
 // Screens that aren't on the first paint load on demand, so the chat opens
@@ -52,6 +54,7 @@ export default function App() {
   const chats = useConversations(connected);
   const { active } = chats;
   const skills = useSkills(connected);
+  const selected = useSelection();
   const { greetings, reloadGreetings } = useGreetings(connected);
 
   const [model, setModel] = useState<string | null>(initialModel);
@@ -215,6 +218,12 @@ export default function App() {
   useHotkey("o", (e) => e.shiftKey && startNew());
   useHotkey("b", () => toggleSidebar(true));
 
+  function askAboutSelection(question: string) {
+    if (!selected.selection) return;
+    runner.send(withSelection(question, selected.selection.text));
+    selected.clear();
+  }
+
   function pickSuggestion(s: Suggestion) {
     if (s.kind === "skill") composerRef.current?.pickSkill(s.skill);
     else composerRef.current?.insert(s.text);
@@ -359,7 +368,10 @@ export default function App() {
                     {!isEmpty && <TaskTray key={active.id} chatId={active.id} busy={runner.pendingId === active.id} onOpenPaper={() => setPaperOpen(true)} />}
                     <Composer
                       ref={composerRef}
-                      onSend={(text, images, skill, first, videos) => runner.send(text, images, skill, false, first, videos)}
+                      onSend={(text, images, skill, first, videos) => {
+                        if (isEmpty && selected.selection && text.trim() && !skill && !images.length && !videos.length) askAboutSelection(text);
+                        else runner.send(text, images, skill, false, first, videos);
+                      }}
                       onStop={runner.stop}
                       onTyping={runner.typing}
                       streaming={runner.pendingId === active.id}
@@ -387,7 +399,11 @@ export default function App() {
                     />
                     {isEmpty && (
                       <div key={active.id} className="relative px-4">
-                        <Suggestions items={suggestionsFor(skills)} onPick={pickSuggestion} />
+                        {selected.selection || selected.error ? (
+                          <SelectionCard {...selected} disabled={busy} onAsk={askAboutSelection} onDismiss={selected.clear} />
+                        ) : (
+                          <Suggestions items={suggestionsFor(skills)} onPick={pickSuggestion} />
+                        )}
                       </div>
                     )}
                   </div>

@@ -35,6 +35,8 @@ import export
 import preview
 import feedback
 import privacy
+import routines
+import selection
 import settings
 import skills
 import stt
@@ -78,7 +80,11 @@ TOOL_GROUPS = {
 @asynccontextmanager
 async def lifespan(app):
     startup()
+    stop = threading.Event()
+    watcher = threading.Thread(target=routines.watch, args=(_routine_turn, stop), name="routines", daemon=True)
+    watcher.start()
     yield
+    stop.set()
     shell.stop_all()
     if saver.waiting():
         print(f"[memory] saving {saver.waiting()} message(s) for auto-memory before stopping")
@@ -145,7 +151,9 @@ def health():
 
 # Guarded by _sessions_lock; sync endpoints run on a threadpool.
 sessions: dict[str, ShortTermMemory] = {}
-_sessions_lock = threading.Lock()
+# Re-entrant: a dropped turn's finalizer (_forget_turn) runs whenever Python
+# collects it, which can be while this thread already holds the lock.
+_sessions_lock = threading.RLock()
 # Claim tokens, so a late release from a finished stream can't free a newer turn.
 _busy: dict[str, object] = {}
 
@@ -525,12 +533,13 @@ def _validate(req: ChatRequest) -> tuple[str, list[str], ShortTermMemory]:
         text = (text or DEFAULT_VIDEO_PROMPT) + "".join(
             f"\n\n[Video attached: {v['name']}, file {v['file']}]" for v in videos)
     memory = _memory_for(req.conversation_id)
-    if not images and screen.asks_about_screen(text):
+    about_selection = selection.is_about_selection(text)
+    if not images and not about_selection and screen.asks_about_screen(text):
         shot = _look_at_screen(req.model)
         images, memory.session["screen"] = [shot["image"]], shot
     if images and not load_tier_config(req.model).get("vision", False):
         raise HTTPException(status_code=400, detail="This model can't see images. Pick a different one.")
-    if not req.skill and text:
+    if not req.skill and text and not about_selection:
         req.skill = skills.named_in(text, storage.last_skill(req.conversation_id))
     if req.skill:
         try:
@@ -1246,6 +1255,10 @@ def delete_assistant(aid: str):
     except OSError as e:
         raise HTTPException(status_code=500,
                             detail=f"Couldn't delete that assistant's folder: {e}") from e
+    try:
+        routines.forget_assistant(aid)
+    except routines.RoutineError as e:
+        print(f"[routines] {e}")
     _clear_sessions()
     storage.init()
     long_term.init()
@@ -1479,9 +1492,9 @@ def _rerun_setup(req: RerunRequest, new_text: str | None) -> tuple[str, list[str
     if new_text is not None and text != user["content"]:
         # Only re-title when the title was generated from this message in the
         # first place: a title the user typed themselves stays theirs.
-        auto_title = " ".join(user["content"].split())[:60]
+        auto_title = storage.title_from(user["content"])
         if storage.first_message_id(cid) == user["id"] and storage.conversation_title(cid) == auto_title:
-            storage.rename_conversation(cid, " ".join(text.split())[:60] or "New chat")
+            storage.rename_conversation(cid, storage.title_from(text))
         storage.update_message(user["id"], content=text)
 
     memory = ShortTermMemory()
@@ -2014,6 +2027,119 @@ def delete_person(pid: str):
     from tools import people
     if not people.remove(pid):
         raise HTTPException(status_code=404, detail="No one with that id is saved.")
+    return {"ok": True}
+
+
+class SelectionIn(BaseModel):
+    text: str
+
+
+@app.post("/selection")
+def keep_selection(body: SelectionIn):
+    try:
+        sid = selection.keep(body.text)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    return {"id": sid, "url": f"{selection.UI_URL}/?ask={sid}"}
+
+
+@app.get("/selection/service")
+def selection_service():
+    return {"supported": selection.supported(), "installed": selection.installed()}
+
+
+@app.put("/selection/service")
+def set_selection_service(on: bool = Body(..., embed=True)):
+    try:
+        warning = selection.install() if on else selection.uninstall()
+    except (selection.ServiceError, OSError) as e:
+        raise HTTPException(status_code=400, detail=f"Couldn't change the Mac's Services menu: {e}") from e
+    return {"supported": selection.supported(), "installed": selection.installed(), "warning": warning}
+
+
+@app.get("/selection/{sid}")
+def read_selection(sid: str):
+    entry = selection.get(sid)
+    if not entry:
+        raise HTTPException(status_code=404, detail="That selected text is gone. Select it and ask again.")
+    return entry
+
+
+class RoutineIn(BaseModel):
+    id: str | None = None
+    name: str
+    message: str = ""
+    newspaper: bool = False
+    time: str
+    days: list[int]
+    aid: str
+    enabled: bool = True
+
+
+def _routine_turn(routine: dict) -> None:
+    """One run, in a new chat of the routine's own assistant. Always on a model
+    on this computer: nobody is there to see a conversation leave, or its cost."""
+    aid, cid = routine["aid"], uuid.uuid4().hex
+    if aid not in assistants.list_ids():
+        raise routines.RoutineError("its assistant doesn't exist any more")
+    profile = assistants.get_profile(aid)
+    model = profile["model"]
+    if load_tier_config(model).get("kind") == "byok":
+        model = TIER_ORDER[0]
+    storage.ensure_conversation(cid, routine["name"], aid)
+    claim = _claim(cid)
+    try:
+        memory = ShortTermMemory()
+        memory.session["chat"] = cid
+        if routine["message"]:
+            _save_user_message(cid, routine["message"], [], aid)
+            try:
+                _save_reply(cid, handle_turn(routine["message"], memory, model, aid=aid), aid)
+            except Exception as e:
+                _turn_error(cid, e, model, aid)
+        if routine["newspaper"]:
+            from newspaper import paper
+            _, said = paper.start(cid, profile)
+            storage.add_message(cid, "assistant", said, {"route": "newspaper"}, aid=aid)
+    finally:
+        _release(cid, claim)
+
+
+@app.get("/routines")
+def list_routines():
+    try:
+        return {"routines": routines.public(), "max": routines.MAX_ROUTINES}
+    except routines.RoutineError as e:
+        raise HTTPException(status_code=500, detail=str(e)) from e
+
+
+@app.post("/routines")
+def save_routine(body: RoutineIn):
+    try:
+        return {"routine": routines.upsert(body.model_dump())}
+    except routines.RoutineError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@app.post("/routines/{rid}/run")
+def run_routine(rid: str):
+    found = next((r for r in routines.public() if r["id"] == rid), None)
+    if not found:
+        raise HTTPException(status_code=404, detail="That routine doesn't exist any more.")
+    if found["running"]:
+        raise HTTPException(status_code=409, detail="That routine is already running.")
+    threading.Thread(target=routines.run, args=(found, _routine_turn), daemon=True).start()
+    return {"started": True}
+
+
+@app.delete("/routines/{rid}")
+def delete_routine(rid: str):
+    try:
+        removed = routines.remove(rid)
+    except routines.RoutineError as e:
+        raise HTTPException(status_code=500, detail=str(e)) from e
+    if not removed:
+        raise HTTPException(status_code=404, detail="That routine doesn't exist any more.")
     return {"ok": True}
 
 
