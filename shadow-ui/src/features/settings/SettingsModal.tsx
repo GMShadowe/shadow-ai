@@ -4,6 +4,8 @@ import type { AccentId, Appearance, ThemeId } from "@/theme/appearance";
 import { THEMES, ACCENTS, DEFAULT_APPEARANCE } from "@/theme/appearance";
 import ConnectorsSection from "./ConnectorsSection";
 import PeopleSection from "./PeopleSection";
+import RoutinesSection from "./RoutinesSection";
+import AnywhereSection from "./AnywhereSection";
 import MemorySection from "./MemorySection";
 import {
   AboutIcon,
@@ -13,6 +15,7 @@ import {
   DataIcon,
   DownloadIcon,
   GeneralIcon,
+  HistoryIcon,
   MemoryIcon,
   PeopleIcon,
   OutboundIcon,
@@ -21,6 +24,7 @@ import {
   PrivacyIcon,
   SearchIcon,
   SkillsIcon,
+  SparkIcon,
   ToolsIcon,
   TrashIcon,
 } from "@/components/icons";
@@ -64,6 +68,8 @@ const SECTIONS = [
   { id: "tools", nudge: "nudge-wrench", group: "What it can do", label: "Tools", icon: ToolsIcon, hint: "What Shadow is allowed to do on this computer." },
   { id: "skills", group: "What it can do", label: "Skills", icon: SkillsIcon, hint: "Instructions you can invoke with a slash command." },
   { id: "connectors", nudge: "nudge-push", group: "What it can do", label: "Connectors", icon: PlugIcon, hint: "Your mail and calendars, read from this computer." },
+  { id: "routines", group: "What it can do", label: "Routines", icon: HistoryIcon, hint: "Things Shadow does on its own at a set time." },
+  { id: "anywhere", group: "What it can do", label: "Ask anywhere", icon: SparkIcon, hint: "Select text in any app and ask Shadow about it." },
   { id: "brain", group: "This computer", label: "Models & brain", icon: BrainIcon, hint: "Router, model sizes and what your computer can run." },
   { id: "appearance", group: "This computer", label: "Appearance", icon: AppearanceIcon, hint: "Theme, accent, shape and text size." },
   { id: "privacy", group: "This computer", label: "Privacy", icon: PrivacyIcon, hint: "Everything that can leave this computer, in one list." },
@@ -1569,6 +1575,10 @@ export default function SettingsModal({ open, initialSection, onClose, onSaved, 
         return <MemorySection data={data} save={save} />;
       case "people":
         return <PeopleSection />;
+      case "routines":
+        return <RoutinesSection />;
+      case "anywhere":
+        return <AnywhereSection />;
       case "tools":
         return <ToolsSection data={data} save={save} />;
       case "skills":
