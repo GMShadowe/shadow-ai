@@ -23,6 +23,16 @@ export function fromServer(m: ServerMessage): Message {
   };
 }
 
+/** Carries each on-screen message's key onto the brain's copy of it, so the
+    reload after a turn doesn't remount (and replay the entrance of) what is
+    already on screen. Matched by position and role. */
+export function keepKeys(shown: Message[] | null, fresh: Message[]): Message[] {
+  return fresh.map((m, i) => {
+    const old = shown?.[i];
+    return old && old.role === m.role ? { ...m, key: old.key ?? old.id } : m;
+  });
+}
+
 /** The reply on screen while a turn streams in. */
 export function placeholder(skill: string | null = null): Message {
   return {

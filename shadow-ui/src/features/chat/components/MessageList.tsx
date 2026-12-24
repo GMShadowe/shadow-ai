@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowDownIcon } from "@/components/icons";
+import { useExit } from "@/hooks/useExit";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
 import type { FeedbackReason, Message as MessageT, Rating } from "@/types";
 import Message from "./Message";
@@ -178,6 +179,7 @@ export default function MessageList({
   const stickToBottom = useRef(true);
   // Scrolled up to read: offer the way back, and say if the reply grew meanwhile.
   const [away, setAway] = useState(false);
+  const pill = useExit(away);
   const [unseen, setUnseen] = useState(false);
   const [visible, setVisible] = useState<[number, number]>([0, 0]);
   const [map, setMap] = useState<MapState | null>(null);
@@ -286,7 +288,7 @@ export default function MessageList({
       <div className="relative mx-auto max-w-[48rem] px-6 pb-8 pt-6">
         {messages.map((m, i) => (
           <div
-            key={m.id ?? i}
+            key={m.key ?? m.id ?? i}
             data-msg
             data-role={m.role}
             data-excerpt={m.role === "user" ? m.content.replace(/\s+/g, " ").slice(0, 80) : undefined}
@@ -312,13 +314,13 @@ export default function MessageList({
       </div>
     </div>
       {map && <ScrollMap state={map} visible={visible} onJump={jumpTo} onSeek={seek} />}
-      {away && (
+      {pill.mounted && (
         // Scrolled up: a pill brings you back down, and says so when the
         // reply kept growing while you read.
         <button
           type="button"
           onClick={toBottom}
-          className={`animate-rise absolute bottom-2 left-1/2 z-10 flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-full border pl-2.5 pr-3 text-[12.5px] font-medium transition-[background-color,border-color,scale] duration-150 ease-smooth enabled:active:scale-[0.96] ${
+          className={`${pill.leaving ? "animate-rise-out" : "animate-rise"} absolute bottom-2 left-1/2 z-10 flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-full border pl-2.5 pr-3 text-[12.5px] font-medium transition-[background-color,border-color,scale] duration-150 ease-smooth enabled:active:scale-[0.96] ${
             unseen ? "border-transparent bg-signal text-bubble-ink hover:opacity-90" : "border-line bg-menu text-ink hover:bg-panel"
           }`}
         >

@@ -8,7 +8,7 @@ import {
   renameConversation,
 } from "@/lib/api";
 import { downloadText } from "@/lib/format";
-import { fromServer, fromSummary, newConversation } from "@/features/chat/lib/conversation";
+import { fromServer, fromSummary, keepKeys, newConversation } from "@/features/chat/lib/conversation";
 import type { Conversation, ExportFormat } from "@/types";
 
 /* The chat list and which chat is open. Saved chats arrive as summaries
@@ -34,7 +34,7 @@ export function useConversations(connected: boolean) {
       if (full.running) {
         messages.push({ id: `resumed-${id}`, role: "assistant", content: "", tools: [], streaming: true, resumed: true });
       }
-      update(id, (c) => ({ ...c, messages }));
+      update(id, (c) => ({ ...c, messages: keepKeys(c.messages, messages) }));
       return !!full.running;
     },
     [update],
