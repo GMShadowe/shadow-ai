@@ -145,7 +145,9 @@ def health():
 
 # Guarded by _sessions_lock; sync endpoints run on a threadpool.
 sessions: dict[str, ShortTermMemory] = {}
-_sessions_lock = threading.Lock()
+# Re-entrant: a dropped turn's finalizer (_forget_turn) runs whenever Python
+# collects it, which can be while this thread already holds the lock.
+_sessions_lock = threading.RLock()
 # Claim tokens, so a late release from a finished stream can't free a newer turn.
 _busy: dict[str, object] = {}
 
