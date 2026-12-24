@@ -111,7 +111,8 @@ def _model(profile: dict) -> str:
         cfg = load_tier_config("default")
     if cfg.get("kind") == "byok":
         cfg = load_tier_config("default")
-    return cfg["base_model"]
+    import providers
+    return providers.in_use_or(cfg["base_model"])
 
 
 def _make(log: list[str], cancelled: threading.Event, profile: dict) -> dict | None:

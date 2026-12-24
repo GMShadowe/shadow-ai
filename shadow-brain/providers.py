@@ -21,6 +21,7 @@ things, so the conversion happens here and nowhere else:
 
 import json
 import threading
+import time
 from dataclasses import dataclass, field
 
 import httpx
@@ -95,19 +96,94 @@ def keep_alive() -> str:
 
 
 def ollama_chat(model: str, messages: list[dict], schemas=None, temperature: float | None = None,
-                stream: bool = False, fmt: dict | None = None):
-    """fmt is a JSON schema the reply must follow (Ollama's structured output)."""
+                stream: bool = False, fmt: dict | None = None, warming: bool = False):
+    """fmt is a JSON schema the reply must follow (Ollama's structured output).
+    warming reads the messages and writes one token, so the next real request
+    that starts the same way finds them already read."""
+    if not warming:
+        _wait_for_preload(model)
+    options = ollama_options(temperature)
+    if warming:
+        options["num_predict"] = 1
     kwargs = {"model": model, "messages": messages, "think": False, "stream": stream,
-              "options": ollama_options(temperature), "keep_alive": keep_alive()}
+              "options": options, "keep_alive": keep_alive()}
     if schemas:
         kwargs["tools"] = schemas
     if fmt:
         kwargs["format"] = fmt
+    make_room(model)
     return ollama_client().chat(**kwargs)
 
 
-_preloading: set[str] = set()
+ROOM_FOR_TWO_GB = 24
+UNLOAD_WAIT_SECONDS = 60
+_ram_gb: int | None = None
+
+
+def room_for_two() -> bool:
+    global _ram_gb
+    if _ram_gb is None:
+        import psutil
+        from hardware import memory_on_the_box
+        _ram_gb = memory_on_the_box(psutil.virtual_memory().total / 1e9)
+    return _ram_gb >= ROOM_FOR_TWO_GB
+
+
+def loaded_chat_models() -> list[str]:
+    from memory.long_term import EMBED_MODEL
+    embedder = {EMBED_MODEL, f"{EMBED_MODEL}:latest"}
+    return [m.model for m in ollama_client().ps().models if m.model not in embedder]
+
+
+def in_use_or(model: str | None) -> str | None:
+    """For work nobody is waiting on (greetings, the newspaper): the model
+    already in memory, so it never loads a second one beside the chat's."""
+    try:
+        loaded = loaded_chat_models()
+    except Exception as e:
+        print(f"[model] couldn't ask Ollama what is loaded, using {model}: {e}")
+        return model
+    return loaded[0] if loaded else model
+
+
+def _others(model: str) -> list[str]:
+    return [m for m in loaded_chat_models() if m not in (model, f"{model}:latest")]
+
+
+def make_room(model: str) -> None:
+    """Below 24 GB only one chat model is held at a time. Ollama sizes memory
+    by Metal's budget, not the machine's, so it loaded the 9B and the 4B
+    together on a 16 GB Mac (a Plus chat's summary beside the Default
+    assistant's greetings) and swapped it into a five-minute freeze."""
+    if room_for_two():
+        return
+    try:
+        others = _others(model)
+        for name in others:
+            print(f"[model] unloading {name} before {model}: this computer can't hold both")
+            ollama_client().generate(model=name, keep_alive=0)
+        deadline = time.monotonic() + UNLOAD_WAIT_SECONDS
+        while others and time.monotonic() < deadline:
+            time.sleep(0.25)
+            others = _others(model)
+        if others:
+            print(f"[model] {', '.join(others)} still loaded after {UNLOAD_WAIT_SECONDS}s, loading {model} anyway")
+    except Exception as e:
+        print(f"[model] couldn't check what Ollama has loaded, loading {model} anyway: {type(e).__name__}: {e}")
+
+
+_preloading: dict[str, threading.Event] = {}
 _preload_lock = threading.Lock()
+PRELOAD_WAIT_SECONDS = 60
+
+
+def _wait_for_preload(model: str) -> None:
+    """Sent alongside a warm-up that is still reading the chat, a message
+    would read it all a second time instead of finding it read."""
+    with _preload_lock:
+        done = _preloading.get(model)
+    if done and not done.wait(PRELOAD_WAIT_SECONDS):
+        print(f"[model] the warm-up of {model} is still running after {PRELOAD_WAIT_SECONDS}s, sending anyway")
 
 
 def is_loaded(model: str) -> bool:
@@ -115,9 +191,11 @@ def is_loaded(model: str) -> bool:
     return model in names or f"{model}:latest" in names
 
 
-def preload(model: str) -> str:
+def preload(model: str, start: tuple[list[dict], list[dict] | None] | None = None) -> str:
     """Loads a chat model with the options a real message will send, so the
-    message doesn't wait for it. Returns at once; the load runs on a thread."""
+    message doesn't wait for it. With the start of a chat (its messages and
+    tool schemas) it reads that too: an unloaded model has forgotten the chat,
+    and re-reading it is most of the wait. Returns at once; runs on a thread."""
     try:
         if is_loaded(model):
             return "loaded"
@@ -127,20 +205,21 @@ def preload(model: str) -> str:
     with _preload_lock:
         if model in _preloading:
             return "loading"
-        _preloading.add(model)
-    threading.Thread(target=_load, args=(model,), daemon=True).start()
+        _preloading[model] = threading.Event()
+    threading.Thread(target=_load, args=(model, start), daemon=True).start()
     return "loading"
 
 
-def _load(model: str) -> None:
+def _load(model: str, start: tuple[list[dict], list[dict] | None] | None) -> None:
+    messages, schemas = start or ([], None)
     try:
-        ollama_chat(model, [])
-        print(f"[model] {model} loaded ahead of the message")
+        ollama_chat(model, messages, schemas, warming=True)
+        print(f"[model] {model} loaded ahead of the message" + (f", with {len(messages)} messages read" if messages else ""))
     except Exception as e:
         print(f"[model] couldn't load {model} ahead of the message: {e}")
     finally:
         with _preload_lock:
-            _preloading.discard(model)
+            _preloading.pop(model).set()
 
 
 def ollama_stream(model: str, messages: list[dict], schemas, temperature, num_ctx: int = NUM_CTX):
