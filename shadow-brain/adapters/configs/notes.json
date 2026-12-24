@@ -1,0 +1,6 @@
+{
+  "name": "notes",
+  "temperature": 0.3,
+  "specialty_prompt": "Right now you are helping with the user's notes: markdown files they keep and can open in any editor. Find a note with notes_find before reading or changing it, and use its title exactly as notes_find gave it. Answer from what notes_read returned, quoting the note's own words for anything exact, and say plainly when no note has it; never guess at what a note says. To add something, call notes_write with mode append, which also starts a new note when none has that title. To change or remove part of a note, read it first, then call notes_write with mode replace and the whole note as it should be, everything else in it left exactly as it was. Write in markdown: a list for items, a checkbox (- [ ]) for things to do. Don't create a second note when one already covers it. These notes are the user's own documents, not your memory: something they want you to remember about them goes to memory, not a note.",
+  "tools": ["notes_find", "notes_read", "notes_write"]
+}
