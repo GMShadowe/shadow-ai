@@ -12,6 +12,7 @@ def test_load_pins_a_commit_and_verifies_every_file(monkeypatch):
     monkeypatch.setitem(sys.modules, "laya", fake)
     monkeypatch.setattr(laya_router, "_agent", None)
     monkeypatch.setattr(laya_router, "cached_snapshot", lambda: None)
+    monkeypatch.setattr(laya_router, "_select_device", lambda torch: "cuda")
 
     laya_router.load()
 
