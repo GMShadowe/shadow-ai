@@ -1,3 +1,5 @@
+import { useStretch } from "@/hooks/useStretch";
+
 export interface Option<T extends string | number> {
   id: T;
   label: string;
@@ -16,6 +18,7 @@ interface SegmentedProps<T extends string | number> {
 export default function Segmented<T extends string | number>({ options, value, onChange, size = "md" }: SegmentedProps<T>) {
   const index = options.findIndex((o) => o.id === value);
   const n = options.length;
+  const stretch = useStretch(index);
   const pad = size === "sm" ? "px-2.5 py-0.5 text-[11px]" : "px-3 py-1 text-xs";
 
   return (
@@ -27,8 +30,8 @@ export default function Segmented<T extends string | number>({ options, value, o
       {index >= 0 && (
         <span
           aria-hidden="true"
-          className="absolute top-0.5 bottom-0.5 left-0.5 rounded-sm bg-panel ring-1 ring-line transition-transform duration-200 ease-smooth"
-          style={{ width: `calc((100% - 4px) / ${n})`, transform: `translateX(${index * 100}%)` }}
+          className={`absolute top-0.5 bottom-0.5 left-0.5 rounded-sm bg-panel ring-1 ring-line transition-[translate] duration-200 ease-smooth ${stretch}`}
+          style={{ width: `calc((100% - 4px) / ${n})`, translate: `${index * 100}% 0` }}
         />
       )}
       {options.map((o) => (
