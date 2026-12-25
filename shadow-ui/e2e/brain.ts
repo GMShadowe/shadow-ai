@@ -86,6 +86,7 @@ export async function fakeBrain(page: Page): Promise<FakeBrain> {
       endHeldTurn = null;
       return json(route, { ok: true });
     }
+    if (method === "GET" && path === "/review") return json(route, { due: [], waiting: 0 });
     if (method === "POST" && path === "/router/warm") return json(route, { ok: true });
     if (method === "GET" && path === "/health") return json(route, { ok: true, version: "0.1.0" });
 

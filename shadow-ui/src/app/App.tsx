@@ -13,7 +13,7 @@ import { sourcesOf } from "@/features/chat/lib/conversation";
 import { Composer, type ComposerHandle } from "@/features/composer";
 import TaskTray from "@/features/tasks/TaskTray";
 import RunPicker from "@/features/composer/RunPicker";
-import { HomeHero, SelectionCard, Suggestions, suggestionsFor, type Suggestion } from "@/features/home";
+import { HomeHero, ReviewCard, SelectionCard, Suggestions, suggestionsFor, type Suggestion } from "@/features/home";
 import { HistoryPanel, Inspector, Sidebar, TopBar } from "@/features/layout";
 import PreviewProvider from "@/features/markdown/PreviewProvider";
 import { useBrain } from "./hooks/useBrain";
@@ -403,7 +403,10 @@ export default function App() {
                         {selected.selection || selected.error ? (
                           <SelectionCard {...selected} disabled={busy} onAsk={askAboutSelection} onStart={(q) => composerRef.current?.insert(q)} onDismiss={selected.clear} />
                         ) : (
-                          <Suggestions items={suggestionsFor(skills)} onPick={pickSuggestion} />
+                          <>
+                            {!active.anonymous && <ReviewCard key={status?.assistant?.id} />}
+                            <Suggestions items={suggestionsFor(skills)} onPick={pickSuggestion} />
+                          </>
                         )}
                       </div>
                     )}

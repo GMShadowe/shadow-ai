@@ -115,3 +115,44 @@ test("a file is attached, sent as its path, and shown as a chip", async ({ page 
   expect(brain.sent[0].files).toEqual(["Attachments/essay.docx"]);
   await expect(page.getByRole("button", { name: "Remove essay.docx" })).toBeHidden();
 });
+
+test("a reply's file changes are shown, and undone", async ({ page }) => {
+  await fakeBrain(page);
+  const tools = [{ name: "edit_file", args: { path: "a.py" }, result: "Edited a.py: replaced 1 occurrence." }];
+  await page.route("**/api/conversations", (r) => r.fulfill({ json: [{ id: "c1", title: "Fix the bug", updated_at: new Date().toISOString() }] }));
+  await page.route("**/api/conversations/c1", (r) =>
+    r.fulfill({ json: { id: "c1", title: "Fix the bug", running: false, messages: [
+      { id: "u1", role: "user", content: "fix it" },
+      { id: "a1", role: "assistant", content: "Fixed.", tools, workspace: "/w" },
+    ] } }),
+  );
+  await page.route("**/api/files/info?*", (r) => r.fulfill({ json: { path: "a.py", name: "a.py", kind: "Python file", folder: false, files: 1, bytes: 9 } }));
+  await page.route("**/api/messages/a1/changes", (r) =>
+    r.fulfill({ json: { undone: false, blocked: null, files: [{ path: "a.py", status: "edited", was: null, added: 1, removed: 1, lines: ["@@ -1 +1 @@", "-x = 1", "+x = 5"], cut: 0 }] } }),
+  );
+  await page.route("**/api/messages/a1/undo", (r) => r.fulfill({ json: { undone: ["a.py"] } }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Fix the bug", exact: true }).first().click();
+
+  const card = page.getByRole("region", { name: "File changes" });
+  await card.getByRole("button", { name: /a\.py/ }).click();
+  await expect(card.getByText("+x = 5")).toBeVisible();
+  await card.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByText(/^Undone\./)).toBeVisible();
+  await expect(card).toBeHidden();
+});
+
+test("missed quiz questions come back on the empty screen", async ({ page }) => {
+  await fakeBrain(page);
+  const q = { id: "q1", question: "2 + 2?", options: ["3", "4"], answer: 1, explain: "Two pairs.", source: "ch3.pdf" };
+  await page.route("**/api/review", (r) => r.fulfill({ json: { due: [q], waiting: 0 } }));
+  await page.route("**/api/review/q1", (r) => r.fulfill({ json: { right: true, next: 3 } }));
+  await page.goto("/");
+
+  const card = page.getByRole("region", { name: "Questions to go over" });
+  await card.getByRole("button", { name: "Start" }).click();
+  await card.getByRole("button", { name: /4/ }).click();
+  await expect(card.getByText("Comes back in 3 days.")).toBeVisible();
+  await card.getByRole("button", { name: "Done" }).click();
+  await expect(card).toBeHidden();
+});

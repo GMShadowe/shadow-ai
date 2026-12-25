@@ -175,6 +175,20 @@ export const rateReply = ({ conversationId, messageId, rating, reasonCode, reaso
 export const saveQuizAnswers = (messageId: string, index: number, answers: (number | null)[]) =>
   send("POST", `/messages/${enc(messageId)}/quiz`, { index, answers }, "Couldn't save your answers");
 
+/* Quiz questions the user missed, back when they are due. */
+export interface ReviewQuestion {
+  id: string;
+  question: string;
+  options: string[];
+  answer: number;
+  explain: string;
+  source: string;
+}
+export const getReview = () => request<{ due: ReviewQuestion[]; waiting: number }>("/review", "Couldn't load your questions to go over");
+export const answerReview = (id: string, picked: number) =>
+  send<{ right: boolean; next: number | null }>("POST", `/review/${enc(id)}`, { picked }, "Couldn't save that answer");
+export const removeReview = (id: string) => request(`/review/${enc(id)}`, "Couldn't remove that question", { method: "DELETE" });
+
 export interface FileChange {
   path: string;
   status: "new" | "edited" | "moved" | "deleted";
