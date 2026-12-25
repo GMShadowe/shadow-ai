@@ -403,10 +403,13 @@ export default function App() {
                         {selected.selection || selected.error ? (
                           <SelectionCard {...selected} disabled={busy} onAsk={askAboutSelection} onStart={(q) => composerRef.current?.insert(q)} onDismiss={selected.clear} />
                         ) : (
-                          <>
-                            {!active.anonymous && <ReviewCard key={status?.assistant?.id} />}
+                          active.anonymous ? (
                             <Suggestions items={suggestionsFor(skills)} onPick={pickSuggestion} />
-                          </>
+                          ) : (
+                            <ReviewCard key={status?.assistant?.id}>
+                              <Suggestions items={suggestionsFor(skills)} onPick={pickSuggestion} />
+                            </ReviewCard>
+                          )
                         )}
                       </div>
                     )}

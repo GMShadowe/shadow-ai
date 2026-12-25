@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { CloseIcon, QuizIcon } from "@/components/icons";
 import QuizOptions from "@/features/display/cards/QuizOptions";
 import { answerReview, getReview, removeReview, type ReviewQuestion } from "@/lib/api";
@@ -7,8 +7,8 @@ const BUTTON =
   "rounded-lg border border-line px-2.5 py-1.5 text-[12.5px] text-ink transition-[background-color,border-color,scale] duration-150 ease-smooth enabled:hover:border-ink/25 enabled:hover:bg-ink/[0.04] enabled:active:scale-[0.97] disabled:opacity-50";
 
 /* Quiz questions the user got wrong, back on the empty screen when they are
-   due. One at a time, and nothing at all when none are. */
-export default function ReviewCard() {
+   due. One at a time, in place of the starters (children) while one is open. */
+export default function ReviewCard({ children }: { children: ReactNode }) {
   const [questions, setQuestions] = useState<ReviewQuestion[]>([]);
   const [at, setAt] = useState<number | null>(null);
   const [picked, setPicked] = useState<number | null>(null);
@@ -26,7 +26,7 @@ export default function ReviewCard() {
   }, []);
 
   const total = questions.length;
-  if (!total && !error) return null;
+  if (!total && !error) return children;
   const q = at === null ? null : questions[at];
 
   async function pick(option: number) {
@@ -63,6 +63,7 @@ export default function ReviewCard() {
   }
 
   return (
+    <>
     <section aria-label="Questions to go over" className="animate-rise mx-auto mt-5 max-w-[48rem] rounded-2xl border border-line bg-panel p-3.5">
       <div className="flex min-h-8 items-center gap-2.5">
         <QuizIcon width={16} height={16} className="shrink-0 text-signal" />
@@ -102,5 +103,7 @@ export default function ReviewCard() {
       )}
       {error && <p role="alert" className="mt-1.5 text-[12.5px] text-danger">{error}</p>}
     </section>
+    {!q && children}
+    </>
   );
 }
