@@ -400,7 +400,7 @@ export default function App() {
                     {isEmpty && (
                       <div key={active.id} className="relative px-4">
                         {selected.selection || selected.error ? (
-                          <SelectionCard {...selected} disabled={busy} onAsk={askAboutSelection} onDismiss={selected.clear} />
+                          <SelectionCard {...selected} disabled={busy} onAsk={askAboutSelection} onStart={(q) => composerRef.current?.insert(q)} onDismiss={selected.clear} />
                         ) : (
                           <Suggestions items={suggestionsFor(skills)} onPick={pickSuggestion} />
                         )}

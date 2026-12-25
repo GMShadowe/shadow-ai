@@ -10,6 +10,12 @@ describe("withSelection", () => {
   it("explains the text when nothing was asked", () => {
     expect(withSelection(" ", "hola")).toBe(`${ASKS[0].ask}\n\n[Selected text]\nhola`);
   });
+
+  it("commits to nothing when a reply was sent unfinished", () => {
+    expect(withSelection("Write a reply saying ", "Coming?")).toBe(
+      "Write a reply saying I got this and will get back to them soon.\n\n[Selected text]\nComing?",
+    );
+  });
 });
 
 describe("askedId", () => {

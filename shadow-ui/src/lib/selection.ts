@@ -3,15 +3,20 @@
    with MARK in shadow-brain/selection.py. */
 export const SELECTED = "\n\n[Selected text]\n";
 
+const REPLY = "Write a reply saying ";
+const HOLDING_REPLY = `${REPLY}I got this and will get back to them soon.`;
+
 export const ASKS = [
   { label: "Explain", hint: "What it means, simply", ask: "Explain this in simple words." },
   { label: "Rewrite", hint: "Clearer, same meaning", ask: "Rewrite this so it is clearer. Keep the meaning, tone and language." },
-  { label: "Reply", hint: "A reply you can paste", ask: "Write a reply to this that I can send." },
+  // Started for the user to finish: a small model left to decide says yes to everything.
+  { label: "Reply", hint: "Say what to answer", ask: REPLY, finish: true },
   { label: "Summarize", hint: "Only the main points", ask: "Summarize this in a few short points." },
 ];
 
 export function withSelection(question: string, text: string): string {
-  return `${question.trim() || ASKS[0].ask}${SELECTED}${text}`;
+  const asked = question.trim();
+  return `${asked === REPLY.trim() ? HOLDING_REPLY : asked || ASKS[0].ask}${SELECTED}${text}`;
 }
 
 /** The id in "/?ask=<id>", which the Mac's Ask Shadow menu item opens. */

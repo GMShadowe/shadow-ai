@@ -8,12 +8,13 @@ interface SelectionCardProps {
   error: string | null;
   disabled: boolean;
   onAsk: (question: string) => void;
+  onStart: (question: string) => void;
   onDismiss: () => void;
 }
 
 /* What was selected in another app, under the prompt bar where the starters
    sit: pick what to do with it, or type a question about it above. */
-export default function SelectionCard({ selection, error, disabled, onAsk, onDismiss }: SelectionCardProps) {
+export default function SelectionCard({ selection, error, disabled, onAsk, onStart, onDismiss }: SelectionCardProps) {
   return (
     <section aria-label="Selected text" className="animate-rise mx-auto mt-5 max-w-[48rem] rounded-2xl border border-line bg-panel p-3.5">
       <div className="flex items-center justify-between gap-3">
@@ -35,7 +36,7 @@ export default function SelectionCard({ selection, error, disabled, onAsk, onDis
                 key={a.label}
                 type="button"
                 disabled={disabled}
-                onClick={() => onAsk(a.ask)}
+                onClick={() => (a.finish ? onStart : onAsk)(a.ask)}
                 className="rounded-lg border border-line px-3 py-2 text-left transition-[background-color,border-color,scale] duration-150 ease-smooth enabled:hover:border-ink/25 enabled:hover:bg-ink/[0.03] enabled:active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <span className="block text-[13px] font-medium text-ink">{a.label}</span>

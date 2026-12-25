@@ -92,8 +92,11 @@ test("text selected in another app is asked about from the page it opens", async
   await expect(page.getByText("Meet at noon.")).toBeVisible();
   await expect(page).toHaveURL("/");
   await page.getByRole("button", { name: /^Reply/ }).click();
+  await expect(page.locator("textarea")).toBeFocused();
+  await page.keyboard.type("yes, see you there");
+  await page.keyboard.press("Enter");
 
   await expect.poll(() => brain.sent.length).toBe(1);
-  expect(brain.sent[0].message).toBe("Write a reply to this that I can send.\n\n[Selected text]\nMeet at noon.");
+  expect(brain.sent[0].message).toBe("Write a reply saying yes, see you there\n\n[Selected text]\nMeet at noon.");
   await expect(page.getByLabel("Selected text", { exact: true })).toBeHidden();
 });
