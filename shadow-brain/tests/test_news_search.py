@@ -49,3 +49,19 @@ def test_other_queries_skip_the_news_index(monkeypatch):
     use_fake(monkeypatch, [])
     web.web_search("what are CRDTs")
     assert FakeDDGS.calls == ["text"]
+
+
+def test_a_whole_sentence_is_searched_again_by_its_subject(monkeypatch):
+    asked = []
+
+    class Index:
+        def news(self, query, max_results=5):
+            asked.append(query)
+            if len(asked) == 1:
+                raise RuntimeError("No results found.")
+            return [{"title": "Test passed", "url": "https://news.example/2", "body": "", "date": "2026-12-21"}]
+
+    monkeypatch.setattr(ddgs, "DDGS", Index)
+    out = web.web_search("the web for the latest news about isro give me 3 short points.")
+    assert asked[1:] == ["isro news"]
+    assert "Test passed" in out

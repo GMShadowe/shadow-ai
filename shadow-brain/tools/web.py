@@ -14,17 +14,24 @@ OFFLINE = ("Blocked: offline mode is on, so nothing may leave this computer. "
 
 
 NEWS_RE = re.compile(r"\b(news|headlines?)\b", re.I)
+NEWS_SUBJECT_RE = re.compile(r"\b(?:news|headlines?)\s+(?:about|on|for|from|in)\s+(.+?)"
+                             r"(?=\s+(?:and|then|give|tell|show|write|summari[sz]e|in \d+|with \d+)\b|[,.;?!]|$)", re.I)
 
 
 def _news(query: str) -> list[dict]:
     """Dated articles, in the same shape as a text result. Empty on failure,
-    so a news search falls back to the ordinary one."""
+    so a news search falls back to the ordinary one. The news index finds
+    nothing for a whole sentence, so its subject alone is tried second."""
     from ddgs import DDGS
-    try:
-        found = DDGS().news(query, max_results=5) or []
-    except Exception as e:
-        print(f"[web] news search failed, using a normal search: {e}")
-        return []
+    subject = NEWS_SUBJECT_RE.search(query)
+    found = []
+    for wanted in dict.fromkeys([query, f"{subject.group(1)} news" if subject else query]):
+        try:
+            found = DDGS().news(wanted, max_results=5) or []
+        except Exception as e:
+            print(f"[web] news search for {wanted!r} failed: {e}")
+        if found:
+            break
     out = []
     for r in found:
         when = (r.get("date") or "")[:10]
