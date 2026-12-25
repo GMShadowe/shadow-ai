@@ -177,6 +177,7 @@ export default function MessageList({
 }: MessageListProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
+  const lastTop = useRef(0);
   // Scrolled up to read: offer the way back, and say if the reply grew meanwhile.
   const [away, setAway] = useState(false);
   const pill = useExit(away);
@@ -231,7 +232,10 @@ export default function MessageList({
   function handleScroll() {
     const el = scrollRef.current;
     if (!el) return;
-    stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    // Only scrolling up lets go: a reply that grows by a card also leaves the bottom behind.
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 120) stickToBottom.current = true;
+    else if (el.scrollTop < lastTop.current) stickToBottom.current = false;
+    lastTop.current = el.scrollTop;
     setAway(!stickToBottom.current);
     if (stickToBottom.current) setUnseen(false);
     measure();
