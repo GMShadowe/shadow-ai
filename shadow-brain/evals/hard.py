@@ -608,7 +608,7 @@ def prepare(job: dict, workspace: str) -> None:
         reminders.remind(**r)
 
 
-def play(job: dict, aid: str, workspace: str, tier: str) -> Done:
+def play(job: dict, aid: str, workspace: str, tier: str, effort: str) -> Done:
     import permissions
     import routines
     from memory.short_term import ShortTermMemory
@@ -616,7 +616,7 @@ def play(job: dict, aid: str, workspace: str, tier: str) -> Done:
     memory, replies, trace = ShortTermMemory(), [], []
     for said in job["turns"]:
         done = {}
-        for event in stream_turn(said, memory, tier, "medium", [], None, aid):
+        for event in stream_turn(said, memory, tier, effort, [], None, aid):
             if event["type"] == "permission":
                 permissions.resolve(event["id"], "allow" if event["name"] in APPROVED else "deny")
             elif event["type"] == "done":
@@ -650,13 +650,14 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--runs", type=int, default=2)
     parser.add_argument("--tier", default="default")
+    parser.add_argument("--effort", default="medium")
     parser.add_argument("--only", nargs="*")
     parser.add_argument("--verify", action="store_true")
     args = parser.parse_args()
     root = tempfile.mkdtemp(prefix="shadow-eval-", dir=os.path.expanduser("~"))
     jobs, report = [t for t in TASKS if not args.only or t["id"] in args.only], []
     try:
-        aid = run.setup(root, args.tier, "medium")
+        aid = run.setup(root, args.tier, args.effort)
         import settings
         workspace = settings.get_settings()["workspace"]
         settings.update_settings({"offline": True})
@@ -669,7 +670,7 @@ def main() -> int:
                 prepare(job, workspace)
                 started = time.time()
                 try:
-                    done = play(job, aid, workspace, args.tier)
+                    done = play(job, aid, workspace, args.tier, args.effort)
                     out = {"failed": job["check"](done), "replies": done.replies, "trace": [{**t, "result": t["result"][:600]} for t in done.trace]}
                 except Exception as e:
                     out = {"failed": [f"crashed: {type(e).__name__}: {e}"], "replies": [], "trace": []}
@@ -689,7 +690,7 @@ def main() -> int:
     print(f"SCORE {sum(j['passed'] for j in report)}/{total}, every run right on {sum(j['passed'] == args.runs for j in report)} of {len(report)} jobs")
     path = os.path.join(RESULTS, f"{datetime.now():%Y-%m-%d-%H%M}-hard.json")
     with open(path, "w", encoding="utf-8") as f:
-        json.dump({"tier": args.tier, "runs": args.runs, "jobs": report}, f, indent=1)
+        json.dump({"tier": args.tier, "effort": args.effort, "runs": args.runs, "jobs": report}, f, indent=1)
     print(f"Saved {path}")
     return 0
 
