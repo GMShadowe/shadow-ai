@@ -18,7 +18,7 @@ from memory.short_term import ShortTermMemory
 from memory import chat_notes, long_term, recent, saver
 from tools.registry import SESSION_KEY, call_tool, get_schemas
 from tools.web import AUTO_READ_TRIES, failed_page, readable_urls
-from config import load_tier_config, max_steps, EFFORT_STEPS, default_effort, get_workspace
+from config import load_tier_config, max_steps, EFFORT_STEPS, THINK_TOKENS, default_effort, get_workspace
 from assistants import active_id, get_profile
 from tools.state import MAC_ONLY_TOOLS, PRIVATE_TOOLS, OUTBOUND_TOOLS, UNTRUSTED_TOOLS, offline, tool_state
 from settings import get_settings
@@ -715,10 +715,11 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     if gated:
         print(f"[tools] web content possible this turn, so these ask first: {', '.join(gated)}")
 
-    steps = max_steps(effort, shell="run_command" in allowed)
+    paid = tier_cfg.get("kind") == "byok"
+    steps = max_steps(effort, paid)
     # Carrying out a plan is the big job it was written for.
     if not plan_first and "plan" in allowed and unfinished(memory.session):
-        steps = max(steps, max_steps("high", shell="run_command" in allowed))
+        steps = max(steps, max_steps("high", paid))
     cooling = cool.on()
     yield {"type": "route", "route": route_label, "router": decision,
            "model": tier_cfg["label"], "effort": effort,
@@ -979,11 +980,15 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
         yield {"type": "status", "text": "Loading the model"}
     if tier_cfg.get("kind") != "byok":
         memory.session["last_request"] = {"model": tier_cfg["base_model"], "stable": stable, "tools": list(allowed)}
+    think = THINK_TOKENS.get(effort, 0) if not paid else 0
+    if think and not providers.can_think(tier_cfg["base_model"]):
+        think = 0
     timing.model_start()
     for event in stream_model(working, allowed or None, steps,
                               merge_temperature(adapters), tier_cfg["base_model"], ask,
                               tier_cfg if tier_cfg.get("custom") else None, aid,
-                              question=user_message, session=memory.session, planning=plan_first):
+                              question=user_message, session=memory.session, planning=plan_first,
+                              think_tokens=think):
         kind = event["type"]
         if kind == "stats":
             timing.add_step(event)

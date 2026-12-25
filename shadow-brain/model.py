@@ -27,8 +27,14 @@ NUM_CTX = providers.NUM_CTX
 # over and over still ends.
 FREE_PLAN_STEPS = 4
 
+# This many steps in a row that repeat an earlier call and get the same answer
+# mean the model is going in circles.
+STUCK_STEPS = 3
+# Asking again is how a running task is waited for.
+MAY_REPEAT = {"task_output"}
+
 OUT_OF_STEPS = (
-    "You have used all your tool steps for this request. Without calling any tools, "
+    "You have to stop using tools now. Without calling any, "
     "briefly and honestly tell the user what you did, what worked, what didn't, "
     "and what they could ask you to do next."
 )
@@ -157,7 +163,7 @@ def looks_only(name: str, args: dict, allowed: set[str], cwd: str | None = None)
     return is_read_only(args.get("command", ""), cwd)
 
 
-def _chat_stream(model, messages, schemas, temperature, provider=None):
+def _chat_stream(model, messages, schemas, temperature, provider=None, think=False):
     """One call, two possible destinations.
 
     Ollama defaults to a 4K context on most machines, which images and
@@ -166,7 +172,7 @@ def _chat_stream(model, messages, schemas, temperature, provider=None):
     """
     if provider and provider.get("kind") == "byok":
         return providers.openai_stream(provider, messages, schemas, temperature)
-    return providers.ollama_stream(model, messages, schemas, temperature)
+    return providers.ollama_stream(model, messages, schemas, temperature, think)
 
 
 def parse_arguments(raw) -> tuple[dict, str | None]:
@@ -229,10 +235,12 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                  max_steps: int = 6, temperature: float | None = None,
                  model_name: str | None = None, ask_tools: list[str] | None = None,
                  provider: dict | None = None, aid: str | None = None,
-                 question: dict | None = None, session: dict | None = None, planning: bool = False):
+                 question: dict | None = None, session: dict | None = None, planning: bool = False,
+                 think_tokens: int = 0):
     """planning: a plan-mode turn, which ends with a plan and a question on
     purpose, so neither "carry on with your plan" nor "you said you'd do it"
-    applies."""
+    applies. think_tokens: how long the model may think before each step, 0 for
+    not at all."""
     model = model_name or MODEL_NAME
     allowed = set(tool_names or [])
     ask = set(ask_tools or [])
@@ -261,15 +269,24 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
 
     steps_left = max_steps
     free_plans = FREE_PLAN_STEPS
+    tried: set[tuple] = set()
+    repeats = 0
     while steps_left > 0:
         steps_left -= 1
         content = ""
+        thought = ""
         tool_calls = []
         # Tool results pile up as the turn goes on, so this runs every step,
         # not just once on the way in.
-        messages, _ = context.fit(messages, NUM_CTX, schemas, where="step", pin=question)
-        for chunk in _chat_stream(model, messages, schemas, temperature, provider):
+        messages, _ = context.fit(messages, NUM_CTX, schemas, context.RESERVE_TOKENS + think_tokens, where="step", pin=question)
+        for chunk in _chat_stream(model, messages, schemas, temperature, provider, think=bool(think_tokens)):
             msg = chunk.message
+            if getattr(msg, "thinking", None):
+                thought += msg.thinking
+                # Sent for every piece, because a turn can only be stopped at an event.
+                yield {"type": "status", "text": "Thinking it through"}
+                if len(thought) > think_tokens * context.CHARS_PER_TOKEN:
+                    break
             if msg.content:
                 content += msg.content
                 yield {"type": "token", "text": msg.content}
@@ -284,6 +301,12 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                        "host": provider.get("host", "")}
             if getattr(chunk, "done", False):
                 yield step_stats(chunk)
+
+        if thought and not content and not tool_calls and len(thought) > think_tokens * context.CHARS_PER_TOKEN:
+            print(f"[model] still thinking after {think_tokens} tokens, answering without it")
+            think_tokens = 0
+            steps_left += 1
+            continue
 
         if not tool_calls:
             if content.strip() and not ran_tool and not honesty_checked and claims_action(content):
@@ -324,7 +347,8 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
             yield {"type": "final", "text": EMPTY_FALLBACK}
             return
 
-        messages.append({"role": "assistant", "content": content, "tool_calls": tool_calls})
+        messages.append({"role": "assistant", "content": content, "tool_calls": tool_calls,
+                         **({"thinking": thought} if thought else {})})
         ran_tool = True
         for call in tool_calls:
             name = call.function.name
@@ -394,6 +418,14 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
             free_plans -= 1
             steps_left += 1
 
+        step = {(c.function.name, str(c.function.arguments), m["content"])
+                for c, m in zip(tool_calls, messages[-len(tool_calls):])}
+        repeats = repeats + 1 if step <= tried and not any(c.function.name in MAY_REPEAT for c in tool_calls) else 0
+        tried |= step
+        if repeats >= STUCK_STEPS:
+            print(f"[model] {repeats} steps in a row changed nothing, stopping: {tool_calls[0].function.name}")
+            break
+
         # Cool mode: a short rest between steps, so a long task doesn't run
         # the chip flat out from start to finish.
         rest = cool.pause()
@@ -409,7 +441,7 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
 
     # Out of steps: one last pass with no tools, so the model explains honestly.
     yield {"type": "tool_start", "name": "out_of_steps", "args": {"limit": max_steps}}
-    yield {"type": "tool_end", "name": "out_of_steps", "result": "Step budget used up."}
+    yield {"type": "tool_end", "name": "out_of_steps", "result": "It kept repeating the same step." if repeats >= STUCK_STEPS else "Step budget used up."}
     messages.append({"role": "user", "content": OUT_OF_STEPS})
     content = ""
     messages, _ = context.fit(messages, NUM_CTX, None, where="final pass", pin=question)

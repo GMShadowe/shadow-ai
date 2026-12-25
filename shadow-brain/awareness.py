@@ -9,7 +9,7 @@ import time
 from datetime import datetime
 
 from assistants import get_profile
-from config import load_tier_config, EFFORT_STEPS, get_workspace, max_steps
+from config import load_tier_config, EFFORT_STEPS, get_workspace
 from settings import get_settings
 from memory import long_term
 from tools.state import UNTRUSTED_TOOLS, offline, tool_state
@@ -219,8 +219,7 @@ def turn_facts(effort: str | None = None, allowed: list[str] | None = None,
         print(f"[memory] couldn't count memories: {e}")
 
     if effort:
-        steps = max_steps(effort, shell="run_command" in (allowed or []))
-        lines.append(f"Effort is set to {effort}: you can take up to {steps} tool steps this turn.")
+        lines.append(f"Effort is set to {effort}. Take the tool steps the job needs, and answer once it is done.")
     return "\n".join(lines)
 
 

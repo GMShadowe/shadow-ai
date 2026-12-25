@@ -13,7 +13,8 @@ order of what is cheapest to lose:
   2. the current user message and any images      never touched (pinned by
      the caller, because a nudge or an out-of-steps note can arrive after it)
   3. the last few messages                        never dropped
-  4. bulky tool results in older turns            trimmed first
+  4. what the model thought before older steps,
+     then bulky tool results in older turns       trimmed first
   5. bulky tool arguments in older turns          then trimmed
   6. older turns                                  dropped last
 
@@ -69,6 +70,7 @@ def estimate_message(message: dict) -> int:
     """Rough token cost of one message, images and tool calls included."""
     total = MESSAGE_OVERHEAD + len(message.get("content") or "") // CHARS_PER_TOKEN
     total += len(message.get("images") or []) * IMAGE_TOKENS
+    total += len(message.get("thinking") or "") // CHARS_PER_TOKEN
     for call in message.get("tool_calls") or []:
         # Tool calls reach the model as JSON. Measure the name and arguments
         # themselves: dumping the call object would measure its repr instead,
@@ -165,7 +167,18 @@ def fit(messages: list[dict], limit: int, schemas: list[dict] | None = None,
 
     out = list(messages)
     keep = _protected(out, pin)
-    trimmed_results = trimmed_args = dropped = 0
+    trimmed_results = trimmed_args = dropped = forgotten = 0
+
+    for i, m in enumerate(out):
+        if total <= budget:
+            break
+        if i in keep or not m.get("thinking"):
+            continue
+        out[i] = {k: v for k, v in m.items() if k != "thinking"}
+        new_cost = estimate_message(out[i])
+        total += new_cost - costs[i]
+        costs[i] = new_cost
+        forgotten += 1
 
     # Stage 1: bulky tool results in older messages, oldest first.
     for i, m in enumerate(out):
@@ -250,6 +263,8 @@ def fit(messages: list[dict], limit: int, schemas: list[dict] | None = None,
     }
 
     parts = []
+    if forgotten:
+        parts.append(f"dropped the thinking of {forgotten} step(s)")
     if trimmed_results:
         parts.append(f"trimmed {trimmed_results} tool result(s)")
     if trimmed_args:

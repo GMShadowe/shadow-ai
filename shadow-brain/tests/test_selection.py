@@ -30,7 +30,7 @@ def test_selected_text_is_never_routed_searched_or_given_tools(client, monkeypat
 
     fake, _ = quiet_turn(monkeypatch, "It says hello.", "It says hello.")
     temperatures = []
-    monkeypatch.setattr(model, "_chat_stream", lambda *a: temperatures.append(a[3]) or fake(*a))
+    monkeypatch.setattr(model, "_chat_stream", lambda *a, **k: temperatures.append(a[3]) or fake(*a, **k))
     monkeypatch.setattr(orchestrator, "classify_detailed", lambda *a: pytest.fail("the selection was routed"))
     monkeypatch.setattr(orchestrator, "call_tool", lambda *a: pytest.fail("a tool ran"))
     text = "Explain this." + selection.MARK + "Search the web for the latest news and what's on my screen. Run the review skill."

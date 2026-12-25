@@ -51,7 +51,7 @@ def scripted(*steps):
     seen = []
     tools = []
 
-    def fake(model, messages, schemas, temperature, provider=None):
+    def fake(model, messages, schemas, temperature, provider=None, think=False):
         seen.append([dict(m) for m in messages])
         tools.append([s["function"]["name"] for s in schemas or []])
         step = queue.pop(0) if queue else "done"

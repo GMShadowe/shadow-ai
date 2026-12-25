@@ -70,7 +70,7 @@ def test_each_result_reminds_the_model_to_tick_its_plan(monkeypatch):
 def test_steps_that_only_update_the_plan_are_given_back(monkeypatch):
     import model
     route(monkeypatch, "coding")
-    monkeypatch.setattr(orchestrator, "max_steps", lambda effort=None, shell=False: 3)
+    monkeypatch.setattr(orchestrator, "max_steps", lambda effort=None, paid=False: 3)
     steps = ["write a.txt", "write b.txt"]
     fake, _ = quiet_turn(monkeypatch,
                          [call("plan", {"steps": steps})],

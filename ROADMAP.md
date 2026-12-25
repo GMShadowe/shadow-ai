@@ -9,7 +9,7 @@ Don't reorder without asking Ayaan.
 - Laya router with confidence thresholds, blending, explicit overrides
 - 20 tools with danger levels and per-tool on/ask/off state
 - Permission flow for "ask" tools (approve in chat, with Always allow)
-- Three model tiers + five effort levels (3/6/12/20/32 tool steps)
+- Three model tiers + five effort levels (High and up think before each step)
 - Vision (images via the base models, no separate vision model needed)
 - Saved chats in SQLite, per assistant
 - Long-term memory: embeddings, retrieval, explicit + auto save, full UI

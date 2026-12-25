@@ -11,7 +11,7 @@ does it also leave some of the processor free.
 
 import platform
 
-STEP_CAP = 12
+STEP_CAP = 40
 STEP_PAUSE_SECONDS = 1.5
 QUIET_SECONDS = 120
 KEEP_ALIVE = "10m"
