@@ -20,6 +20,10 @@ psutil==7.2.2
 icalendar==7.3.2
 recurring-ical-events==3.8.2
 
+# Reading PDFs (tools/documents.py). Word, Excel and PowerPoint need only the
+# standard library.
+pypdf==7.4.2
+
 # Watching videos (tools/video.py): decoding, metadata and the soundtrack.
 # faster-whisper pulls it in too; pinned here because Shadow uses it directly.
 # The frames are seen by qwen3.5:2b through Ollama, downloaded in setup.

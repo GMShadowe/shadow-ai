@@ -5,8 +5,11 @@ import fnmatch
 import os
 import shutil
 import time
+import unicodedata
 import uuid
+
 from config import get_workspace
+from tools import documents
 
 SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__"}
 
@@ -97,20 +100,35 @@ def _line_number(value, name: str) -> int | None | str:
     return max(1, number)
 
 
-def read_file(path: str, start_line=None, end_line=None) -> str:
+def _text_of(full: str) -> str:
+    """A file as text, a PDF or Word file included. Raises DocumentError."""
+    if documents.is_document(full):
+        return documents.read(full)
+    with open(full, "rb") as f:
+        if b"\0" in f.read(8192):
+            raise documents.DocumentError("it isn't text or a kind of document Shadow can read")
+    with open(full, "r", encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
+def read_file(path: str, start_line=None, end_line=None, limit: int = READ_LIMIT) -> str:
     """A small file comes back whole. A big one, or a range, comes back with a
     header saying which lines these are - never numbered line by line, since
     a small model copies the numbers into edit_file and the edit misses."""
     full = _readable_path(path)
+    if os.path.isdir(full):
+        return f"{path} is a folder. What's in it:\n{list_dir(path)}"
     if not os.path.isfile(full):
         return f"Error: file '{path}' does not exist."
-    with open(full, "r", encoding="utf-8", errors="replace") as f:
-        content = f.read()
+    try:
+        content = _text_of(full)
+    except documents.DocumentError as e:
+        return f"Error: couldn't read '{path}': {e}."
     start, end = _line_number(start_line, "start_line"), _line_number(end_line, "end_line")
     for value in (start, end):
         if isinstance(value, str):
             return value
-    if start is None and end is None and len(content) <= READ_LIMIT:
+    if start is None and end is None and len(content) <= limit:
         return content
     lines = content.splitlines(keepends=True)
     total = len(lines)
@@ -122,7 +140,7 @@ def read_file(path: str, start_line=None, end_line=None) -> str:
         return "Error: end_line comes before start_line."
     shown, size = [], 0
     for line in lines[first - 1:last]:
-        if size + len(line) > READ_LIMIT and shown:
+        if size + len(line) > limit and shown:
             break
         shown.append(line)
         size += len(line)
@@ -137,6 +155,11 @@ def write_file(path: str, content: str) -> str:
     full = _safe_path(path)
     if os.path.isdir(full):
         return f"Error: '{path}' is a folder, not a file."
+    if documents.extension(full) in documents.WRITABLE:
+        return _write_document(path, full, content)
+    if documents.extension(full) in documents.NOT_TEXT:
+        return (f"Error: write_file can't make a {documents.extension(full)} file. It makes text files, "
+                ".docx, .pdf and .xlsx.")
     note = ""
     if os.path.isfile(full):
         unchanged = False
@@ -152,10 +175,33 @@ def write_file(path: str, content: str) -> str:
     return f"Wrote {len(content)} characters to {path}.{note}"
 
 
+def _write_document(path: str, full: str, content: str) -> str:
+    note = ""
+    if os.path.isfile(full):
+        if not documents.made_by_shadow(full):
+            stem, ext = os.path.splitext(path)
+            return (f"Error: '{path}' was made in another app, and writing over it would lose its layout and pictures. "
+                    f"Nothing was changed. Write the new version beside it, as '{stem} (Shadow){ext}'.")
+        note = _backup(full)
+    try:
+        data = documents.make(full, content)
+    except documents.DocumentError as e:
+        return f"Error: couldn't make '{path}': {e}."
+    os.makedirs(os.path.dirname(full), exist_ok=True)
+    part = f"{full}.{uuid.uuid4().hex[:6]}.part"
+    with open(part, "wb") as f:
+        f.write(data)
+    os.replace(part, full)
+    return f"Wrote {path}, a real {documents.KINDS[documents.extension(full)]} made from your text.{note}"
+
+
 def edit_file(path: str, find: str, replace: str) -> str:
     full = _safe_path(path)
     if not os.path.isfile(full):
         return f"Error: file '{path}' does not exist."
+    if documents.extension(full) in documents.NOT_TEXT:
+        return (f"Error: edit_file only changes text files. For '{path}', read it with read_file, then write the whole "
+                "changed version with write_file.")
     with open(full, "r", encoding="utf-8") as f:
         content = f.read()
 
@@ -171,6 +217,20 @@ def edit_file(path: str, find: str, replace: str) -> str:
     return f"Edited {path}: replaced 1 occurrence.{note}"
 
 
+LISTED = 120
+
+
+def _size(full: str) -> str:
+    try:
+        size = os.path.getsize(full)
+    except OSError:
+        return ""
+    for unit in ("bytes", "KB", "MB"):
+        if size < 1024 or unit == "MB":
+            return f"  ({size:.0f} {unit})" if unit == "bytes" or size >= 10 else f"  ({size:.1f} {unit})"
+        size /= 1024
+
+
 def list_dir(path: str = ".") -> str:
     full = _readable_path(path)
     if not os.path.isdir(full):
@@ -178,26 +238,54 @@ def list_dir(path: str = ".") -> str:
     entries = sorted(os.listdir(full))
     if not entries:
         return "(empty folder)"
-    lines = []
-    for name in entries:
-        kind = "dir " if os.path.isdir(os.path.join(full, name)) else "file"
-        lines.append(f"[{kind}] {name}")
+    lines, room = [], LISTED
+    for name in entries[:LISTED]:
+        inside = os.path.join(full, name)
+        if not os.path.isdir(inside):
+            lines.append(f"[file] {name}{_size(inside)}")
+            continue
+        below = [] if name in SKIP_DIRS or name.startswith(".") else sorted(_walk(inside))
+        lines.append(f"[dir ] {name}" + (f"  ({len(below)} files)" if below else ""))
+        # A small folder's files are listed too, so one look is enough.
+        if below and len(below) <= room - len(entries):
+            lines += [f"[file] {os.path.relpath(f, full)}{_size(f)}" for f in below]
+            room -= len(below)
+    if len(entries) > LISTED:
+        lines.append(f"...[{len(entries) - LISTED} more]")
     return "\n".join(lines)
 
 
 def find_files(pattern: str) -> str:
+    """Files and folders by name; a folder ends in /. A plain word matches
+    anywhere in a name, since a small model leaves the wildcards out."""
     root = get_workspace()
-    matches = []
-    for full in _walk(root):
-        if fnmatch.fnmatch(os.path.basename(full).lower(), pattern.lower()):
-            matches.append(os.path.relpath(full, root))
-            if len(matches) >= 100:
-                matches.append("...[more results cut off]")
-                break
-    return "\n".join(matches) if matches else f"No files matched '{pattern}'."
+    wanted = _fold(pattern)
+    exact = wanted.strip("/")
+    loose = exact if any(c in exact for c in "*?[") else f"*{exact}*"
+    everything = [(os.path.relpath(f, root), _fold(os.path.basename(f))) for f in _walk(root)]
+    folders = {os.path.dirname(rel) for rel, _ in everything}
+    folders |= {parent for d in folders for parent in _parents(d)}
+    everything += [(d + "/", _fold(os.path.basename(d))) for d in folders if d]
+    matches = ([rel for rel, name in everything if fnmatch.fnmatch(name, exact)]
+               or [rel for rel, name in everything if fnmatch.fnmatch(name, loose)])
+    if not matches:
+        return f"No files or folders matched '{pattern}'."
+    return "\n".join(sorted(matches)[:100] + (["...[more results cut off]"] if len(matches) > 100 else []))
+
+
+def _fold(name: str) -> str:
+    # A Mac can store "é" as two characters, which then never matches a typed one.
+    return unicodedata.normalize("NFC", name).lower()
+
+
+def _parents(folder: str):
+    while folder := os.path.dirname(folder):
+        yield folder
 
 
 CONTEXT_UNDER = 10
+# shortcut: later documents go unsearched in a huge folder; keep an index if that comes up.
+SEARCHED_DOCUMENTS = 100
 
 
 def search_text(query: str, path: str = ".") -> str:
@@ -207,14 +295,21 @@ def search_text(query: str, path: str = ".") -> str:
     root = get_workspace()
     start = _safe_path(path)
     needle = query.lower()
+    opened = 0
     hits: list[tuple[str, list[str], int]] = []
     for full in _walk(start):
         try:
-            if os.path.getsize(full) > 1_000_000:
+            if documents.is_document(full):
+                if documents.extension(full) in documents.PICTURES or opened >= SEARCHED_DOCUMENTS:
+                    continue
+                opened += 1
+                lines = documents.read(full).splitlines()
+            elif os.path.getsize(full) > 1_000_000:
                 continue
-            with open(full, "r", encoding="utf-8", errors="ignore") as f:
-                lines = f.read().splitlines()
-        except OSError:
+            else:
+                with open(full, "r", encoding="utf-8", errors="ignore") as f:
+                    lines = f.read().splitlines()
+        except (OSError, documents.DocumentError):
             continue
         rel = os.path.relpath(full, root)
         for i, line in enumerate(lines, start=1):
