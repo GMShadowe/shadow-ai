@@ -63,6 +63,9 @@ class Chunk:
 # ---- Ollama -----------------------------------------------------------------
 
 NUM_CTX = 16384
+# Qwen 3.5 ships with 1.5, which pushes it off words it has to repeat: a
+# variable name, a file path, the figure a tool just returned.
+QWEN_PRESENCE_PENALTY = 1.2
 KEEP_ALIVE = "30m"
 # Long enough for a slow machine to read a full 16K prompt, or for a model
 # to write a whole file into one tool call, both of which send nothing.
@@ -96,16 +99,18 @@ def keep_alive() -> str:
 
 
 def ollama_chat(model: str, messages: list[dict], schemas=None, temperature: float | None = None,
-                stream: bool = False, fmt: dict | None = None, warming: bool = False):
+                stream: bool = False, fmt: dict | None = None, warming: bool = False, think: bool = False):
     """fmt is a JSON schema the reply must follow (Ollama's structured output).
     warming reads the messages and writes one token, so the next real request
     that starts the same way finds them already read."""
     if not warming:
         _wait_for_preload(model)
     options = ollama_options(temperature)
+    if model.startswith("qwen3.5"):
+        options["presence_penalty"] = QWEN_PRESENCE_PENALTY
     if warming:
         options["num_predict"] = 1
-    kwargs = {"model": model, "messages": messages, "think": False, "stream": stream,
+    kwargs = {"model": model, "messages": messages, "think": think, "stream": stream,
               "options": options, "keep_alive": keep_alive()}
     if schemas:
         kwargs["tools"] = schemas
@@ -222,8 +227,22 @@ def _load(model: str, start: tuple[list[dict], list[dict] | None] | None) -> Non
             _preloading.pop(model).set()
 
 
-def ollama_stream(model: str, messages: list[dict], schemas, temperature, num_ctx: int = NUM_CTX):
-    return ollama_chat(model, messages, schemas, temperature, stream=True)
+def ollama_stream(model: str, messages: list[dict], schemas, temperature, think: bool = False):
+    return ollama_chat(model, messages, schemas, temperature, stream=True, think=think)
+
+
+_thinkers: dict[str, bool] = {}
+
+
+def can_think(model: str) -> bool:
+    """Ollama refuses the whole request when a model that can't think is asked to."""
+    if model not in _thinkers:
+        try:
+            _thinkers[model] = "thinking" in (ollama_client().show(model).capabilities or [])
+        except Exception as e:
+            print(f"[model] couldn't ask Ollama whether {model} can think, so it won't: {type(e).__name__}: {e}")
+            return False
+    return _thinkers[model]
 
 
 # ---- OpenAI-compatible ------------------------------------------------------
