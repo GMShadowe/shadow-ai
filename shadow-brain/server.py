@@ -37,6 +37,7 @@ import export
 import preview
 import feedback
 import privacy
+import review
 import routines
 import selection
 import settings
@@ -1369,6 +1370,7 @@ def privacy_report():
 def clear_chats():
     removed = storage.delete_all_conversations()
     recent.forget(assistants.active_id())
+    review.forget(assistants.active_id())
     _clear_sessions()
     return {"ok": True, "removed": removed}
 
@@ -1517,6 +1519,7 @@ def rename_conversation(cid: str, body: RenameRequest):
 def delete_conversation(cid: str):
     storage.delete_conversation(cid)
     recent.forget_chat(assistants.active_id(), cid)
+    review.forget_chat(assistants.active_id(), cid)
     _drop_session(cid)
     return {"ok": True}
 
@@ -1874,9 +1877,47 @@ def save_quiz_answers(mid: str, body: QuizAnswers):
     if len(body.answers) > len(questions) or any(
             a is not None and not 0 <= a < len(q["options"]) for a, q in zip(body.answers, questions)):
         raise HTTPException(status_code=400, detail="Those answers don't fit this quiz.")
-    saved = {**(message["meta"].get("quiz") or {}), str(body.index): body.answers}
+    quiz = message["meta"].get("quiz") or {}
+    before = quiz.get(str(body.index)) or []
+    saved = {**quiz, str(body.index): body.answers}
     storage.update_message(mid, meta_patch={"quiz": saved})
+    # The card sends every pick so far each time; only the new ones count.
+    wrong = [q for i, (a, q) in enumerate(zip(body.answers, questions))
+             if a is not None and a != q["answer"] and (i >= len(before) or before[i] is None)]
+    try:
+        review.missed(assistants.active_id(), message["conversation_id"], wrong,
+                      str((call.get("args") or {}).get("source") or "")[:120])
+    except (review.ReviewError, OSError) as e:
+        print(f"[review] couldn't keep the missed questions: {e}")
     return {"ok": True, "quiz": saved}
+
+
+class ReviewAnswer(BaseModel):
+    picked: int
+
+
+@app.get("/review")
+def get_review():
+    try:
+        return review.due(assistants.active_id())
+    except review.ReviewError as e:
+        raise HTTPException(status_code=500, detail=str(e)) from e
+
+
+@app.post("/review/{qid}")
+def answer_review(qid: str, body: ReviewAnswer):
+    try:
+        return review.answer(assistants.active_id(), qid, body.picked)
+    except review.ReviewError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@app.delete("/review/{qid}")
+def remove_review(qid: str):
+    try:
+        return {"ok": review.remove(assistants.active_id(), qid)}
+    except review.ReviewError as e:
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 def _changed_reply(mid: str) -> dict:

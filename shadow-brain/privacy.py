@@ -331,6 +331,7 @@ def storage(log_path: str) -> list[dict]:
     """The files Shadow keeps, with their real sizes."""
     from memory import long_term
 
+    import review
     from tools import files
 
     images_bytes, images_count = _dir_size(images_dir())
@@ -348,6 +349,9 @@ def storage(log_path: str) -> list[dict]:
         {"id": "recent", "label": "Your last chats", "path": recent._path(aid),
          "bytes": _size(recent._path(aid)),
          "detail": f"{len(recent.load(aid))} short summary(ies), so a new chat knows what you were doing."},
+        {"id": "review", "label": "Quiz questions to go over", "path": review.path(aid),
+         "bytes": _size(review.path(aid)),
+         "detail": "The ones you got wrong. Deleted with the chat they came from."},
         _notes_row(),
         _people_row(aid),
         {"id": "routines", "label": "Routines", "path": routines.PATH, "bytes": _size(routines.PATH),
