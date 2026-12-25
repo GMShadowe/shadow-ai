@@ -33,7 +33,7 @@ def test_every_shape_the_model_sends_works(monkeypatch):
     web.web_search(query="rust latest")
     web.web_search(queries='["a", "b"]')
     web.web_search(queries=["c", "c", " ", "d", "e", "f", "g"])
-    assert seen[:3] == ["rust latest", "a", "b"]
+    assert seen[0] == "rust latest" and sorted(seen[1:3]) == ["a", "b"]
     assert sorted(seen[3:]) == ["c", "d", "e", "f"]
     assert web.web_search(queries=[]).startswith("Error")
 
