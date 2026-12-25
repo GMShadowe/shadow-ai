@@ -22,6 +22,7 @@ import time
 from datetime import date, datetime, timedelta
 
 import run
+import config
 from run import RESULTS
 
 APPROVED = {"write_file", "edit_file", "move_file", "delete_file", "delete_dir", "run_command", "remind",
@@ -690,7 +691,8 @@ def main() -> int:
     print(f"SCORE {sum(j['passed'] for j in report)}/{total}, every run right on {sum(j['passed'] == args.runs for j in report)} of {len(report)} jobs")
     path = os.path.join(RESULTS, f"{datetime.now():%Y-%m-%d-%H%M}-hard.json")
     with open(path, "w", encoding="utf-8") as f:
-        json.dump({"tier": args.tier, "effort": args.effort, "runs": args.runs, "jobs": report}, f, indent=1)
+        json.dump({"tier": args.tier, "effort": args.effort, "steps": config.max_steps(args.effort),
+                   "thinks": args.effort in config.THINK_TOKENS, "runs": args.runs, "jobs": report}, f, indent=1)
     print(f"Saved {path}")
     return 0
 
