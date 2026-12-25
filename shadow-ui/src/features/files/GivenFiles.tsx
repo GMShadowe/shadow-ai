@@ -66,9 +66,11 @@ function FileCard({ path }: { path: string }) {
   );
 }
 
-/* The files a reply made or was asked for, as things to open and keep. */
-export default function GivenFiles({ tools }: { tools: ToolEntry[] }) {
-  const { paths, more } = givenFiles(tools);
+/* The files a reply made or was asked for, as things to open and keep, less
+   those already `listed` with their changes. */
+export default function GivenFiles({ tools, listed = [] }: { tools: ToolEntry[]; listed?: string[] }) {
+  const { paths: given, more } = givenFiles(tools);
+  const paths = given.filter((p) => !listed.includes(p));
   if (!paths.length) return null;
   return (
     <div className="space-y-2">

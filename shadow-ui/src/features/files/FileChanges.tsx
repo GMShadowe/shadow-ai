@@ -90,7 +90,9 @@ export default function FileChanges({ message, busy }: { message: Message; busy?
   const note = problem ?? (files.length ? changes?.blocked : null);
   return (
     <>
-      <GivenFiles tools={message.tools ?? []} />
+      {(changes || problem) && (
+        <GivenFiles tools={message.tools ?? []} listed={files.filter((f) => f.status === "edited" && f.lines.length).map((f) => f.path)} />
+      )}
       {(files.length > 0 || problem) && (
         <section aria-label="File changes" className="animate-rise overflow-hidden rounded-2xl border border-line bg-panel">
           <header className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 pl-4 pr-2">
