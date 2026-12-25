@@ -30,14 +30,18 @@ export default function PlusMenu({ items, disabled }: { items: PlusItem[]; disab
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const [up, setUp] = useState(true);
+  const [room, setRoom] = useState<number>();
   useDismiss(ref, open, () => setOpen(false));
 
   useLayoutEffect(() => {
     if (!open || !buttonRef.current) return;
     const rect = buttonRef.current.getBoundingClientRect();
-    setUp(rect.top >= 360 || rect.top >= window.innerHeight - rect.bottom);
+    const below = window.innerHeight - rect.bottom;
+    const opensUp = rect.top >= 400 || rect.top >= below;
+    setUp(opensUp);
+    setRoom((opensUp ? rect.top : below) - 20);
     // Focus the first item that can be picked, so the keyboard lands inside.
-    requestAnimationFrame(() => menuRef.current?.querySelector<HTMLElement>("[role=menuitem]:not([disabled])")?.focus());
+    requestAnimationFrame(() => menuRef.current?.querySelector<HTMLElement>("[role=menuitem]:not([disabled])")?.focus({ preventScroll: true }));
   }, [open]);
 
   function onKey(e: KeyboardEvent) {
@@ -78,7 +82,8 @@ export default function PlusMenu({ items, disabled }: { items: PlusItem[]; disab
           role="menu"
           aria-label="Add and more"
           onKeyDown={onKey}
-          className={`${leaving ? "animate-pop-out pointer-events-none" : "animate-pop"} glass-menu absolute left-0 z-30 w-[17.5rem] rounded-2xl p-1.5 ${
+          style={{ maxHeight: room }}
+          className={`${leaving ? "animate-pop-out pointer-events-none" : "animate-pop"} glass-menu absolute left-0 z-30 w-[17.5rem] overflow-y-auto rounded-2xl p-1.5 ${
             up ? "bottom-full mb-2 origin-bottom-left" : "top-full mt-2 origin-top-left"
           }`}
         >
