@@ -203,8 +203,8 @@ def delete_all_conversations() -> int:
     return removed
 
 
-def recent_history(cid: str, limit: int = 20) -> list[dict]:
-    with _db() as conn:
+def recent_history(cid: str, limit: int = 20, aid: str | None = None) -> list[dict]:
+    with _db(aid) as conn:
         rows = conn.execute(
             "SELECT role, content, meta FROM messages WHERE conversation_id = ? "
             "AND role IN ('user', 'assistant') ORDER BY seq DESC LIMIT ?",
@@ -219,6 +219,15 @@ def last_skill(cid: str, within: int = 6) -> str | None:
         if skill:
             return skill
     return None
+
+
+def last_undone(cid: str, aid: str | None = None) -> list[str]:
+    """The files put back after the newest reply that changed any, if they were."""
+    for message in reversed(recent_history(cid, 6, aid)):
+        meta = json.loads(message["meta"] or "{}")
+        if meta.get("workspace"):
+            return meta.get("undone") or []
+    return []
 
 
 def get_message(mid: str) -> dict | None:

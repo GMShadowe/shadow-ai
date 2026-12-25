@@ -29,6 +29,7 @@ import permissions
 import providers
 import selection
 import skills
+import storage
 import study
 from tools import people, screen
 from tools.attachments import first_look
@@ -851,6 +852,10 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
         turn_note += "\n\n" + study_note
 
     if memory.session.get("chat"):
+        undone = storage.last_undone(memory.session["chat"], aid)
+        if undone:
+            turn_note += ("\n\nThe user undid the file changes from your earlier reply, so these are back to how they "
+                          f"were before it: {', '.join(undone[:10])}. Read one again before you change it.")
         notes = chat_notes.prompt_block(chat_notes.notes(memory.session["chat"], aid))
         if notes:
             turn_note += "\n\n" + notes

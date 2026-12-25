@@ -22,6 +22,7 @@ from pydantic import BaseModel
 
 import assistants
 import auth
+import changes
 import errors
 import permissions
 import storage
@@ -631,7 +632,7 @@ def _save_reply(cid: str, event: dict, aid: str) -> None:
         meta["plan_mode"] = True
     if event.get("voice"):
         meta["voice"] = True
-    storage.add_message(cid, "assistant", event["reply"], meta, aid=aid)
+    storage.add_message(cid, "assistant", event["reply"], changes.stamp(meta), aid=aid)
 
 
 @app.get("/status")
@@ -1680,7 +1681,7 @@ def _save_stopped(cid: str, text: str, images: list[str], partial: _Partial,
         tools = partial.finished_tools()
         if not _anonymous(cid):
             storage.add_message(cid, "assistant", reply,
-                                {**partial.meta, "tools": tools, "stopped": True}, aid=aid)
+                                changes.stamp({**partial.meta, "tools": tools, "stopped": True}), aid=aid)
         if memory is not None:
             memory.add("assistant", reply, adapters=_route_adapters(partial.meta.get("route")))
         print(f"[chat] stopped, saved {len(reply)} characters and {len(tools)} tool calls")
@@ -1876,6 +1877,37 @@ def save_quiz_answers(mid: str, body: QuizAnswers):
     saved = {**(message["meta"].get("quiz") or {}), str(body.index): body.answers}
     storage.update_message(mid, meta_patch={"quiz": saved})
     return {"ok": True, "quiz": saved}
+
+
+def _changed_reply(mid: str) -> dict:
+    message = storage.get_message(mid)
+    if message is None:
+        raise HTTPException(status_code=404, detail="That reply isn't saved yet. Try again in a moment.")
+    return message
+
+
+@app.get("/messages/{mid}/changes")
+def reply_changes(mid: str):
+    """What a reply did to the workspace's files, compared with them now."""
+    try:
+        return changes.of(_changed_reply(mid))
+    except changes.ChangeError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+
+
+@app.post("/messages/{mid}/undo")
+def undo_changes(mid: str):
+    cid = _changed_reply(mid)["conversation_id"]
+    claim = _claim(cid)
+    try:
+        # Read again under the claim, so two clicks can't both undo it.
+        paths = changes.undo(_changed_reply(mid))
+        storage.update_message(mid, meta_patch={"undone": paths})
+    except (changes.ChangeError, OSError) as e:
+        raise HTTPException(status_code=409, detail=f"Couldn't undo that: {e}") from e
+    finally:
+        _release(cid, claim)
+    return {"undone": paths}
 
 
 @app.get("/feedback")
