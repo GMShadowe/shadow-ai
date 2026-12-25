@@ -1012,7 +1012,9 @@ def _selection_turn(user_input: str, memory: ShortTermMemory, tier: str, profile
         yield {"type": "status", "text": "Loading the model"}
     reply, spend = "", None
     timing.model_start()
-    for event in stream_model(working, None, 1, None, tier_cfg["base_model"], [],
+    # Some API models refuse a temperature, so theirs is left alone.
+    temperature = None if tier_cfg.get("kind") == "byok" else selection.TEMPERATURE
+    for event in stream_model(working, None, 1, temperature, tier_cfg["base_model"], [],
                               tier_cfg if tier_cfg.get("custom") else None, aid,
                               question=question, session=memory.session):
         if event["type"] == "stats":
