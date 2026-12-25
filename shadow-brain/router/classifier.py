@@ -48,8 +48,7 @@ EXPLICIT = {
               "make a note", "note down", "note this", "jot down", "jot this", "shopping list", "grocery list",
               "my vault", "obsidian"],
     "reminders": ["remind me to", "remind me about", "remind me at", "remind me in", "remind me on", "remind me tomorrow",
-                  "remind me every", "remind me when", "set a reminder", "add a reminder", "my reminders", "a reminder to",
-                  "a reminder for", "the reminder", "every morning at", "every day at", "every evening at", "every night at",
+                  "remind me every", "remind me when", "yaad dila", "every morning at", "every day at", "every evening at", "every night at",
                   "my routines", "a routine"],
     "people": ["her email is", "his email is", "their email is", "'s email is", "email address is", "email id is",
                "mail id is", "save contact", "add contact",
@@ -238,11 +237,18 @@ def writes_mail(text: str) -> bool:
     return bool(MAIL_COMMAND_RE.search(text) or COMPOSE_RE.search(text)) and not READING_MAIL_RE.search(text)
 
 
+# The user's own reminders, not a reminder app to build or a reminder email to write.
+REMINDER_RE = re.compile(
+    r"\breminders?\b(?!\s+(?:app|script|bot|website|page|program|code|function|feature|component|system|e-?mail|mail|"
+    r"letter|message)\b)", re.I)
+
+
 def _explicit_routes(text: str) -> list[str]:
     lowered = text.lower()
     routes = []
     for route, phrases in EXPLICIT.items():
-        if any(p in lowered for p in phrases) or (route == "research" and ABOUT_THE_WORLD_RE.search(text)):
+        if any(p in lowered for p in phrases) or (route == "research" and ABOUT_THE_WORLD_RE.search(text)) or (
+                route == "reminders" and REMINDER_RE.search(text)):
             if route == "research" and any(w in lowered for w in FILE_WORDS) and "web" not in lowered:
                 continue
             routes.append(route)

@@ -71,6 +71,9 @@ def test_listing_and_removing_only_touch_this_assistant(client):
 
 @pytest.mark.parametrize("text, wanted", [
     ("remind me to call mum at 7", True), ("Set a reminder for the dentist", True), ("what are my reminders", True),
+    ("what reminders do i have?", True), ("cancel my reminder to stretch", True), ("delete that reminder", True),
+    ("kal subah 8 baje yaad dilana", True), ("build me a reminder app in python", False),
+    ("write a reminder email to the class", False),
     ("every morning at 7 tell me what's on my calendar", True), ("remind me what osmosis is", False),
 ])
 def test_asking_for_one_brings_the_tools(text, wanted):
