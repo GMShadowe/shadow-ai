@@ -71,6 +71,7 @@ def _backup(full: str) -> str:
         dest = os.path.join(BACKUP_DIR, name)
         shutil.copyfile(full, dest)
         os.chmod(dest, 0o600)
+        os.utime(dest, (os.path.getatime(full), os.path.getmtime(full)))
         _prune_backups()
     except OSError as e:
         print(f"[files] couldn't back up {rel}: {e}")
@@ -352,8 +353,9 @@ def delete_file(path: str) -> str:
     full = _safe_path(path)
     if not os.path.isfile(full):
         return f"Error: '{path}' is not a file that exists."
+    note = _backup(full)
     os.remove(full)
-    return f"Deleted {path}."
+    return f"Deleted {path}.{note}"
 
 
 def delete_dir(path: str) -> str:

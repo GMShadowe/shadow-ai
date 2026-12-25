@@ -369,7 +369,7 @@ def storage(log_path: str) -> list[dict]:
          "detail": "Name, model, tone, tools, location."},
         {"id": "backups", "label": "Backups of changed files", "path": files.BACKUP_DIR,
          "bytes": backups_bytes,
-         "detail": f"{backups_count} earlier version(s) of workspace files Shadow overwrote or edited. "
+         "detail": f"{backups_count} earlier version(s) of workspace files Shadow overwrote, edited or deleted. "
                    f"The newest {files.MAX_BACKUPS} are kept."},
         {"id": "skills", "label": "Skills you added", "path": skills.ADDED_DIR,
          "bytes": skills_bytes,
