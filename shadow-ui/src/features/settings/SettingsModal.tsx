@@ -68,7 +68,7 @@ const SECTIONS = [
   { id: "tools", nudge: "nudge-wrench", group: "What it can do", label: "Tools", icon: ToolsIcon, hint: "What Shadow is allowed to do on this computer." },
   { id: "skills", group: "What it can do", label: "Skills", icon: SkillsIcon, hint: "Instructions you can invoke with a slash command." },
   { id: "connectors", nudge: "nudge-push", group: "What it can do", label: "Connectors", icon: PlugIcon, hint: "Your mail and calendars, read from this computer." },
-  { id: "routines", group: "What it can do", label: "Routines", icon: HistoryIcon, hint: "Things Shadow does on its own at a set time." },
+  { id: "routines", group: "What it can do", label: "Routines and reminders", icon: HistoryIcon, hint: "Things Shadow does on its own at a set time." },
   { id: "anywhere", group: "What it can do", label: "Ask anywhere", icon: SparkIcon, hint: "Select text in any app and ask Shadow about it." },
   { id: "brain", group: "This computer", label: "Models & brain", icon: BrainIcon, hint: "Router, model sizes and what your computer can run." },
   { id: "appearance", group: "This computer", label: "Appearance", icon: AppearanceIcon, hint: "Theme, accent, shape and text size." },

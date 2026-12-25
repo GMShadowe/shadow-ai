@@ -154,6 +154,10 @@ export interface Routine {
   days: number[];
   aid: string;
   enabled: boolean;
+  /** A reminder: its name is what to say, and no model runs. */
+  remind?: boolean;
+  /** Happens once, on this day (YYYY-MM-DD). Empty when it repeats. */
+  date?: string;
   running?: boolean;
 }
 export const listRoutines = () => request<{ routines: Routine[]; max: number }>("/routines", "Couldn't load your routines");
