@@ -247,6 +247,15 @@ def _explicit_routes(text: str) -> list[str]:
     return routes
 
 
+def with_files(decision: dict, text: str) -> dict:
+    """A message with files attached is about them, so it gets the file tools.
+    "Summarise this" can score as research; the web is used only if the words
+    ask for it."""
+    asked = _explicit_routes(text)
+    kept = [a for a in decision["adapters"] if a == "coding" or a in asked]
+    return {**decision, "adapters": ["files", *(a for a in kept if a != "files")], "method": decision["method"] + "+attached"}
+
+
 def classify_detailed(text: str, previous: str | None = None, has_images: bool = False) -> dict:
     # A "remember ..." message is a memory save — never route it to a tool adapter.
     if is_remember(text):

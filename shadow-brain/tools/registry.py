@@ -3,7 +3,7 @@ to run and the schema the model sees. Adapters pick a subset."""
 
 import inspect
 
-from tools import files, shell, web, desktop, meta, display, skill_tools, calc, mail, plan, media, agenda, mac_calendar, notes, people, video
+from tools import files, shell, web, desktop, meta, display, skill_tools, calc, mail, plan, media, agenda, mac_calendar, notes, people, video, attachments
 
 
 def _schema(name: str, description: str, props: dict, required: list[str]) -> dict:
@@ -35,11 +35,12 @@ def _tool(fn, schema, danger="safe", preview=None, session=False):
 
 TOOLS = {
     "read_file": _tool(files.read_file,
-        _schema("read_file", "Read a text file inside the workspace. For a big file, read part of it with "
-                "start_line and end_line.",
+        _schema("read_file", "Read a file inside the workspace as text: text files, PDF, Word, Excel, PowerPoint, and "
+                "the words in a picture. For a big file, read part of it with start_line and end_line.",
                 {"path": S, "start_line": {"type": "integer"}, "end_line": {"type": "integer"}}, ["path"])),
     "write_file": _tool(files.write_file,
-        _schema("write_file", "Create a new file or fully overwrite one. For small changes use edit_file instead.",
+        _schema("write_file", "Create a new file or fully overwrite one. For small changes use edit_file instead. A path ending "
+                "in .docx or .pdf becomes a real document: write its content as markdown. For .xlsx, write CSV.",
                 {"path": S, "content": S}, ["path", "content"]), "caution"),
     "edit_file": _tool(files.edit_file,
         _schema("edit_file", "Replace one exact piece of text in a file. 'find' must match exactly and only once.",
@@ -55,12 +56,16 @@ TOOLS = {
     "list_dir": _tool(files.list_dir,
         _schema("list_dir", "List files and folders in a workspace folder. Use '.' for the root.", {"path": S}, [])),
     "find_files": _tool(files.find_files,
-        _schema("find_files", "Find files by name anywhere in the workspace. Supports wildcards like '*.py'.",
+        _schema("find_files", "Find files and folders by name anywhere in the workspace. Supports wildcards like '*.py'.",
                 {"pattern": S}, ["pattern"])),
     "search_text": _tool(files.search_text,
         _schema("search_text", "Find which files contain some text. Returns file, line number and the line, "
                 "with the lines around it when there are only a few matches.",
                 {"query": S, "path": S}, ["query"])),
+    "give_file": _tool(attachments.give_file,
+        _schema("give_file", "Hand the user a file or a whole folder that already exists: puts a card on their "
+                "screen to open or download it. Use it when they ask you to give, send or show them a file. "
+                "Files you just wrote get a card on their own.", {"path": S}, ["path"])),
     "run_command": _tool(shell.run_command,
         _schema("run_command", "Run a shell command in the workspace. Returns output and exit code. "
                 "Set background to true for something meant to keep running, like a server: it starts, "

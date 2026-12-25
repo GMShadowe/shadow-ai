@@ -10,6 +10,7 @@ import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
+import attached
 from selection import MARK
 from assistants import chats_db_path, images_dir, videos_dir
 
@@ -148,7 +149,8 @@ def get_conversation(cid: str) -> dict | None:
 
 
 def title_from(message: str) -> str:
-    return " ".join(message.split(MARK)[-1].split())[:60] or "New chat"
+    words, paths = attached.split(message.split(MARK)[-1])
+    return " ".join((words or ", ".join(p.split("/")[-1] for p in paths)).split())[:60] or "New chat"
 
 
 def ensure_conversation(cid: str, first_message: str, aid: str | None = None) -> None:

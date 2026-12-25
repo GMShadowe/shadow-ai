@@ -15,6 +15,7 @@ from contextlib import asynccontextmanager
 
 import ollama
 from fastapi import Body, FastAPI, HTTPException, Request
+from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
@@ -49,7 +50,7 @@ from settings import SettingsError, get_settings, router_in_use, update_settings
 from tools.state import default_state, offline, tool_state
 from hardware import fits, get_hardware, recommend_tier
 from adapters.registry import list_adapters
-from tools import display, screen, shell, video
+from tools import attachments, display, screen, shell, video
 from tools.registry import TOOLS
 
 from memory import chat_notes, long_term, recent, saver
@@ -61,12 +62,14 @@ MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_BODY_BYTES = 48 * 1024 * 1024
 DEFAULT_IMAGE_PROMPT = "What's in this image?"
 DEFAULT_VIDEO_PROMPT = "What happens in this video?"
+DEFAULT_FILE_PROMPT = "What is this? Give me the main points."
+MAX_ATTACHED = 5
 MAX_VIDEO_BYTES = 2 * 1024 ** 3
 MAX_VIDEOS = 2
 
 TOOL_GROUPS = {
     "Files": ["read_file", "write_file", "edit_file", "move_file", "delete_file", "delete_dir",
-              "list_dir", "find_files", "search_text"],
+              "give_file", "list_dir", "find_files", "search_text"],
     "Computer": ["run_command", "kill_process", "open_app", "system_info", "media"],
     "Web": ["web_search", "fetch_url", "http_request", "show_images"],
     "Screen": ["show_list", "show_chart", "show_quiz"],
@@ -114,7 +117,7 @@ async def require_token(request: Request, call_next):
     if refusal:
         status, reason = refusal
         return JSONResponse({"detail": reason}, status_code=status)
-    if request.url.path != "/videos" and _declared_length(request) > MAX_BODY_BYTES:
+    if request.url.path not in ("/videos", "/files") and _declared_length(request) > MAX_BODY_BYTES:
         return JSONResponse({"detail": "That request is too large. Send fewer or smaller images."},
                             status_code=413)
     return await call_next(request)
@@ -241,6 +244,8 @@ class ChatRequest(BaseModel):
     # Set when the user picked a skill in the composer; otherwise skills.named_in
     # may find one the message names ("run the build-taste skill").
     skill: str | None = None
+    # Files and folders uploaded through POST /files, as the paths it returned.
+    files: list[str] = []
     # Sent from the voice screen: short spoken replies, the fewest steps.
     voice: bool = False
     # Nothing from it is saved, and memory is neither read nor written.
@@ -293,6 +298,8 @@ class PreviewRequest(BaseModel):
 
 class OpenFileRequest(BaseModel):
     path: str
+    # Show it in the file manager rather than open it.
+    reveal: bool = False
 
 
 class FeedbackRequest(BaseModel):
@@ -527,20 +534,31 @@ def _validate(req: ChatRequest) -> tuple[str, list[str], ShortTermMemory]:
     text = req.message.strip()
     images = _decode_images(req.images)
     videos = _check_videos(req)
-    if not text and not images and not videos:
+    if req.files and req.anonymous:
+        raise HTTPException(status_code=400, detail="Files can't be sent in an anonymous chat yet, because the "
+                                                    "copy would stay on this computer after the chat is gone.")
+    if len(req.files) > MAX_ATTACHED:
+        raise HTTPException(status_code=400, detail=f"You can attach up to {MAX_ATTACHED} files or folders at once.")
+    if not text and not images and not videos and not req.files:
         raise HTTPException(status_code=400, detail="Message is empty.")
     if videos:
         text = (text or DEFAULT_VIDEO_PROMPT) + "".join(
             f"\n\n[Video attached: {v['name']}, file {v['file']}]" for v in videos)
+    words = text
+    if req.files:
+        try:
+            text = (text or DEFAULT_FILE_PROMPT) + attachments.lines_for(req.files)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
     memory = _memory_for(req.conversation_id)
     about_selection = selection.is_about_selection(text)
-    if not images and not about_selection and screen.asks_about_screen(text):
+    if not images and not about_selection and screen.asks_about_screen(words):
         shot = _look_at_screen(req.model)
         images, memory.session["screen"] = [shot["image"]], shot
     if images and not load_tier_config(req.model).get("vision", False):
         raise HTTPException(status_code=400, detail="This model can't see images. Pick a different one.")
     if not req.skill and text and not about_selection:
-        req.skill = skills.named_in(text, storage.last_skill(req.conversation_id))
+        req.skill = skills.named_in(words, storage.last_skill(req.conversation_id))
     if req.skill:
         try:
             skills.load_for_turn(req.skill)
@@ -786,6 +804,12 @@ def open_file(body: OpenFileRequest):
         raise HTTPException(status_code=404, detail=f"'{body.path}' isn't in the workspace any more.")
 
     command, revealed = _open_command(full)
+    if body.reveal and platform.system() == "Darwin":
+        command, revealed = ["open", "-R", full], True
+    elif body.reveal and platform.system() == "Windows":
+        command, revealed = ["explorer", f"/select,{full}"], True
+    elif body.reveal:
+        command, revealed = ["xdg-open", os.path.dirname(full)], True
     try:
         if command is None:
             os.startfile(full)
@@ -1362,6 +1386,64 @@ def clear_log():
     except FileNotFoundError:
         pass
     return {"ok": True}
+
+
+@app.post("/files")
+async def upload_file(request: Request, path: str, top: str | None = None):
+    """One attached file's bytes, copied into the workspace's Attachments
+    folder. A dropped folder comes file by file: `top` is what its first
+    file was given."""
+    try:
+        top, full = attachments.place(path, top)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    part, size = full + ".part", 0
+    try:
+        with open(part, "wb") as out:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > attachments.MAX_FILE_BYTES:
+                    raise HTTPException(status_code=413, detail=f"{os.path.basename(path)} is over 200 MB, so it can't be attached.")
+                out.write(chunk)
+        os.replace(part, full)
+    finally:
+        if os.path.exists(part):
+            os.remove(part)
+    return {"path": top, "bytes": size}
+
+
+@app.delete("/files")
+def take_back_file(path: str):
+    """Removed from the composer before it was sent."""
+    return {"ok": attachments.take_back(path)}
+
+
+def _file_info(path: str) -> dict:
+    try:
+        return attachments.info(path)
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=f"'{path}' isn't in the workspace any more.") from e
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@app.get("/files/info")
+def file_info(path: str):
+    return _file_info(path)
+
+
+@app.get("/files/download")
+def download_file(path: str):
+    found = _file_info(path)
+    full = os.path.join(get_workspace(), found["path"])
+    if not found["folder"]:
+        return FileResponse(full, filename=found["name"], content_disposition_type="attachment")
+    try:
+        target = attachments.zipped(path)
+    except attachments.AttachError as e:
+        raise HTTPException(status_code=413, detail=str(e)) from e
+    return FileResponse(target, filename=f"{found['name']}.zip", media_type="application/zip",
+                        content_disposition_type="attachment", background=BackgroundTask(os.remove, target))
 
 
 @app.post("/videos")
