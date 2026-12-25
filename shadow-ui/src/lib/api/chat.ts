@@ -175,6 +175,27 @@ export const rateReply = ({ conversationId, messageId, rating, reasonCode, reaso
 export const saveQuizAnswers = (messageId: string, index: number, answers: (number | null)[]) =>
   send("POST", `/messages/${enc(messageId)}/quiz`, { index, answers }, "Couldn't save your answers");
 
+export interface FileChange {
+  path: string;
+  status: "new" | "edited" | "moved" | "deleted";
+  /** Where it was before, when it was moved. */
+  was: string | null;
+  added: number;
+  removed: number;
+  lines: string[];
+  cut: number;
+}
+export interface ReplyChanges {
+  files: FileChange[];
+  undone: boolean;
+  /** Why it can't be undone, or null when it can. */
+  blocked: string | null;
+}
+export const getChanges = (messageId: string) =>
+  request<ReplyChanges>(`/messages/${enc(messageId)}/changes`, "Couldn't look at what changed");
+export const undoChanges = (messageId: string) =>
+  request<{ undone: string[] }>(`/messages/${enc(messageId)}/undo`, "Couldn't undo that", { method: "POST" });
+
 /** Forgets an anonymous chat in the brain, the only place it was kept. */
 export const forgetChat = (cid: string) => send("POST", `/reset/${enc(cid)}`, undefined, "Couldn't close the anonymous chat");
 

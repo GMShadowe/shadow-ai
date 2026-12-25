@@ -4,6 +4,7 @@ import Lightbox from "@/components/ui/Lightbox";
 import DisplayCard from "@/features/display/cards/DisplayCard";
 import { panelFor } from "@/features/display/panels";
 import GivenFiles from "@/features/files/GivenFiles";
+import FileChanges from "@/features/files/FileChanges";
 import Markdown from "@/features/markdown/Markdown";
 import { openWorkspaceFile } from "@/lib/api";
 import { splitFiles } from "@/lib/files";
@@ -355,7 +356,11 @@ export default function Message({
         </div>
       )}
 
-      {!message.streaming && <GivenFiles tools={tools} />}
+      {message.workspace ? (
+        <FileChanges message={message} busy={busy} />
+      ) : (
+        !message.streaming && <GivenFiles tools={tools} />
+      )}
 
       {message.stopped && <div className="font-mono text-[11px] text-ink-muted">Stopped</div>}
 

@@ -69,6 +69,10 @@ export interface Message {
   rating?: Rating;
   /** Options picked on this reply's quiz cards, by tool index. */
   quiz?: Record<string, (number | null)[]>;
+  /** Set by the brain on a reply whose tools changed files. */
+  workspace?: string;
+  /** The files put back when the reply's changes were undone. */
+  undone?: string[];
   /** Written in plan mode: a plan waiting for "go ahead". */
   plan_mode?: boolean;
   rating_reason?: string | null;
