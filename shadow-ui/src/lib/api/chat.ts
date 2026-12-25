@@ -1,3 +1,4 @@
+import type { Picked } from "@/lib/files";
 import type { Rating, StreamEvent, VideoAttachment } from "@/types";
 import { ApiError, enc, request, send, stream, url } from "./client";
 
@@ -9,6 +10,8 @@ export interface RunOptions {
 export interface SendOptions extends RunOptions {
   images?: string[];
   videos?: VideoAttachment[];
+  /** Paths from uploadPicked. */
+  files?: string[];
   skill?: string | null;
   voice?: boolean;
   anonymous?: boolean;
@@ -34,6 +37,7 @@ export function streamMessage(
       effort: options.effort,
       images: options.images ?? [],
       videos: options.videos ?? [],
+      files: options.files ?? [],
       anonymous: options.anonymous ?? false,
       plan_first: options.planFirst ?? false,
       study: options.studyFirst ?? false,
@@ -50,13 +54,15 @@ export interface UploadedVideo extends VideoAttachment {
   seconds: number;
 }
 
-/* A video goes up as its raw bytes, before the message is sent: the brain
+/* A file goes up as its raw bytes, before the message is sent: the brain
    streams it to disk. XHR rather than fetch, because only XHR reports upload
    progress, and a phone video is a gigabyte. */
-export function uploadVideo(file: File, onProgress: (fraction: number) => void, signal: AbortSignal): Promise<UploadedVideo> {
+function uploadBytes<T>(path: string, file: File, onProgress: (fraction: number) => void, signal: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
+    const cancelled = () => new DOMException("Upload cancelled", "AbortError");
+    if (signal.aborted) return reject(cancelled());
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", url(`/videos?name=${enc(file.name)}`));
+    xhr.open("POST", url(path));
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
     xhr.onload = () => {
       let data: Record<string, unknown> = {};
@@ -65,15 +71,39 @@ export function uploadVideo(file: File, onProgress: (fraction: number) => void, 
       } catch {
         /* a proxy error page; the status still says what happened */
       }
-      if (xhr.status === 200) resolve(data as unknown as UploadedVideo);
+      if (xhr.status === 200) resolve(data as T);
       else reject(new ApiError((data.detail as string) || `Couldn't attach ${file.name} (${xhr.status}).`, xhr.status));
     };
     xhr.onerror = () => reject(new ApiError(`Couldn't attach ${file.name}: Shadow's brain didn't answer. Check it's running and try again.`));
-    xhr.onabort = () => reject(new DOMException("Upload cancelled", "AbortError"));
+    xhr.onabort = () => reject(cancelled());
     signal.addEventListener("abort", () => xhr.abort(), { once: true });
     xhr.send(file);
   });
 }
+
+export const uploadVideo = (file: File, onProgress: (fraction: number) => void, signal: AbortSignal) =>
+  uploadBytes<UploadedVideo>(`/videos?name=${enc(file.name)}`, file, onProgress, signal);
+
+/** Copies a file, or a folder file by file, into the workspace. Returns the path to send. */
+export async function uploadPicked(picked: Picked, onProgress: (fraction: number) => void, signal: AbortSignal): Promise<string> {
+  let top = "";
+  const total = picked.files.length;
+  try {
+    for (const [i, { path, file }] of picked.files.entries()) {
+      const query = `/files?path=${enc(path)}${top ? `&top=${enc(top)}` : ""}`;
+      const done = await uploadBytes<{ path: string }>(query, file, (part) => onProgress((i + part) / total), signal);
+      top = done.path;
+    }
+  } catch (e) {
+    // Half a folder is worse than none.
+    if (top) takeBackFile(top).catch((err: Error) => console.warn("[files] couldn't remove a half-copied folder:", err.message));
+    throw e;
+  }
+  return top;
+}
+
+/** Removes the copy of something attached and then taken out before sending. */
+export const takeBackFile = (path: string) => request(`/files?path=${enc(path)}`, "Couldn't remove that copy", { method: "DELETE" });
 
 /* Answer the same question again. The brain drops the old reply first, so
    there is never a second answer left behind in chats.db. */

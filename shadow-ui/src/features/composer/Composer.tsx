@@ -1,8 +1,9 @@
 import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
-import { ArrowUpIcon, CloseIcon, DeepSearchIcon, PlanIcon, StudyIcon, GlobeIcon, GlobeOffIcon, ImageIcon, MicIcon, SkillsIcon, StopIcon, VideoIcon } from "@/components/icons";
+import { ArrowUpIcon, CloseIcon, DeepSearchIcon, FileIcon, FolderIcon, PlanIcon, StudyIcon, GlobeIcon, GlobeOffIcon, ImageIcon, MicIcon, SkillsIcon, StopIcon, VideoIcon } from "@/components/icons";
 import IconButton from "@/components/ui/IconButton";
 import Tooltip from "@/components/ui/Tooltip";
-import { uploadVideo } from "@/lib/api";
+import { takeBackFile, uploadPicked, uploadVideo } from "@/lib/api";
+import { fromDrop, fromFolderInput, type Picked } from "@/lib/files";
 import { clock } from "@/lib/format";
 import { fileToImage } from "@/lib/images";
 import { isVideoFile } from "@/lib/videos";
@@ -13,6 +14,9 @@ import SkillReview from "./SkillReview";
 
 const MAX_IMAGES = 4;
 const MAX_VIDEOS = 2;
+const MAX_FILES = 5;
+const MAX_IN_FOLDER = 500;
+const MAX_FILE_BYTES = 200 * 1024 * 1024;
 
 /* A video in the composer: uploading (progress 0-1) until the brain names its file. */
 interface PendingVideo {
@@ -21,6 +25,16 @@ interface PendingVideo {
   progress: number;
   file?: string;
   seconds?: number;
+}
+
+/* A file or folder being copied into the workspace, until the brain says where. */
+interface PendingFile {
+  id: string;
+  name: string;
+  folder: boolean;
+  count: number;
+  progress: number;
+  path?: string;
 }
 const MAX_HEIGHT = 216; // nine lines, then it scrolls
 
@@ -45,7 +59,7 @@ export interface ComposerHandle {
 
 interface ComposerProps {
   ref?: Ref<ComposerHandle>;
-  onSend: (text: string, images: ImageAttachment[], skill: string | null, first: { plan: boolean; study: boolean }, videos: VideoAttachment[]) => void;
+  onSend: (text: string, images: ImageAttachment[], skill: string | null, first: { plan: boolean; study: boolean }, videos: VideoAttachment[], files: string[]) => void;
   onStop: () => void;
   onTyping?: () => void;
   onValueChange?: (hasText: boolean) => void;
@@ -98,6 +112,7 @@ export default function Composer({
   const [value, setValue] = useState("");
   const [images, setImages] = useState<ImageAttachment[]>([]);
   const [videos, setVideos] = useState<PendingVideo[]>([]);
+  const [docs, setDocs] = useState<PendingFile[]>([]);
   const uploads = useRef(new Map<string, AbortController>());
   const [notice, setNotice] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -117,6 +132,7 @@ export default function Composer({
   const [recall, setRecall] = useState(-1);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const folderRef = useRef<HTMLInputElement>(null);
 
   function change(next: string) {
     setValue(next);
@@ -184,6 +200,47 @@ export default function Composer({
     }
   }
 
+  function attach(picked: Picked[]) {
+    if (!picked.length) return;
+    // Anonymous chats keep nothing, and a copy in the workspace would stay.
+    if (!canAttachVideo) return setNotice("Files can't be sent in an anonymous chat.");
+    const fits = picked.filter((p) => p.files.length > 0 && p.files.length <= MAX_IN_FOLDER && p.files.every((f) => f.file.size <= MAX_FILE_BYTES));
+    const room = MAX_FILES - docs.length;
+    if (fits.length < picked.length) {
+      const left = picked.find((p) => !fits.includes(p))!;
+      setNotice(
+        !left.files.length
+          ? `${left.name} is empty.`
+          : left.files.length > MAX_IN_FOLDER
+            ? `${left.name} has over ${MAX_IN_FOLDER} files. Attach a smaller folder.`
+            : `${left.name} is too large: each file can be up to 200 MB.`,
+      );
+    } else if (fits.length > room) setNotice(`You can attach up to ${MAX_FILES} files or folders.`);
+    for (const item of fits.slice(0, Math.max(0, room))) {
+      const id = crypto.randomUUID();
+      const abort = new AbortController();
+      uploads.current.set(id, abort);
+      setDocs((prev) => [...prev, { id, name: item.name, folder: item.folder, count: item.files.length, progress: 0 }]);
+      const patch = (change: Partial<PendingFile>) => setDocs((prev) => prev.map((d) => (d.id === id ? { ...d, ...change } : d)));
+      uploadPicked(item, (progress) => patch({ progress }), abort.signal)
+        .then((path) => patch({ progress: 1, path }))
+        .catch((e: Error) => {
+          setDocs((prev) => prev.filter((d) => d.id !== id));
+          if (e.name !== "AbortError") setNotice(e.message);
+        })
+        .finally(() => uploads.current.delete(id));
+    }
+    textRef.current?.focus();
+  }
+
+  const asPicked = (file: File): Picked => ({ name: file.name, folder: false, files: [{ path: file.name, file }] });
+
+  function removeDoc(doc: PendingFile) {
+    uploads.current.get(doc.id)?.abort();
+    setDocs((prev) => prev.filter((d) => d.id !== doc.id));
+    if (doc.path) takeBackFile(doc.path).catch((e: Error) => console.warn("[files]", e.message));
+  }
+
   function removeVideo(id: string) {
     uploads.current.get(id)?.abort();
     setVideos((prev) => prev.filter((v) => v.id !== id));
@@ -194,11 +251,8 @@ export default function Composer({
     const clips = all.filter(isVideoFile);
     if (clips.length) addVideos(clips);
     const files = all.filter((f) => f.type.startsWith("image/"));
-    const rejected = all.length - files.length - clips.length;
-    if (files.length === 0) {
-      if (rejected > 0) setNotice("Only images and videos can be attached.");
-      return;
-    }
+    attach(all.filter((f) => !clips.includes(f) && !files.includes(f)).map(asPicked));
+    if (files.length === 0) return;
     if (!canAttach) {
       setNotice("This model can't see images. Pick a different one in the model menu.");
       return;
@@ -211,8 +265,7 @@ export default function Composer({
     try {
       const added = await Promise.all(files.slice(0, room).map(fileToImage));
       setImages((prev) => [...prev, ...added].slice(0, MAX_IMAGES));
-      if (rejected > 0) setNotice(`${rejected} file(s) weren't images or videos, so they were left out.`);
-      else if (files.length > room) setNotice(`Only the first ${room} image(s) fit.`);
+      if (files.length > room) setNotice(`Only the first ${room} image(s) fit.`);
     } catch (e) {
       setNotice((e as Error).message);
     }
@@ -231,8 +284,8 @@ export default function Composer({
     textRef.current?.focus();
   }
 
-  const uploading = videos.some((v) => !v.file);
-  const hasContent = value.trim().length > 0 || images.length > 0 || videos.length > 0 || skill !== null;
+  const uploading = videos.some((v) => !v.file) || docs.some((d) => !d.path);
+  const hasContent = value.trim().length > 0 || images.length > 0 || videos.length > 0 || docs.length > 0 || skill !== null;
   const canSend = !disabled && !streaming && hasContent && !uploading;
 
   function submit() {
@@ -248,7 +301,7 @@ export default function Composer({
         text = text.slice(typed[0].length).trim();
       }
     }
-    if (!text && images.length === 0 && videos.length === 0) {
+    if (!text && images.length === 0 && videos.length === 0 && docs.length === 0) {
       if (!chosen) return;
       text = `/${chosen.name}`;
     }
@@ -263,10 +316,11 @@ export default function Composer({
 
   function finishSend(text: string, name: string | null) {
     const attached = videos.flatMap((v) => (v.file ? [{ file: v.file, name: v.name }] : []));
-    onSend(text, images, name, { plan: planFirst, study }, attached);
+    onSend(text, images, name, { plan: planFirst, study }, attached, docs.flatMap((d) => (d.path ? [d.path] : [])));
     change("");
     setImages([]);
     setVideos([]);
+    setDocs([]);
     setSkill(null);
     setDeep(false);
     setPlanFirst(false);
@@ -294,7 +348,12 @@ export default function Composer({
           onDrop={(e) => {
             e.preventDefault();
             setDragging(false);
-            addFiles(e.dataTransfer.files);
+            fromDrop(e.dataTransfer, MAX_IN_FOLDER)
+              .then(({ files, folders }) => {
+                if (files.length) addFiles(files);
+                attach(folders);
+              })
+              .catch((err: Error) => setNotice(`Couldn't read what you dropped: ${err.message}`));
           }}
           className={`composer-shell relative rounded-2xl bg-composer p-2 ${disabled ? "opacity-60" : ""}`}
         >
@@ -312,7 +371,7 @@ export default function Composer({
 
           {dragging && (
             <div className="animate-fade pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl border-2 border-dashed border-ink/30 bg-composer/95 text-[14px] text-ink">
-              {canAttachVideo ? "Drop images or videos here" : "Drop images here"}
+              {canAttachVideo ? "Drop files or folders here" : "Drop images here"}
             </div>
           )}
 
@@ -335,6 +394,38 @@ export default function Composer({
                   </button>
                 </div>
               ))}
+            </div>
+          )}
+
+          {docs.length > 0 && (
+            <div className="flex flex-wrap gap-2 px-1.5 pb-1 pt-1">
+              {docs.map((d) => {
+                const Icon = d.folder ? FolderIcon : FileIcon;
+                return (
+                  <span
+                    key={d.id}
+                    className="animate-pop relative flex h-9 max-w-64 items-center gap-2 overflow-hidden rounded-xl border border-line bg-panel pl-2.5 pr-1 text-[13px] text-ink"
+                  >
+                    <Icon width={14} height={14} className="shrink-0 text-signal" />
+                    <span className="min-w-0 truncate" title={d.name}>
+                      {d.name}
+                    </span>
+                    {(!d.path || d.folder) && (
+                      <span className="shrink-0 font-mono text-[11.5px] tabular-nums text-ink-muted">
+                        {d.path ? `${d.count} ${d.count === 1 ? "file" : "files"}` : `${Math.round(d.progress * 100)}%`}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => removeDoc(d)}
+                      aria-label={d.path ? `Remove ${d.name}` : `Stop attaching ${d.name}`}
+                      className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-ink-muted transition-[background-color,color,scale] duration-150 hover:bg-ink/[0.07] hover:text-ink enabled:active:scale-[0.92]"
+                    >
+                      <CloseIcon width={11} height={11} />
+                    </button>
+                  </span>
+                );
+              })}
             </div>
           )}
 
@@ -524,7 +615,7 @@ export default function Composer({
             }}
             onPaste={(e) => {
               const files = [...e.clipboardData.files];
-              if (files.some((f) => f.type.startsWith("image/") || isVideoFile(f))) {
+              if (files.length) {
                 e.preventDefault();
                 addFiles(files);
               }
@@ -537,7 +628,8 @@ export default function Composer({
             <input
               ref={fileRef}
               type="file"
-              accept={canAttachVideo ? "image/*,video/*,.mkv,.avi,.3gp" : "image/*"}
+              aria-label="Files to attach"
+              accept={canAttachVideo ? undefined : "image/*"}
               multiple
               hidden
               onChange={(e) => {
@@ -545,21 +637,44 @@ export default function Composer({
                 e.target.value = "";
               }}
             />
+            <input
+              ref={(el) => {
+                folderRef.current = el;
+                el?.setAttribute("webkitdirectory", "");
+              }}
+              type="file"
+              hidden
+              onChange={(e) => {
+                if (e.target.files) attach(fromFolderInput(e.target.files));
+                e.target.value = "";
+              }}
+            />
             <PlusMenu
               disabled={disabled}
               items={[
                 {
-                  id: "photos",
-                  label: canAttachVideo ? "Photos and videos" : "Photos",
-                  hint: canAttach
-                    ? "Attach, or paste and drop them in"
-                    : canAttachVideo
-                      ? "Videos only: this model can't see images"
+                  id: "files",
+                  label: canAttachVideo ? "Files and photos" : "Photos",
+                  hint: canAttachVideo
+                    ? canAttach
+                      ? "PDF, Word, Excel, photos, videos…"
+                      : "Not photos: this model can't see"
+                    : canAttach
+                      ? "Only photos in an anonymous chat"
                       : "This model can't see images",
-                  icon: ImageIcon,
+                  icon: canAttachVideo ? FileIcon : ImageIcon,
                   tone: "bg-signal/15 text-signal",
                   disabled: !canAttach && !canAttachVideo,
                   onPick: () => fileRef.current?.click(),
+                },
+                {
+                  id: "folder",
+                  label: "Folder",
+                  hint: canAttachVideo ? "Everything in it, up to 500 files" : "Not in an anonymous chat",
+                  icon: FolderIcon,
+                  tone: "bg-signal/15 text-signal",
+                  disabled: !canAttachVideo,
+                  onPick: () => folderRef.current?.click(),
                 },
                 {
                   id: "plan",

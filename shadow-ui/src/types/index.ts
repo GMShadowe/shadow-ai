@@ -51,6 +51,8 @@ export interface Message {
   images?: string[];
   /** Uploaded videos; the brain also records each as a line in the saved text. */
   videos?: VideoAttachment[];
+  /** Attached files and folders, until the brain's text carries them. */
+  files?: string[];
   tools?: ToolEntry[];
   route?: string | null;
   router?: RouterDecision | null;

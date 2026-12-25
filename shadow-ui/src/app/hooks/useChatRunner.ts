@@ -119,11 +119,11 @@ export function useChatRunner({ active, options, setActiveId, setConversations, 
     }
   }
 
-  async function send(text: string, images: ImageAttachment[] = [], skill: string | null = null, voice = false, first: { plan?: boolean; study?: boolean } = {}, videos: VideoAttachment[] = []) {
+  async function send(text: string, images: ImageAttachment[] = [], skill: string | null = null, voice = false, first: { plan?: boolean; study?: boolean } = {}, videos: VideoAttachment[] = [], files: string[] = []) {
     if (pendingId !== null || active.messages === null) return;
     const convId = active.id;
     const reply = placeholder(skill);
-    const user: Message = { id: crypto.randomUUID(), role: "user", content: text, images: images.map((i) => i.dataUrl), videos };
+    const user: Message = { id: crypto.randomUUID(), role: "user", content: text, images: images.map((i) => i.dataUrl), videos, files };
 
     // Add the messages and move this chat to the top of the list.
     setConversations((prev) => {
@@ -133,7 +133,7 @@ export function useChatRunner({ active, options, setActiveId, setConversations, 
         ...conv,
         saved: !conv.anonymous,
         updatedAt: new Date().toISOString(),
-        title: conv.messages.length === 0 && !conv.anonymous ? titleFrom(text || videos[0]?.name || "") : conv.title,
+        title: conv.messages.length === 0 && !conv.anonymous ? titleFrom(text || videos[0]?.name || files[0]?.split("/").pop() || "") : conv.title,
         messages: [...conv.messages, user, reply],
       };
       return [updated, ...prev.filter((c) => c.id !== convId)];
@@ -144,7 +144,7 @@ export function useChatRunner({ active, options, setActiveId, setConversations, 
       convId,
       reply.id,
       (onEvent, signal) =>
-        streamMessage(convId, text, { ...options, images: images.map((i) => i.base64), videos, skill, voice, anonymous, planFirst: first.plan, studyFirst: first.study }, onEvent, signal),
+        streamMessage(convId, text, { ...options, images: images.map((i) => i.base64), videos, files, skill, voice, anonymous, planFirst: first.plan, studyFirst: first.study }, onEvent, signal),
       !anonymous,
     );
   }

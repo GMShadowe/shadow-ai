@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { withSelection } from "@/lib/selection";
+import { splitFiles } from "@/lib/files";
 import { splitVideos } from "@/lib/videos";
 import { answerPermission, searchChats } from "@/lib/api";
 import { loadPref, PREF, savePref } from "@/lib/prefs";
@@ -300,7 +301,7 @@ export default function App() {
 
         {/* The workspace: a panel with a hairline, floating clear of the
             window's edges, beside the rail and sidebar. */}
-        <main ref={workspaceRef} className="relative my-2 mr-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-line bg-bg">
+        <main ref={workspaceRef} className="relative my-2 mr-2 flex min-w-0 flex-1 flex-col overflow-clip rounded-2xl border border-line bg-bg">
           {paperOpen && !voiceOpen ? (
             <Suspense fallback={null}>
               <NewspaperScreen chatId={active.id} name={assistantName} onExit={() => setPaperOpen(false)} />
@@ -368,9 +369,9 @@ export default function App() {
                     {!isEmpty && <TaskTray key={active.id} chatId={active.id} busy={runner.pendingId === active.id} onOpenPaper={() => setPaperOpen(true)} />}
                     <Composer
                       ref={composerRef}
-                      onSend={(text, images, skill, first, videos) => {
-                        if (isEmpty && selected.selection && text.trim() && !skill && !images.length && !videos.length) askAboutSelection(text);
-                        else runner.send(text, images, skill, false, first, videos);
+                      onSend={(text, images, skill, first, videos, files) => {
+                        if (isEmpty && selected.selection && text.trim() && !skill && !images.length && !videos.length && !files.length) askAboutSelection(text);
+                        else runner.send(text, images, skill, false, first, videos, files);
                       }}
                       onStop={runner.stop}
                       onTyping={runner.typing}
@@ -388,7 +389,7 @@ export default function App() {
                       onToggleOffline={() => brain.toggleOffline().catch((e) => window.alert((e as Error).message))}
                       onOpenVoice={openVoice}
                       assistantName={assistantName}
-                      history={[...new Set((active.messages ?? []).map((m) => (m.role === "user" ? splitVideos(m.content).text : "")).filter(Boolean).reverse())].slice(0, 6)}
+                      history={[...new Set((active.messages ?? []).map((m) => (m.role === "user" ? splitFiles(splitVideos(m.content).text).text : "")).filter(Boolean).reverse())].slice(0, 6)}
                       onDeepSearch={() => {
                         // Reading several pages takes steps: at least High.
                         if (["low", "medium"].includes(effort)) changeEffort("high");

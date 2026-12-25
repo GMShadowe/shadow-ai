@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { CheckIcon, CloseIcon, CopyIcon, PencilIcon, PlanIcon, VideoIcon } from "@/components/icons";
+import { CheckIcon, CloseIcon, CopyIcon, PencilIcon, PlanIcon, VideoIcon, FileIcon, FolderIcon } from "@/components/icons";
 import Lightbox from "@/components/ui/Lightbox";
 import DisplayCard from "@/features/display/cards/DisplayCard";
 import { panelFor } from "@/features/display/panels";
+import GivenFiles from "@/features/files/GivenFiles";
 import Markdown from "@/features/markdown/Markdown";
+import { openWorkspaceFile } from "@/lib/api";
+import { splitFiles } from "@/lib/files";
 import { splitVideos } from "@/lib/videos";
 import type { FeedbackReason, Message as MessageT, Rating } from "@/types";
 import { touchedFiles } from "../lib/conversation";
@@ -164,7 +167,8 @@ export default function Message({
 
     // Shown as chips; the lines stay in the text, so an edit keeps the video.
     const parsed = splitVideos(message.content);
-    const shown = parsed.text;
+    const { text: shown, files: saved } = splitFiles(parsed.text);
+    const files = saved.length ? saved : (message.files ?? []).map((path) => ({ path, name: path.split("/").pop() ?? path, folder: false }));
     const videos = parsed.videos.length ? parsed.videos : (message.videos ?? []);
 
     return (
@@ -179,6 +183,25 @@ export default function Message({
                 </span>
               </span>
             ))}
+          </div>
+        )}
+        {files.length > 0 && (
+          <div className="flex max-w-[80%] flex-wrap justify-end gap-2">
+            {files.map((f) => {
+              const Icon = f.folder ? FolderIcon : FileIcon;
+              return (
+                <button
+                  key={f.path}
+                  type="button"
+                  title={`Open ${f.name}`}
+                  onClick={() => openWorkspaceFile(f.path).catch((e: Error) => window.alert(e.message))}
+                  className="flex h-9 max-w-64 items-center gap-2 rounded-xl border border-line bg-panel px-2.5 text-[13px] text-ink transition-[border-color,scale] duration-150 ease-smooth hover:border-ink/25 active:scale-[0.98]"
+                >
+                  <Icon width={14} height={14} className="shrink-0 text-signal" />
+                  <span className="min-w-0 truncate">{f.name}</span>
+                </button>
+              );
+            })}
           </div>
         )}
         {!!message.images?.length && (
@@ -331,6 +354,8 @@ export default function Message({
           <Markdown text={message.content} files={touchedFiles(tools)} />
         </div>
       )}
+
+      {!message.streaming && <GivenFiles tools={tools} />}
 
       {message.stopped && <div className="font-mono text-[11px] text-ink-muted">Stopped</div>}
 

@@ -35,7 +35,21 @@ export const getGreetings = () => request<{ greetings?: string[] }>("/greetings"
 export const getPreviews = (urls: string[]) => send("POST", "/preview", { urls }, "Couldn't load link previews");
 export const previewImage = (target: string) => url(`/preview/image?u=${enc(target)}`);
 
-export const openWorkspaceFile = (path: string) => send("POST", "/open-file", { path }, "Couldn't open that file");
+export const openWorkspaceFile = (path: string, reveal = false) => send("POST", "/open-file", { path, reveal }, "Couldn't open that file");
+
+export interface FileInfo {
+  path: string;
+  name: string;
+  kind: string;
+  folder: boolean;
+  /** How many files a folder holds; 1 for a file. */
+  files: number;
+  bytes: number;
+}
+
+export const getFileInfo = (path: string) => request<FileInfo>(`/files/info?path=${enc(path)}`, "Couldn't look at that file");
+/** The file itself, or a folder as a zip. */
+export const fileDownloadUrl = (path: string) => url(`/files/download?path=${enc(path)}`);
 
 /* Voice mode: audio in, text out, all on this computer. */
 export async function transcribe(wav: BodyInit) {

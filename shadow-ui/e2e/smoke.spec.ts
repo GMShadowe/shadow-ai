@@ -100,3 +100,18 @@ test("text selected in another app is asked about from the page it opens", async
   expect(brain.sent[0].message).toBe("Write a reply saying yes, see you there\n\n[Selected text]\nMeet at noon.");
   await expect(page.getByLabel("Selected text", { exact: true })).toBeHidden();
 });
+
+test("a file is attached, sent as its path, and shown as a chip", async ({ page }) => {
+  const brain = await fakeBrain(page);
+  await page.route("**/api/files?*", (route) => route.fulfill({ json: { path: "Attachments/essay.docx", bytes: 4 } }));
+  await page.goto("/");
+
+  await page.getByLabel("Files to attach").setInputFiles({ name: "essay.docx", mimeType: "", buffer: Buffer.from("word") });
+  await expect(page.getByRole("button", { name: "Remove essay.docx" })).toBeVisible();
+  await page.getByLabel("Message").fill("summarise this");
+  await page.keyboard.press("Enter");
+
+  await expect.poll(() => brain.sent.length).toBe(1);
+  expect(brain.sent[0].files).toEqual(["Attachments/essay.docx"]);
+  await expect(page.getByRole("button", { name: "Remove essay.docx" })).toBeHidden();
+});
