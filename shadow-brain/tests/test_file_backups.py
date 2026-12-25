@@ -61,3 +61,12 @@ def test_backups_are_listed_in_the_privacy_report(client, workspace):
     files.write_file("a.txt", "new")
     rows = {r["id"]: r for r in client.get("/privacy").json()["storage"]}
     assert "1 earlier version" in rows["backups"]["detail"] and rows["backups"]["bytes"] == 3
+
+
+def test_the_workspace_path_without_its_first_slash_is_not_nested(workspace):
+    bare = os.path.realpath(workspace).lstrip("/")
+    files.write_file(f"{bare}/notes/a.txt", "hi")
+    assert (workspace / "notes" / "a.txt").read_text() == "hi"
+    assert files.read_file(f"{bare}/notes/a.txt").strip().endswith("hi")
+    with pytest.raises(files.PathRefused):
+        files.write_file(f"{bare}/../../out.txt", "x")

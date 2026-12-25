@@ -43,6 +43,10 @@ def _readable_path(path: str) -> str:
 
 def _safe_path(path: str) -> str:
     root = get_workspace()
+    # The 4B copies the workspace's full path without its first slash, which would nest it inside itself.
+    bare = root.lstrip(os.sep)
+    if (path == bare or path.startswith(bare + os.sep)) and not os.path.exists(os.path.join(root, path)):
+        path = path[len(bare):].lstrip(os.sep)
     full = os.path.realpath(os.path.join(root, path))
     if full != root and not full.startswith(root + os.sep):
         raise PathRefused(f"Path escapes the workspace: {path}")
