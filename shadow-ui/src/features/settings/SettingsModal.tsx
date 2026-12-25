@@ -78,9 +78,9 @@ const SECTIONS = [
 ];
 
 const EFFORTS = [
-  { id: "low", label: "Low", hint: "Up to 3 steps. Fastest." },
-  { id: "medium", label: "Medium", hint: "Up to 6 steps." },
-  { id: "high", label: "High", hint: "Up to 12 steps. Most thorough." },
+  { id: "low", label: "Low", hint: "Answers directly. Fastest." },
+  { id: "medium", label: "Medium", hint: "Answers directly, and does longer jobs." },
+  { id: "high", label: "High", hint: "Thinks before each step. Slower, more careful." },
 ];
 const TONES = [
   { id: "friendly", label: "Friendly" },
@@ -136,7 +136,7 @@ function GeneralSection({ data, save }: SectionProps) {
       <Row label="Default model" description="What new chats start with. You can still switch for any message.">
         <Segmented options={models} value={s.model} onChange={(id) => save({ model: id })} />
       </Row>
-      <Row label="Default effort" description="Higher effort lets Shadow take more steps. Slower, never costs anything.">
+      <Row label="Default effort" description="From High up, Shadow thinks before it answers. Slower, and free on the models that run here.">
         <Segmented options={EFFORTS} value={s.effort} onChange={(id) => save({ effort: id })} />
       </Row>
       <Row label="Workspace folder" description="Shadow can only read, write and run things inside this folder." stacked>

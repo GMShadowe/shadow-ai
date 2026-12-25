@@ -20,9 +20,6 @@ import ToolCall from "./ToolCall";
 
 const EDITOR_MAX = 240;
 
-// The step budget each effort level gives a turn (config.py EFFORT_STEPS).
-const STEP_BUDGET: Record<string, number> = { low: 3, medium: 6, high: 12, extra: 20, ultra: 32 };
-
 function grow(el: HTMLTextAreaElement) {
   el.style.height = "auto";
   el.style.height = Math.min(el.scrollHeight, EDITOR_MAX) + "px";
@@ -269,7 +266,6 @@ export default function Message({
   const rows = tools.filter((_, i) => !panels[i]);
   const waiting = message.streaming && !message.content && rows.every((t) => t.kind === "permission" || t.result !== null);
   const steps = rows.filter((t) => t.kind !== "permission").length;
-  const budget = message.steps ?? (message.effort ? STEP_BUDGET[message.effort] : undefined);
   const phase = message.resumed
     ? "Still answering from before the page reloaded"
     : message.status
@@ -291,20 +287,6 @@ export default function Message({
               <span>
                 {steps} {steps === 1 ? "step" : "steps"}
               </span>
-              {budget && (
-                // The effort budget, as pips: how much of it this turn used.
-                <span className="flex items-center gap-[3px]" aria-label={`${steps} of ${budget} steps used`}>
-                  {Array.from({ length: Math.min(budget, 12) }, (_, i) => (
-                    <span
-                      key={i}
-                      className={`h-1 w-2.5 rounded-full ${i < Math.round((steps / budget) * Math.min(budget, 12)) ? "bg-phosphor/80" : "bg-ink/10"}`}
-                    />
-                  ))}
-                  <span className="ml-1 font-mono text-[11px] tabular-nums">
-                    {steps}/{budget}
-                  </span>
-                </span>
-              )}
             </div>
           )}
           {/* The rail: a hairline through every node, from the first step to the last. */}

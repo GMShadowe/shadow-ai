@@ -37,9 +37,9 @@ export interface AssistantProfile {
    that looks almost right. */
 
 const EFFORTS: Option<string>[] = [
-  { id: "low", label: "Low", hint: "Up to 3 steps. Fastest." },
-  { id: "medium", label: "Medium", hint: "Up to 6 steps." },
-  { id: "high", label: "High", hint: "Up to 12 steps. Most thorough." },
+  { id: "low", label: "Low", hint: "Answers directly. Fastest." },
+  { id: "medium", label: "Medium", hint: "Answers directly, and does longer jobs." },
+  { id: "high", label: "High", hint: "Thinks before each step. Slower, more careful." },
 ];
 
 const TONES: Option<string>[] = [
@@ -182,7 +182,7 @@ export default function AssistantWizard({
             )}
           </Field>
 
-          <Field label="Effort" description="How many steps it may take before it has to answer.">
+          <Field label="Effort" description="How hard it works on an answer. High thinks first, so it is slower.">
             <Segmented options={EFFORTS} value={value.effort} onChange={(effort) => set({ effort })} />
           </Field>
         </div>
