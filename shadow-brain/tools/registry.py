@@ -3,7 +3,7 @@ to run and the schema the model sees. Adapters pick a subset."""
 
 import inspect
 
-from tools import files, shell, web, desktop, meta, display, skill_tools, calc, mail, plan, media, agenda, mac_calendar, notes, people, video, attachments
+from tools import files, shell, web, desktop, meta, display, skill_tools, calc, mail, plan, media, agenda, mac_calendar, notes, people, video, attachments, reminders
 
 
 def _schema(name: str, description: str, props: dict, required: list[str]) -> dict:
@@ -187,6 +187,29 @@ TOOLS = {
         _schema("people_save", "Save a person the user knows, or change one: name, a short brief of who they "
                 "are to the user, and their email if the user gave it. A brief replaces the old one, so send "
                 "all of it.", {"name": S, "brief": S, "email": S}, ["name"]), "caution", session=True),
+    "remind": _tool(reminders.remind,
+        _schema("remind", "Remind the user of something at a time. Give either in_minutes, or time with a day. "
+                "A repeating one also takes repeat.",
+                {"text": {"type": "string", "description": "what to remind them of, short, like 'call mum'"},
+                 "time": {"type": "string", "description": "like 19:00 or 7pm"},
+                 "day": {"type": "string", "description": "today, tomorrow, a weekday, or a date as YYYY-MM-DD"},
+                 "in_minutes": {"type": "integer"},
+                 "repeat": {"type": "string", "description": "every day, weekdays, or weekdays by name like 'mon, thu'"}},
+                ["text"]), "caution", session=True),
+    "repeat_task": _tool(reminders.repeat_task,
+        _schema("repeat_task", "Have Shadow do something by itself at a set time on repeat, like a morning summary of "
+                "the user's calendar. Each run is saved as a new chat. For a plain reminder use remind.",
+                {"name": {"type": "string", "description": "a short name"},
+                 "task": {"type": "string", "description": "the full request, as the user would type it"},
+                 "time": {"type": "string", "description": "like 07:00 or 7am"},
+                 "repeat": {"type": "string", "description": "every day, weekdays, or weekdays by name like 'mon, thu'"}},
+                ["name", "task", "time", "repeat"]), "caution", session=True),
+    "reminders_list": _tool(reminders.reminders_list,
+        _schema("reminders_list", "List the user's reminders and repeating tasks, with when each one happens.", {}, []),
+        session=True),
+    "reminders_remove": _tool(reminders.reminders_remove,
+        _schema("reminders_remove", "Remove one reminder or repeating task, by its name from reminders_list.",
+                {"name": S}, ["name"]), "caution", session=True),
     "task_output": _tool(shell.task_output,
         _schema("task_output", "See what a background task has printed since it started, and whether it has "
                 "finished. wait (up to 25 seconds) holds on for it to finish first.",

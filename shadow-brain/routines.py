@@ -2,7 +2,10 @@
 
 They run only while the brain does. One missed because the computer was asleep
 runs on waking if it is at most GRACE late, otherwise it waits for its next day.
-Nobody is there to approve anything, so a tool set to Ask is refused."""
+Nobody is there to approve anything, so a tool set to Ask is refused.
+
+A reminder ("remind") is kept here too: its name is what to say, no model runs,
+and one with a "date" happens once, however late, and is then removed."""
 import json
 import os
 import re
@@ -10,7 +13,7 @@ import subprocess
 import sys
 import threading
 import uuid
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Callable
 
 import psutil
@@ -19,6 +22,7 @@ import assistants
 
 PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "routines.json")
 MAX_ROUTINES = 10
+MAX_REMINDERS = 50
 MAX_NAME = 60
 MAX_MESSAGE = 2000
 # shortcut: a late run doesn't cross midnight; compare full datetimes if late-evening routines get missed.
@@ -59,18 +63,31 @@ def public() -> list[dict]:
         return [{**r, "running": r["id"] in _running} for r in load()]
 
 
+def _at(day: date, time: str) -> datetime:
+    return datetime.combine(day, datetime.strptime(time, "%H:%M").time())
+
+
 def _clean(new: dict, now: datetime) -> dict:
     name = " ".join(new["name"].split())[:MAX_NAME]
     message = new["message"].strip()
     if not name:
         raise RoutineError("Give the routine a name.")
-    if not message and not new["newspaper"]:
+    remind, once = bool(new.get("remind")), new.get("date") or ""
+    if not remind and not message and not new["newspaper"]:
         raise RoutineError("Say what Shadow should do, or turn on the newspaper.")
     if len(message) > MAX_MESSAGE:
         raise RoutineError(f"Keep the message under {MAX_MESSAGE} characters.")
     if not TIME_RE.fullmatch(new["time"]):
         raise RoutineError("Pick a time, like 07:00.")
     days = sorted(set(new["days"]))
+    if once:
+        try:
+            on = date.fromisoformat(once)
+        except ValueError:
+            raise RoutineError("Pick a date, like 2027-01-05.") from None
+        if _at(on, new["time"]) <= now:
+            raise RoutineError(f"{once} at {new['time']} has already passed. It is {now:%Y-%m-%d %H:%M} now.")
+        once, days = on.isoformat(), [on.weekday()]
     if not days or any(d not in range(7) for d in days):
         raise RoutineError("Pick at least one day.")
     if new["aid"] not in assistants.list_ids():
@@ -79,7 +96,8 @@ def _clean(new: dict, now: datetime) -> dict:
     passed = now.strftime("%H:%M") >= new["time"]
     return {"id": new.get("id") or uuid.uuid4().hex[:8], "name": name, "message": message,
             "newspaper": new["newspaper"], "time": new["time"], "days": days, "aid": new["aid"],
-            "enabled": new["enabled"], "last": now.date().isoformat() if passed else None}
+            "enabled": new["enabled"], "remind": remind, "date": once,
+            "last": now.date().isoformat() if passed else None}
 
 
 def upsert(new: dict, now: datetime | None = None) -> dict:
@@ -88,8 +106,10 @@ def upsert(new: dict, now: datetime | None = None) -> dict:
         at = next((i for i, r in enumerate(items) if r["id"] == new.get("id")), None)
         if new.get("id") and at is None:
             raise RoutineError("That routine doesn't exist any more.")
-        if at is None and len(items) >= MAX_ROUTINES:
-            raise RoutineError(f"You can have up to {MAX_ROUTINES} routines. Remove one first.")
+        remind = bool(new.get("remind"))
+        most, what = (MAX_REMINDERS, "reminders") if remind else (MAX_ROUTINES, "routines")
+        if at is None and sum(bool(r.get("remind")) == remind for r in items) >= most:
+            raise RoutineError(f"You can have up to {most} {what}. Remove one first.")
         routine = _clean(new, now or datetime.now())
         if at is None:
             items.append(routine)
@@ -121,8 +141,11 @@ def due(now: datetime) -> list[dict]:
     today = now.date().isoformat()
     ready = []
     for r in load():
-        hour, minute = map(int, r["time"].split(":"))
-        late = now - now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if r.get("date"):
+            if r["enabled"] and now >= _at(date.fromisoformat(r["date"]), r["time"]):
+                ready.append(r)
+            continue
+        late = now - _at(now.date(), r["time"])
         if (r["enabled"] and now.weekday() in r["days"] and r["last"] != today
                 and timedelta(0) <= late <= GRACE):
             ready.append(r)
@@ -134,13 +157,12 @@ def enough_power() -> bool:
     return battery is None or bool(battery.power_plugged) or battery.percent >= LOW_BATTERY
 
 
-def _notify(name: str) -> None:
-    """The name only: a notification can show on a locked screen."""
+def _notify(text: str) -> None:
     if sys.platform != "darwin":
         return
     script = 'on run argv\ndisplay notification (item 1 of argv) with title "Shadow"\nend run'
     try:
-        subprocess.run(["osascript", "-e", script, f"{name} has run. Open Shadow to see it."],
+        subprocess.run(["osascript", "-e", script, text],
                        capture_output=True, timeout=10, check=True)
     except (OSError, subprocess.SubprocessError) as e:
         print(f"[routines] couldn't show a notification: {e}")
@@ -155,7 +177,8 @@ def run(routine: dict, turn: Callable[[dict], None]) -> bool:
     try:
         print(f"[routines] running {routine['name']!r}")
         turn(routine)
-        _notify(routine["name"])
+        # The name only: a notification can show on a locked screen.
+        _notify(routine["name"] if routine.get("remind") else f"{routine['name']} has run. Open Shadow to see it.")
     except Exception as e:
         print(f"[routines] {routine['name']!r} failed: {type(e).__name__}: {e}")
     finally:
@@ -167,8 +190,8 @@ def run(routine: dict, turn: Callable[[dict], None]) -> bool:
 def tick(turn: Callable[[dict], None], now: datetime | None = None) -> None:
     now = now or datetime.now()
     ready = due(now)
-    if not ready or not enough_power():
-        return
+    if ready and not enough_power():
+        ready = [r for r in ready if r.get("remind")]
     for routine in ready:
         with _lock:
             items = load()
@@ -177,7 +200,7 @@ def tick(turn: Callable[[dict], None], now: datetime | None = None) -> None:
                 continue
             # Marked first, so one that fails isn't tried again every 30 seconds.
             current["last"] = now.date().isoformat()
-            _save(items)
+            _save([r for r in items if r is not current] if current.get("date") else items)
         run(current, turn)
 
 

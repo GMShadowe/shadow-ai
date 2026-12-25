@@ -2229,6 +2229,8 @@ class RoutineIn(BaseModel):
     days: list[int]
     aid: str
     enabled: bool = True
+    remind: bool = False
+    date: str = ""
 
 
 def _routine_turn(routine: dict) -> None:
@@ -2242,6 +2244,9 @@ def _routine_turn(routine: dict) -> None:
     if load_tier_config(model).get("kind") == "byok":
         model = TIER_ORDER[0]
     storage.ensure_conversation(cid, routine["name"], aid)
+    if routine.get("remind"):
+        storage.add_message(cid, "assistant", f"Reminder: {routine['name']}", {"route": "reminders"}, aid=aid)
+        return
     claim = _claim(cid)
     try:
         memory = ShortTermMemory()
