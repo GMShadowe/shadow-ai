@@ -456,6 +456,11 @@ DISPLAY_NOTES = {
         "it on their screen with show_quiz. Then say in one sentence that it's ready - never write the "
         "questions or answers in your reply."
     ),
+    "calculate": (
+        "Work out every amount with calculate before you answer, never in your head. For a problem with several parts, "
+        "make one call with a named line for each part, going through the user's message in order so that nothing is "
+        "left out. Then answer with its numbers."
+    ),
     "date_math": (
         "If a date or a weekday has to be worked out, call date_math and answer with what it says. Never "
         "count days or name a weekday from your own head, and use it for every date in the answer."
@@ -787,6 +792,7 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
 
     # Tools that keep per-chat state find the assistant this turn is pinned to here.
     memory.session["aid"] = aid
+    memory.session["asked"] = user_input
     memory.session["sends_out"] = tier_cfg.get("kind") == "byok"
     tools_used: list[dict] = []
     # The researcher runs before anything else, so Shadow's own request is
@@ -850,10 +856,12 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     if any(t in allowed for t in UNTRUSTED_TOOLS):
         turn_note += "\n\n" + UNTRUSTED_NOTE
     for name in display:
-        if name in DISPLAY_NOTES:
+        if name in DISPLAY_NOTES and not (name == "calculate" and any(a["name"] == "coding" for a in adapters)):
             turn_note += "\n\n" + DISPLAY_NOTES[name]
     # Code has its own way of being checked, and "exactly 3 retries" is about the code.
-    if exact_form(user_input) and not any(a["name"] == "coding" for a in adapters):
+    coding = any(a["name"] == "coding" for a in adapters)
+    keeps_form = exact_form(user_input) and not coding and not voice
+    if keeps_form:
         turn_note += "\n\n" + EXACT_FORM_NOTE
     if shot:
         turn_note += "\n\n" + SCREEN_NOTE
@@ -1002,7 +1010,7 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
                               merge_temperature(adapters), tier_cfg["base_model"], ask,
                               tier_cfg if tier_cfg.get("custom") else None, aid,
                               question=user_message, session=memory.session, planning=plan_first,
-                              think_tokens=think):
+                              think_tokens=think, asked=user_input if keeps_form else ""):
         kind = event["type"]
         if kind == "stats":
             timing.add_step(event)

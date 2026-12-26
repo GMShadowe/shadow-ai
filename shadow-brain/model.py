@@ -6,6 +6,7 @@ import re
 import time
 
 import context
+import form_check
 import cool
 import permissions
 import providers
@@ -237,11 +238,12 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                  model_name: str | None = None, ask_tools: list[str] | None = None,
                  provider: dict | None = None, aid: str | None = None,
                  question: dict | None = None, session: dict | None = None, planning: bool = False,
-                 think_tokens: int = 0):
+                 think_tokens: int = 0, asked: str = ""):
     """planning: a plan-mode turn, which ends with a plan and a question on
     purpose, so neither "carry on with your plan" nor "you said you'd do it"
     applies. think_tokens: how long the model may think before each step, 0 for
-    not at all."""
+    not at all. asked: the user's own words, when they set a form for the answer
+    that can be counted."""
     model = model_name or MODEL_NAME
     allowed = set(tool_names or [])
     ask = set(ask_tools or [])
@@ -251,6 +253,7 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
     planned = False
     plan_checked = False
     checks = SelfCheck()
+    form_tries = form_check.TRIES if asked and not planning else 0
     try:
         rules = list(assistants.get_profile(aid).get("allowed_commands") or []) if aid is not None else []
     except Exception as e:
@@ -334,6 +337,15 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                 yield {"type": "tool_end", "name": "self_check", "result": SEEN[due]}
                 messages.append({"role": "assistant", "content": content})
                 messages.append({"role": "user", "content": checks.nudge(due)})
+                continue
+            wrong = form_check.problems(asked, content) if form_tries and steps_left else []
+            if wrong:
+                form_tries -= 1
+                print(f"[model] reply breaks the form asked for, asking again: {'; '.join(wrong)}")
+                yield {"type": "tool_start", "name": "self_check", "args": {}}
+                yield {"type": "tool_end", "name": "self_check", "result": form_check.SEEN.format(problems="; ".join(wrong))}
+                messages.append({"role": "assistant", "content": content})
+                messages.append({"role": "user", "content": form_check.NUDGE.format(problems="; ".join(wrong))})
                 continue
             can_act = bool(allowed - NOT_ACTION_TOOLS)
             if content.strip() and can_act and not planning and not honesty_checked and promises_action(content):
