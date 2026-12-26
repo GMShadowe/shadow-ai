@@ -63,6 +63,10 @@ def explain(exc: Exception, model: str | None = None, tier: str | None = None) -
             action = "privacy"
         return {"kind": "provider", "message": text, "detail": "", "action": action}
 
+    from safety import Unsafe
+    if isinstance(exc, Unsafe):
+        return {"kind": "unsafe", "message": text, "detail": "", "action": "models"}
+
     # A BYOK spend cap stopped the turn. Raised by model.py, already worded.
     from usage import CapReached
     if isinstance(exc, CapReached):

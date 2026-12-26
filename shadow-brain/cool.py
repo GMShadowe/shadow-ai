@@ -13,6 +13,7 @@ import platform
 
 STEP_CAP = 40
 STEP_PAUSE_SECONDS = 1.5
+HOT_PAUSE_SECONDS = 10
 QUIET_SECONDS = 120
 KEEP_ALIVE = "10m"
 
@@ -65,6 +66,9 @@ def steps(limit: int) -> int:
 
 
 def pause() -> float:
+    import safety
+    if safety.running_hot():
+        return HOT_PAUSE_SECONDS
     return STEP_PAUSE_SECONDS if on() else 0.0
 
 

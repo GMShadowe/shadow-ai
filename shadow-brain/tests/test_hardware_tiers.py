@@ -52,7 +52,7 @@ def test_a_tier_that_doesnt_fit_says_what_it_needs(client, monkeypatch):
     monkeypatch.setattr(server, "_installed_models", lambda: None)
     primal = next(m for m in server._models(THIS_MAC) if m["id"] == "primal")
     assert not primal["available"]
-    assert primal["reason"] == "Needs 22 GB of memory, or 16 GB with a 12 GB NVIDIA card"
+    assert primal["reason"] == "Needs 22 GB of memory, or 16 GB with a 12 GB NVIDIA card. This computer has 16 GB"
 
 
 def test_setup_learns_what_fits_apart_from_what_is_downloaded(client, monkeypatch):

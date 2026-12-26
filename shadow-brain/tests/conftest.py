@@ -43,6 +43,12 @@ def data_dir(tmp_path, monkeypatch):
     import providers
     monkeypatch.setattr(providers, "_ram_gb", 32)
     monkeypatch.setattr(providers, "_ollama_client", NoOllama())
+    # Whether this machine is hot, full or small mustn't decide a test either.
+    import safety
+    monkeypatch.delenv("OLLAMA_HOST", raising=False)
+    monkeypatch.setattr(safety, "_machine", lambda: {"os": "macOS 26", "machine": "arm64", "ram_total_gb": 38.7, "gpu": None})
+    monkeypatch.setattr(safety, "_memory_critical", lambda: False)
+    monkeypatch.setattr(safety, "_heat_level", lambda: 0)
     # The embedder runs in the user's Ollama; a test that needs it stubs it.
     from memory import long_term
     monkeypatch.setattr(long_term, "_embed", lambda text: None)

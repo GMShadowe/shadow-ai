@@ -262,6 +262,7 @@ def vision_model() -> str | None:
 
 def caption(model: str, image, when: float, context: str, text: list[str] | None) -> str:
     from providers import keep_alive, make_room, ollama_client, ollama_options
+    from safety import watched
     buffer = io.BytesIO()
     image.convert("RGB").save(buffer, format="JPEG", quality=80)
     ask = f"{context}\nFrame at {stamp(when)}."
@@ -269,11 +270,12 @@ def caption(model: str, image, when: float, context: str, text: list[str] | None
         ask += (" The text on this frame, read exactly by a text reader: " + " | ".join(text)
                 + ". Quote text only from this, never by reading the picture yourself.")
     make_room(model)
-    reply = ollama_client().chat(
-        model=model, think=False, keep_alive=keep_alive(),
-        options={**ollama_options(0), "num_predict": 60},
-        messages=[{"role": "system", "content": CAPTION_PROMPT},
-                  {"role": "user", "content": ask, "images": [buffer.getvalue()]}])
+    with watched():
+        reply = ollama_client().chat(
+            model=model, think=False, keep_alive=keep_alive(),
+            options={**ollama_options(0), "num_predict": 60},
+            messages=[{"role": "system", "content": CAPTION_PROMPT},
+                      {"role": "user", "content": ask, "images": [buffer.getvalue()]}])
     return " ".join(reply.message.content.split())
 
 

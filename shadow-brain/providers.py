@@ -26,6 +26,8 @@ from dataclasses import dataclass, field
 
 import httpx
 
+import safety
+
 TIMEOUT = httpx.Timeout(connect=10.0, read=300.0, write=30.0, pool=10.0)
 
 
@@ -78,7 +80,7 @@ def ollama_client():
     global _ollama_client
     if _ollama_client is None:
         import ollama
-        _ollama_client = ollama.Client(timeout=OLLAMA_TIMEOUT)
+        _ollama_client = ollama.Client(timeout=OLLAMA_TIMEOUT, event_hooks=safety.client_hooks())
     return _ollama_client
 
 
@@ -117,7 +119,15 @@ def ollama_chat(model: str, messages: list[dict], schemas=None, temperature: flo
     if fmt:
         kwargs["format"] = fmt
     make_room(model)
-    return ollama_client().chat(**kwargs)
+    if stream:
+        return _watched_stream(ollama_client().chat(**kwargs))
+    with safety.watched():
+        return ollama_client().chat(**kwargs)
+
+
+def _watched_stream(chunks):
+    with safety.watched():
+        yield from chunks
 
 
 ROOM_FOR_TWO_GB = 24
@@ -159,7 +169,15 @@ def make_room(model: str) -> None:
     """Below 24 GB only one chat model is held at a time. Ollama sizes memory
     by Metal's budget, not the machine's, so it loaded the 9B and the 4B
     together on a 16 GB Mac (a Plus chat's summary beside the Default
-    assistant's greetings) and swapped it into a five-minute freeze."""
+    assistant's greetings) and swapped it into a five-minute freeze.
+
+    Raises safety.Unsafe for a model this computer can't hold."""
+    safety.check_fits(ollama_client(), model)
+    _unload_others(model)
+    safety.check_room(ollama_client(), model)
+
+
+def _unload_others(model: str) -> None:
     if room_for_two():
         return
     try:

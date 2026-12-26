@@ -39,6 +39,7 @@ import feedback
 import privacy
 import review
 import routines
+import safety
 import selection
 import settings
 import skills
@@ -334,9 +335,10 @@ class StopRequest(BaseModel):
     conversation_id: str
 
 
-def _installed_models() -> set[str] | None:
+def _installed_models() -> dict[str, int] | None:
+    """Each pulled model and its size in bytes."""
     try:
-        return {m.model for m in ollama.list().models}
+        return {m.model: int(m.size or 0) for m in ollama.list().models}
     except Exception:
         return None
 
@@ -345,7 +347,7 @@ def _sse(event: dict) -> str:
     return f"data: {json.dumps(event)}\n\n"
 
 
-def _have_model(name: str, installed: set[str]) -> bool:
+def _have_model(name: str, installed: dict[str, int]) -> bool:
     """Whether a model is pulled, allowing for the implied :latest tag.
 
     Ollama reports "nomic-embed-text:latest" but it is pulled and referred
@@ -368,6 +370,8 @@ def _models(hw: dict) -> list[dict]:
         if cfg.get("hidden") and not fits(hw, cfg.get("requires")):
             continue
         reason = None
+        size = (installed or {}).get(cfg["base_model"]) or (installed or {}).get(f"{cfg['base_model']}:latest")
+        too_big = None if cfg.get("kind") == "byok" else safety.too_big(cfg["base_model"], size, hw)
         if cfg.get("kind") == "byok" and offline():
             reason = "Offline mode is on, so nothing may leave this computer."
         elif cfg.get("kind") == "byok":
@@ -377,10 +381,10 @@ def _models(hw: dict) -> list[dict]:
             reason = f"Not in your Ollama any more. Run: ollama pull {cfg['base_model']}"
         elif cfg.get("placeholder") or not cfg["base_model"]:
             reason = cfg.get("placeholder_reason") or "No model chosen for this tier yet."
+        elif too_big:
+            reason = too_big
         elif installed is not None and not _have_model(cfg["base_model"], installed):
             reason = f"Not downloaded. Run: ollama pull {cfg['base_model']}"
-        elif hw.get("ram_total_gb") is not None and not fits(hw, cfg.get("requires")):
-            reason = f"Needs {cfg['needs']}"
         # Deliberately field by field: a BYOK config carries an API key and
         # it must never reach a response.
         models.append({
@@ -400,7 +404,7 @@ def _models(hw: dict) -> list[dict]:
             "reason": reason,
             # Whether this computer can run it at all, apart from whether it
             # is downloaded yet: setup offers a tier that fits and isn't pulled.
-            "fits": fits(hw, cfg.get("requires")),
+            "fits": too_big is None,
             "needs": cfg.get("needs"),
             "strong": bool(cfg.get("hidden")),
             "download_gb": cfg.get("download_gb"),
@@ -865,6 +869,9 @@ def pull_model(req: PullRequest):
             detail="Blocked: offline mode is on, so nothing may be downloaded. "
                    "Turn it off in Settings - Privacy to pull a model.",
         )
+    reason = safety.too_big(name, None)
+    if reason:
+        raise HTTPException(status_code=400, detail=f"{name} is too big for this computer, so it wasn't downloaded. {reason}.")
 
     def events():
         try:
