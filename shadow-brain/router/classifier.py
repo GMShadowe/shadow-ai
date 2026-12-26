@@ -149,6 +149,20 @@ IMAGES_RE = re.compile(
     re.I,
 )
 
+# The user set the form of the reply itself, which a card on screen can't follow.
+EXACT_FORM_RE = re.compile(
+    r"\bnumbered list\b|\bbullet(?:ed)?[- ](?:points?|list)\b|\bbullets\b|\b(?:in|with|give me|write|use) exactly \d+\b"
+    r"|\b(?:just|only) the list\b|\bnothing (?:else|before|after)\b|\bno (?:other|extra) (?:text|words?)\b"
+    r"|\b\d+ words? or (?:fewer|less)\b|\b(?:at most|under|max(?:imum)?|no more than|exactly) \d+ (?:words?|sentences?|lines?|characters?)\b"
+    r"|\b(?:reply|answer|respond|output|return|give (?:me|it|them))\b.{0,40}\b(?:in|as) (?:valid |raw |a )?(?:json|yaml|csv|markdown)\b"
+    r"|\bone per line\b|\bcomma[- ]separated\b|\b(?:don'?t|do not|never|without) (?:use|using|say|saying) the (?:word|letter)s?\b"
+    r"|\beach (?:tip|item|line|point|one|bullet|sentence|answer|step) (?:must|should|has to|needs to)\b", re.I)
+
+
+def exact_form(text: str) -> bool:
+    return bool(EXACT_FORM_RE.search(text or ""))
+
+
 QUIZ_RE = re.compile(
     r"\b(quiz(?:zes)?|mcqs?|multiple[- ]choice|practice questions|test me|test my knowledge)\b", re.I)
 
@@ -186,7 +200,7 @@ def display_tools(text: str, has_images: bool = False) -> list[str]:
     """The on-screen tools this message asks for, if any."""
     text = text or ""
     wanted = []
-    if LIST_RE.search(text) and not FILES_RE.search(text):
+    if LIST_RE.search(text) and not FILES_RE.search(text) and not exact_form(text):
         wanted.append("show_list")
     if CHART_RE.search(text):
         # A chart is numbers, and the numbers usually live on the web. Asked

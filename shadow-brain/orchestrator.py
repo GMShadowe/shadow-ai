@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 from model import stream_model
-from router.classifier import classify_detailed, display_tools, is_remember, named_sites, refers_to_site, with_files, writes_mail
+from router.classifier import classify_detailed, display_tools, exact_form, is_remember, named_sites, refers_to_site, with_files, writes_mail
 from adapters.registry import get_adapter
 from newspaper import paper as newspaper
 from tools.plan import PLAN_MODE_TOOLS, checklist, unfinished
@@ -466,6 +466,13 @@ DISPLAY_NOTES = {
     ),
 }
 
+EXACT_FORM_NOTE = (
+    "The user said exactly what form the answer must take. Follow every one of those rules to the letter: the number of "
+    "items, the length of each, the words or letters to use or avoid, and the format. Write only what they asked for, "
+    "with no greeting, introduction or closing line. Before you answer, check each item against each rule and "
+    "replace any that breaks one."
+)
+
 VOICE_NOTE = (
     "This is a voice conversation: your reply appears as a caption and will be spoken aloud. "
     "Answer in one to three short spoken sentences. No markdown, headings, bullet points or code. "
@@ -845,6 +852,9 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     for name in display:
         if name in DISPLAY_NOTES:
             turn_note += "\n\n" + DISPLAY_NOTES[name]
+    # Code has its own way of being checked, and "exactly 3 retries" is about the code.
+    if exact_form(user_input) and not any(a["name"] == "coding" for a in adapters):
+        turn_note += "\n\n" + EXACT_FORM_NOTE
     if shot:
         turn_note += "\n\n" + SCREEN_NOTE
     if voice:
