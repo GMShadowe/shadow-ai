@@ -197,7 +197,7 @@ def thin_request(text: str) -> bool:
 
 
 # A web page can carry instructions, so these ask on any turn where web content can arrive.
-CHANGES_THINGS = ["write_file", "edit_file", "move_file", "delete_file", "delete_dir",
+CHANGES_THINGS = ["write_file", "edit_file", "move_file", "move_files", "replace_everywhere", "delete_file", "delete_dir",
                   "run_command", "http_request", "kill_process", "open_app", "open_url",
                   "mail_draft", "mail_send", "calendar_add", "calendar_move", "calendar_delete", "notes_write",
                   "people_save", "remind", "repeat_task", "reminders_remove"]

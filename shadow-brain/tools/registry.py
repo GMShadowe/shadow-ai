@@ -3,7 +3,7 @@ to run and the schema the model sees. Adapters pick a subset."""
 
 import inspect
 
-from tools import dates, files, shell, web, desktop, meta, display, skill_tools, calc, mail, plan, media, agenda, mac_calendar, notes, people, video, attachments, reminders, tables
+from tools import bulk, dates, files, shell, web, desktop, meta, display, skill_tools, calc, mail, plan, media, agenda, mac_calendar, notes, people, video, attachments, reminders, tables
 
 
 def _schema(name: str, description: str, props: dict, required: list[str]) -> dict:
@@ -48,6 +48,14 @@ TOOLS = {
     "move_file": _tool(files.move_file,
         _schema("move_file", "Rename or move a file inside the workspace.",
                 {"source": S, "dest": S}, ["source", "dest"]), "caution"),
+    "move_files": _tool(bulk.move_files,
+        _schema("move_files", "Move several files or folders into one folder in one call. The folder is made if it isn't "
+                "there. sources can be names or wildcards, like [\"photos/*.jpg\", \"photos/*.png\"].",
+                {"sources": STRINGS, "dest_folder": S}, ["sources", "dest_folder"]), "caution", preview=bulk.describe_moves),
+    "replace_everywhere": _tool(bulk.replace_everywhere,
+        _schema("replace_everywhere", "Replace a name or phrase in every text file at once, like renaming a function or a "
+                "person throughout. Whole words only, same capitals. path narrows it to one folder or file.",
+                {"find": S, "replace": S, "path": S}, ["find", "replace"]), "caution", preview=bulk.describe_replace),
     "delete_file": _tool(files.delete_file,
         _schema("delete_file", "Permanently delete one file inside the workspace.", {"path": S}, ["path"]), "dangerous"),
     "delete_dir": _tool(files.delete_dir,

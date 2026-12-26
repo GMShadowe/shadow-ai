@@ -1,3 +1,4 @@
+import { eachFile } from "@/features/files/each";
 import { SELECTED } from "@/lib/selection";
 import { API_BASE } from "@/lib/api";
 import type { ConversationSummary, ServerMessage } from "@/lib/api";
@@ -131,12 +132,13 @@ const FILE_ARGS: Record<string, string[]> = {
   write_file: ["path"],
   edit_file: ["path"],
   move_file: ["source", "dest"],
+  table_query: ["path"],
   delete_file: ["path"],
 };
 
 export function touchedFiles(tools: ToolEntry[] = []): Map<string, string> {
   const out = new Map<string, string>();
-  for (const call of tools) {
+  for (const call of tools.flatMap(eachFile)) {
     if (call.kind === "permission") continue;
     for (const field of FILE_ARGS[call.name] ?? []) {
       const value = call.args?.[field];

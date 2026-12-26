@@ -1,4 +1,5 @@
 import type { ToolEntry } from "@/types";
+import { eachFile } from "./each";
 
 const SHOWN = 3;
 const DONE: Record<string, { arg: string; result: RegExp }> = {
@@ -14,7 +15,7 @@ const GONE: Record<string, string> = { move_file: "source", delete_file: "path",
    become that folder. */
 export function givenFiles(tools: ToolEntry[] = []): { paths: string[]; more: number } {
   const given = new Set<string>();
-  for (const call of tools) {
+  for (const call of tools.flatMap(eachFile)) {
     if (call.kind === "permission" || !call.result || /^(Error|Blocked|Internal error)/.test(call.result)) continue;
     const gone = GONE[call.name] && call.args?.[GONE[call.name]];
     if (typeof gone === "string") for (const p of given) if (p === gone || p.startsWith(`${gone}/`)) given.delete(p);

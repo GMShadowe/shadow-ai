@@ -25,7 +25,7 @@ import run
 import config
 from run import RESULTS
 
-APPROVED = {"write_file", "edit_file", "move_file", "delete_file", "delete_dir", "run_command", "remind",
+APPROVED = {"write_file", "edit_file", "move_file", "move_files", "replace_everywhere", "delete_file", "delete_dir", "run_command", "remind",
             "repeat_task", "reminders_remove", "notes_write"}
 TASKS: list[dict] = []
 

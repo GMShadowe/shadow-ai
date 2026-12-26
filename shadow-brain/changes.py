@@ -12,6 +12,7 @@ from config import get_workspace
 from tools import documents, files
 
 BACKUP_RE = re.compile(r"The previous version was kept in Shadow's backups as ([^/\\]+)\.\Z")
+EDITED_RE = re.compile(r"Edited (.+): replaced \d+ occurrences?\.")
 DONE = {"write_file": "Wrote ", "edit_file": "Edited ", "move_file": "Moved ", "delete_file": "Deleted ",
         "delete_dir": "Deleted "}
 CREATED, SAME, LOST = "created", "same", "lost"
@@ -23,8 +24,30 @@ class ChangeError(ValueError):
     pass
 
 
+def _moved(line: str) -> dict | None:
+    """The two paths in "Moved a/x.txt to b/x.txt.": a name can hold " to " itself."""
+    words = line.removeprefix("Moved ").removesuffix(".").split(" to ")
+    for cut in range(1, len(words)):
+        old, new = " to ".join(words[:cut]), " to ".join(words[cut:])
+        if os.path.basename(old) == os.path.basename(new):
+            return {"source": old, "dest": new}
+    return None
+
+
+def each(call: dict) -> list[dict]:
+    """A call that changed many files as one call per file, read from its result."""
+    lines = str(call.get("result") or "").splitlines()
+    if call.get("name") == "move_files":
+        return [{"name": "move_file", "args": paths, "result": line} for line in lines
+                if line.startswith("Moved ") and (paths := _moved(line))]
+    if call.get("name") == "replace_everywhere":
+        return [{"name": "edit_file", "args": {"path": found[1]}, "result": line} for line in lines
+                if (found := EDITED_RE.match(line))]
+    return [call]
+
+
 def _done(tools: list[dict]) -> list[dict]:
-    return [t for t in tools or [] if t.get("kind") != "permission" and t.get("name") in DONE
+    return [t for call in tools or [] for t in each(call) if t.get("kind") != "permission" and t.get("name") in DONE
             and str(t.get("result") or "").startswith(DONE[t["name"]])]
 
 

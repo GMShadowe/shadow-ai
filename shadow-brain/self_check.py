@@ -9,6 +9,8 @@ import os
 import re
 import warnings
 
+from changes import each
+
 RUNNABLE = {".py", ".js", ".mjs", ".cjs", ".ts", ".sh", ".rb", ".go", ".rs", ".c", ".cpp", ".java", ".php", ".pl", ".swift"}
 RUNS_CODE = re.compile(
     r"(?:^|[\s;&|/])(?:python[\d.]*|pytest|node|npm|npx|yarn|pnpm|deno|bun|tsx|ts-node|ruby|go|cargo|make|"
@@ -42,10 +44,13 @@ class SelfCheck:
         self.refused = False
 
     def saw(self, name: str, args: dict, result: str) -> None:
-        if wrote_code(name, args, result):
-            file = os.path.basename(str(args["path"]))
+        code = [c["args"]["path"] for c in each({"name": name, "args": args, "result": result})
+                if wrote_code(c["name"], c["args"], c["result"])]
+        for path in code:
+            file = os.path.basename(str(path))
             if file not in self.files:
                 self.files.append(file)
+        if code:
             self.state = "untested"
         elif name == "run_command" and self.files and tests_code(str(args.get("command", ""))):
             self.state = outcome(result)
@@ -84,6 +89,8 @@ def outcome(result: str) -> str | None:
 
 def syntax_note(name: str, args: dict, result: str) -> str:
     """Python that can't even be read is caught as it is written, without running it."""
+    if name == "replace_everywhere":
+        return "".join(syntax_note(c["name"], c["args"], c["result"]) for c in each({"name": name, "result": result}))
     if not wrote_code(name, args, result) or not str(args["path"]).lower().endswith(".py"):
         return ""
     from tools.files import _safe_path
@@ -92,7 +99,7 @@ def syntax_note(name: str, args: dict, result: str) -> str:
             warnings.simplefilter("ignore")
             compile(f.read(), str(args["path"]), "exec", dont_inherit=True)
     except SyntaxError as e:
-        return f"\nThis file has a syntax error on line {e.lineno}: {e.msg}. It can't run until that's fixed."
+        return f"\n{args['path']} has a syntax error on line {e.lineno}: {e.msg}. It can't run until that's fixed."
     except (OSError, ValueError, RecursionError, MemoryError) as e:
         print(f"[self-check] couldn't check {args['path']}: {e}")
     return ""
