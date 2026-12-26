@@ -10,7 +10,7 @@ MAX_STEPS = 10
 # Plan mode: the turn before a big job looks around and writes the plan, and
 # changes nothing. These only look.
 PLAN_MODE_TOOLS = {"plan", "read_file", "list_dir", "find_files", "search_text", "system_info",
-                   "web_search", "fetch_url", "calculate", "task_output", "about_me", "search_memory"}
+                   "web_search", "fetch_url", "calculate", "date_math", "task_output", "about_me", "search_memory"}
 MAX_STEP_LENGTH = 160
 
 

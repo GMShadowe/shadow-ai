@@ -80,7 +80,7 @@ TOOL_GROUPS = {
     "Calendar": ["calendar_events", "calendar_add", "calendar_move", "calendar_delete"],
     "Notes": ["notes_find", "notes_read", "notes_write"],
     "People": ["people_find", "people_save"],
-    "Self": ["about_me", "search_memory", "calculate"],
+    "Self": ["about_me", "search_memory", "calculate", "date_math"],
 }
 
 @asynccontextmanager

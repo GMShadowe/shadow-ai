@@ -3,7 +3,7 @@ to run and the schema the model sees. Adapters pick a subset."""
 
 import inspect
 
-from tools import files, shell, web, desktop, meta, display, skill_tools, calc, mail, plan, media, agenda, mac_calendar, notes, people, video, attachments, reminders
+from tools import dates, files, shell, web, desktop, meta, display, skill_tools, calc, mail, plan, media, agenda, mac_calendar, notes, people, video, attachments, reminders
 
 
 def _schema(name: str, description: str, props: dict, required: list[str]) -> dict:
@@ -121,8 +121,16 @@ TOOLS = {
         _schema("calculate", "Work out maths exactly: conversions, totals, percentages, formulas. "
                 "Numbers, + - * / % ** ( ), pi, e and sqrt, sin, cos, tan, asin, acos, atan, ln, log10, "
                 "log2, exp, abs, factorial, hypot (trig in radians; radians() converts). "
-                "Write 1.6e-19 for 1.6 x 10^-19. Large results also come in lakh and crore.",
+                "Write 1.6e-19 for 1.6 x 10^-19. For a sum with several parts, put one per line and name them: "
+                "cost = 240 * 38, then profit = income - cost. Large results also come in lakh and crore.",
                 {"expression": S}, ["expression"])),
+    "date_math": _tool(dates.date_math,
+        _schema("date_math", "Work out a date exactly, with its weekday: a number of days, weeks, months or years "
+                "after start (negative for before), or, with to, how many days there are between two dates.",
+                {"start": {"type": "string", "description": "YYYY-MM-DD, today, tomorrow, or a weekday"},
+                 "days": {"type": "integer"}, "weeks": {"type": "integer"}, "months": {"type": "integer"},
+                 "years": {"type": "integer"},
+                 "to": {"type": "string", "description": "the second date, to count the days between them"}}, ["start"])),
     "mail_search": _tool(mail.mail_search,
         _schema("mail_search", "Search the user's inbox, newest first, without marking anything read. Returns up to "
                 "10 messages with an id, sender, date, subject and the start of the text.",

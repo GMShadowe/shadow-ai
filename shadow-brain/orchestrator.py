@@ -456,6 +456,10 @@ DISPLAY_NOTES = {
         "it on their screen with show_quiz. Then say in one sentence that it's ready - never write the "
         "questions or answers in your reply."
     ),
+    "date_math": (
+        "If a date or a weekday has to be worked out, call date_math and answer with what it says. Never "
+        "count days or name a weekday from your own head, and use it for every date in the answer."
+    ),
     "show_images": (
         "The user asked to see pictures. Call show_images with a short search query, then reply in "
         "one sentence. You can't see the pictures, so don't describe them."

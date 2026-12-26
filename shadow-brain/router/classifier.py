@@ -168,6 +168,13 @@ MATH_RE = re.compile(
     r"derivative|integral|integrate|differentiate|% of)\b|\d\s*(?:[+*^×÷]|\*\*)\s*\(?\d",
     re.I)
 
+# Dates a small model would otherwise count out in its head.
+_SPAN = r"(?:days?|weeks?|months?|years?|fortnights?)"
+DATE_RE = re.compile(
+    rf"\b(?:\d+|an?|one|two|three|four|five|six|seven|eight|nine|ten)\s+{_SPAN}\s+(?:after|from|before|ago|later|since|until|till)\b"
+    rf"|\bhow (?:many {_SPAN}|long)\b.{{0,40}}\b(?:until|till|between|since|before|left|to go)\b"
+    r"|\bwhat(?:'s| is)? (?:the )?(?:day|date|weekday)\b.{0,60}\b(?:is|was|were|will|does|did|falls?|be)\b", re.I)
+
 # A video on this computer. A link is left out: watch_video reads files only.
 VIDEO_RE = re.compile(r"\.(?:mp4|mov|m4v|mkv|webm|avi|3gp)\b|\b(?:videos?|footage|screen recordings?)\b", re.I)
 
@@ -195,6 +202,8 @@ def display_tools(text: str, has_images: bool = False) -> list[str]:
         wanted.append("show_images")
     if MATH_RE.search(text):
         wanted.append("calculate")
+    if DATE_RE.search(text):
+        wanted.append("date_math")
     if SKILL_RE.search(text):
         wanted += ["web_search", "add_skill"]
     if VIDEO_RE.search(LINK_RE.sub("", text)):
