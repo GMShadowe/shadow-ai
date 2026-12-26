@@ -16,6 +16,7 @@ from tools.read_only import is_read_only
 from tools import command_rules
 from tools.plan import reminder, unfinished
 from tools.shell import session_cwd
+from self_check import SEEN, SelfCheck, syntax_note
 from tools.registry import SESSION_KEY, get_schemas, call_tool, preview
 from tools.state import UNTRUSTED_TOOLS
 
@@ -249,6 +250,7 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
     honesty_checked = False
     planned = False
     plan_checked = False
+    checks = SelfCheck()
     try:
         rules = list(assistants.get_profile(aid).get("allowed_commands") or []) if aid is not None else []
     except Exception as e:
@@ -325,6 +327,14 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                 messages.append({"role": "assistant", "content": content})
                 messages.append({"role": "user", "content": PLAN_NUDGE.format(left="; ".join(left))})
                 continue
+            due = checks.due() if content.strip() and steps_left and "run_command" in allowed else None
+            if due:
+                print(f"[model] reply ends with code that is {due}, asking to check it")
+                yield {"type": "tool_start", "name": "self_check", "args": {}}
+                yield {"type": "tool_end", "name": "self_check", "result": SEEN[due]}
+                messages.append({"role": "assistant", "content": content})
+                messages.append({"role": "user", "content": checks.nudge(due)})
+                continue
             can_act = bool(allowed - NOT_ACTION_TOOLS)
             if content.strip() and can_act and not planning and not honesty_checked and promises_action(content):
                 honesty_checked = True
@@ -400,6 +410,7 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                         print(f"[permissions] couldn't save 'always allow' for {name}: {e}")
                     ask.discard(name)
                 elif decision not in ("allow", "always_command"):
+                    checks.refused = checks.refused or name == "run_command"
                     note = {"timeout": TIMED_OUT, "unattended": UNATTENDED}.get(decision, DENIED).format(name=name)
                     messages.append({"role": "tool", "tool_name": name, "content": note})
                     continue
@@ -410,6 +421,8 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
             args = {k: v for k, v in args.items() if k != SESSION_KEY}
             result = call_tool(name, {**args, SESSION_KEY: session} if session is not None else args)
             yield {"type": "tool_end", "name": name, "result": result}
+            checks.saw(name, args, result)
+            result += syntax_note(name, args, result)
             if name != "plan" and not planning:
                 result += reminder(session)
             messages.append({"role": "tool", "tool_name": name, "content": result})
