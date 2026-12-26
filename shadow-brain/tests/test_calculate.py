@@ -1,5 +1,7 @@
 """A college answer converted €15,000 at ₹101.80 to "₹1.5 lakh", ten times
 too little. The research adapter does its arithmetic with a tool."""
+import pytest
+
 from adapters.registry import get_adapter
 from tools.calc import calculate
 from tools.registry import call_tool
@@ -40,3 +42,30 @@ def test_bad_maths_is_a_plain_error():
     assert calculate("exp(1000)") == "Error: the result is too large to work out."
     for text in ["pow(2, 3)", "sqrt(x=4)", "math.sqrt(4)", "e.real"]:
         assert calculate(text).startswith("Error"), text
+
+
+def test_workings_over_several_lines():
+    out = calculate("""# the shop
+cost = 240 * ₹38
+sold = 240 * 65%
+income = sold * 55 + (240 - sold - 6) * 55 * (1 - 20%)
+profit = income - cost - ₹1,150
+print("Profit:", profit)""")
+    assert out.splitlines()[-1] == "profit = 1,742 (Indian grouping: 1,742)"
+    assert "sold = 156" in out
+
+
+@pytest.mark.parametrize("text, value", [
+    ("hypot(3,4)", "5"), ("max(3, 9, 4)", "9"), ("round(2.567, 2)", "2.57"), ("12,34,567 / 1000", "1,234.57"),
+    ("18% of 2400", "432"), ("200 * 65% + 10", "140"), ("17 % 5", "2"), ("5 + 3 =", "8"), ("total = 4 * 5", "20"),
+])
+def test_ways_a_sum_is_written(text, value):
+    assert calculate(text).split(" = ", 1)[1].split(" (")[0].endswith(value)
+
+
+@pytest.mark.parametrize("text", [
+    "550 - 20%", "max(1,200, 5)", "3,4", "a = [1]", "import os", "x.y = 3", "for i in 3: i", "9**99**99", "print(open(1))",
+    "a = 9**100\n" + "a = a**100\n" * 5, "-" * 1900 + "1", "(" * 900 + "1" + ")" * 900, "factorial(170)**2",
+])
+def test_what_is_unclear_or_not_maths_is_refused(text):
+    assert calculate(text).startswith("Error"), text
