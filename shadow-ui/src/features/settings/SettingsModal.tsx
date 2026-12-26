@@ -1329,7 +1329,7 @@ function BrainSection({ data, save, onChanged }: SectionProps & { onChanged: () 
           <Row key={m.id} label={m.label} description={m.reason ?? m.description}>
             <div className="flex items-center gap-2.5">
               <span className="font-mono text-[11px] text-ink-muted">{m.model}</span>
-              <Pill tone={m.available ? "live" : "quiet"}>{m.available ? "ready" : "missing"}</Pill>
+              <Pill tone={m.available ? "live" : "quiet"}>{m.available ? "ready" : m.fits === false ? "too big" : "missing"}</Pill>
             </div>
           </Row>
         ))}
