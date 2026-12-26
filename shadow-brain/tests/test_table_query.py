@@ -41,6 +41,7 @@ def test_only_the_rows_that_match_are_added(ws):
     (["amount > 500"], 2), (["date = 2026-03"], 4), (["date = March 2026"], 4), (["date >= 2026-03-31"], 2), (["date < 2026"], 1),
     ("person = Riya and category = food", 3), ({"person": "Riya"}, 4), (["person contains riya"], 5), (["person is not Riya"], 2),
     (["amount is > 1,000"], 1), (['category = "travel"'], 1), (["person != Riya", "date > 2026-01-01"], 1),
+    (["month = March"], 5), (["date LIKE %March%"], 5), (["person like %yansh%"], 1), (["day = 2026-04"], 1),
 ])
 def test_conditions(ws, where, count):
     assert ask("count", where=where).split(": ", 1)[1].startswith(f"{count} of 7 rows")
@@ -69,11 +70,13 @@ def test_grouped_and_extremes(ws):
 
 
 @pytest.mark.parametrize("args, says", [
-    (("sum", "cost"), "The columns are: date, person, category, amount"), (("sum",), "needs a column"), (("median", "amount"), "do must be"),
+    (("sum", "cost"), "date (dates like 2026-03-02); person (Riya, Riyansh, riya, Kabir)"), (("sum", "", None, "", "two.csv"), "needs a column"), (("median", "amount"), "do must be"),
     (("count", "", ["riya"]), "isn't a condition"), (("count", "", ["date = sometime"]), "isn't a date"),
     (("count", "", ["date > March"]), "give the year"), (("count", "", ["person > b"]), "isn't a number"), (("sum", "person"), "no numbers"),
+    (("sum", "amount", None, "shop"), "group_by = one of: person, category, month"),
 ])
 def test_a_wrong_question_says_how_to_ask_it(ws, args, says):
+    (ws / "two.csv").write_text("a,b\n1,2\n")
     out = ask(*args)
     assert out.startswith("Error") and says in out
 
@@ -100,3 +103,41 @@ def test_a_spreadsheet_past_what_read_file_shows(ws):
 def test_the_model_is_pointed_at_it_only_for_long_sheets():
     assert "table_query" in tables.hint("read_file", {"path": "a.csv"}, "x\n" * 30)
     assert tables.hint("read_file", {"path": "a.csv"}, "x\n" * 5) == "" == tables.hint("read_file", {"path": "a.txt"}, "x\n" * 30)
+
+
+def test_what_is_still_mixed_together_is_said(ws):
+    out = ask("sum", "amount", ["member = Riya"])
+    assert out.startswith("sum of amount where person = Riya")
+    assert "every date (2026-03-02 to 2026-04-01)" in out and "every category (Food, food, books)" in out
+    assert "still includes" not in ask("sum", "amount", ["person = Riya", "category = food"], group_by="month")
+    assert "still includes" not in ask("max", "amount")
+
+
+def asked(question, session=None, **args):
+    from tools.registry import SESSION_KEY
+    session = session if session is not None else {}
+    session["asked"] = question
+    return call_tool("table_query", {"path": "s.csv", SESSION_KEY: session, **args})
+
+
+def test_a_call_that_drops_what_the_user_named_is_held_back_once(ws):
+    session, call = {}, {"do": "sum", "where": ["person = Riya"]}
+    out = asked("how much did riya spend on food in march?", session, **call)
+    assert out.startswith("Not worked out yet") and "'person = Riya', 'date = march', 'category = food'" in out.replace('"', "'")
+    assert asked("how much did riya spend on food in march?", session, **call).startswith("sum of amount")
+    assert asked("riya's food total in march", do="sum", where=["person = Riya", "category = food", "date = March"]).startswith("sum")
+
+
+def test_how_many_of_a_column_is_its_sum_not_a_row_count(ws):
+    assert "do = sum, column = amount" in asked("how many amount for riya", do="count", where=["person = Riya"])
+    assert "do = sum, column = amount" in asked("how many amount for riya", do="list", where=["person = Riya"])
+    assert asked("show riya's food rows", do="list", where=["person = Riya"]).startswith("Rows where")
+
+
+@pytest.mark.parametrize("question", ["compare food and travel for riya", "you may add up riya", "riya's total"])
+def test_nothing_is_held_back_without_a_reason(ws, question):
+    assert asked(question, do="sum", where=["person = Riya"]).startswith("sum of amount")
+
+
+def test_lists_that_arrive_as_text(ws):
+    assert ask("count", where='["person = Riya", "category = food"],').split(": ")[1].startswith("3 of 7")

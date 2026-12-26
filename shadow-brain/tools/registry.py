@@ -78,7 +78,7 @@ TOOLS = {
                  "where": {"type": "array", "items": S, "description": "conditions that must all be true, like "
                            "[\"person = Riya\", \"date = March\", \"amount > 500\"]"},
                  "group_by": {"type": "string", "description": "a column to get one result for each of its values, or month"},
-                 "sheet": S}, ["path", "do"])),
+                 "sheet": S}, ["path", "do"]), session=True),
     "give_file": _tool(attachments.give_file,
         _schema("give_file", "Hand the user a file or a whole folder that already exists: puts a card on their "
                 "screen to open or download it. Use it when they ask you to give, send or show them a file. "

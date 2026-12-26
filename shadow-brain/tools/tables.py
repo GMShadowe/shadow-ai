@@ -23,9 +23,9 @@ SHOWN_GROUPS = 60
 HINT_LINES = 20
 MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"]
 NUMBER = re.compile(r"[+-]?(?:\d+|\d{1,3}(?:,\d{2,3})*,\d{3})?(?:\.\d+)?(?:e[+-]?\d+)?", re.I)
-CONDITION = re.compile(r"(.+?)\s*(?:\bis\s+)?(!=|<>|>=|<=|==|=|>|<|\bis not\b|\bcontains\b|\bis\b)\s*(.*)", re.I | re.S)
+CONDITION = re.compile(r"(.+?)\s*(?:\bis\s+)?(!=|<>|>=|<=|==|=|>|<|\bis not\b|\bcontains\b|\blike\b|\bis\b)\s*(.*)", re.I | re.S)
 AND = re.compile(r"\s+and\s+(?=[^=<>]{1,60}?(?:[=<>]|\bis\b|\bcontains\b))", re.I)
-SAME_AS = {"==": "=", "is": "=", "<>": "!=", "is not": "!="}
+SAME_AS = {"==": "=", "is": "=", "like": "contains", "<>": "!=", "is not": "!="}
 TOTAL_ROW = re.compile(r"(?:grand |sub[- ]?)?totals?:?", re.I)
 
 
@@ -116,7 +116,26 @@ class Table:
                 return found[0]
             if found:
                 raise TableError(f"'{name}' could be any of these columns: {', '.join(self.header[i] for i in found)}")
-        raise TableError(f"there's no column '{name}'. The columns are: {', '.join(self.header)}")
+        # "month = May" about a sheet whose one date column is called something else.
+        if wanted in ("date", "day", "month", "year", "when", "time"):
+            dated = [i for i in range(len(self.header)) if self.dates(i) is not None]
+            if len(dated) == 1:
+                return dated[0]
+        raise TableError(f"there's no column '{name}'. {self.about()}")
+
+    def about(self) -> str:
+        """The columns and what they hold: a small model asks before it has looked at the sheet."""
+        parts = []
+        for i, name in enumerate(self.header):
+            held = list(dict.fromkeys(r[i] for r in self.rows if r[i]))
+            if self.dates(i) is not None:
+                what = f"dates like {held[0]}"
+            elif held and sum(_number(c) is not None for c in held) > len(held) / 2:
+                what = f"numbers like {held[0]}"
+            else:
+                what = ", ".join(c[:30] for c in held[:8]) + (f" and {len(held) - 8} more" if len(held) > 8 else "") or "empty"
+            parts.append(f"{name} ({what})")
+        return f"The columns are: {'; '.join(parts)}. Call table_query again with these, and a condition for each thing the user named"
 
     def dates(self, column: int) -> list[date | None] | None:
         """The column as dates, or None when it doesn't hold dates."""
@@ -165,7 +184,8 @@ def _conditions(where) -> list[tuple[str, str, str]]:
     if isinstance(where, dict):
         where = [f"{k} = {v}" for k, v in where.items()] if "column" not in where else [where]
     if isinstance(where, str):
-        where = [where]
+        inside = re.findall(r"\"([^\"]+)\"", where) if where.strip().startswith("[") else []
+        where = inside or [where]
     out = []
     for item in where or []:
         if isinstance(item, dict):
@@ -178,7 +198,60 @@ def _conditions(where) -> list[tuple[str, str, str]]:
             if not found:
                 raise TableError(f"'{part.strip()}' isn't a condition. Write one like: person = Riya, amount > 500, date = March 2026")
             out.append((found[1], " ".join(found[2].lower().split()), found[3]))
-    return [(c.strip(), SAME_AS.get(op, op), v.strip().strip("\"'")) for c, op, v in out]
+    return [(c.strip(), SAME_AS.get(op, op), v.strip().strip("\"'%*")) for c, op, v in out]
+
+
+def _meant(table: Table, name: str, op: str, value: str) -> int:
+    """The column a condition is about. "person = Tara" on a sheet that calls people
+    members is the one column holding Tara."""
+    try:
+        return table.column(name)
+    except TableError:
+        holding = [i for i in range(len(table.header)) if op == "=" and _number(value) is None
+                   and any(_plain(r[i]) == _plain(value) for r in table.rows)]
+        if len(holding) == 1:
+            return holding[0]
+        raise
+
+
+def _not_narrowed(table: Table, used: set[int], picked: list[int]) -> str:
+    """What the rows still mix together. The 4B left "May" out of its second try and gave the whole year's total."""
+    mixed = []
+    for i, name in enumerate(table.header):
+        held = list(dict.fromkeys(table.rows[p][i] for p in picked if table.rows[p][i]))
+        if i in used or len(held) < 2:
+            continue
+        if (days := table.dates(i)) is not None:
+            known = sorted(days[p] for p in picked if days[p])
+            mixed.append(f"{name} ({known[0]} to {known[-1]})" if known else name)
+        elif len(held) <= 12 and all(_number(c) is None for c in held):
+            mixed.append(f"{name} ({', '.join(held)})")
+    return ("" if not mixed else f"This still includes every {' and every '.join(mixed)}. If the user asked about only some "
+            "of that, call again with a condition for it.")
+
+
+def _missed(table: Table, do: str, used: set[int], question: str) -> tuple[list[str], str | None]:
+    """(conditions for what the user named and the call left out, the column they
+    asked how many of). Told only that the total still held every kind, the 4B gave
+    it as the gym total anyway."""
+    said = _plain(question)
+    conditions, instead = [], None
+    for i, name in enumerate(table.header):
+        held = list(dict.fromkeys(_plain(r[i]) for r in table.rows if r[i]))
+        if i in used:
+            continue
+        if table.dates(i) is not None:
+            named = [m for m in MONTHS if re.search(rf"\b(?:in|for|during|of|since|from|last|this)\s+(?:{m}|{m[:3]})\b", said)]
+        elif len(held) <= 60 and all(_number(v) is None for v in held):
+            named = [v for v in held if len(v) > 1 and re.search(rf"(?<!\w){re.escape(v)}(?:s|ing)?(?!\w)", said)]
+        else:
+            named = []
+            if do in ("count", "list") and re.search(rf"\bhow (?:many|much) {re.escape(_plain(name))}\b", said):
+                instead = name
+        # Two named kinds is a comparison, which one condition can't say.
+        if len(named) == 1:
+            conditions.append(f"{name} = {named[0]}")
+    return conditions, instead
 
 
 def _period(value: str, column: str):
@@ -204,6 +277,8 @@ def _period(value: str, column: str):
 def _matches(table: Table, column: int, op: str, value: str) -> list[bool]:
     cells = [r[column] for r in table.rows]
     if op == "contains":
+        if table.dates(column) is not None and re.match(r"[a-z]{3}", _plain(value)):
+            return _matches(table, column, "=", value)
         return [_plain(value) in _plain(c) for c in cells]
     if op not in ("=", "!=", "<", ">", "<=", ">="):
         raise TableError(f"'{op}' isn't supported. Use = != < > <= >= or contains")
@@ -265,7 +340,11 @@ def _groups(table: Table, name: str) -> tuple[str, list[str]]:
         if len(dated) == 1:
             cut = 7 if _plain(name) == "month" else 4
             return _plain(name), [d.isoformat()[:cut] if d else "(no date)" for d in table.dates(dated[0])]
-    column = table.column(name)
+    try:
+        column = table.column(name)
+    except TableError as e:
+        kinds = [h for i, h in enumerate(table.header) if table.dates(i) is None and all(_number(r[i]) is None for r in table.rows)]
+        raise TableError(f"there's no column '{name}' to group by. Call table_query again with group_by = one of: {', '.join(kinds + ['month'])}") from e
     # "Food" and "food " are one group, under the way it was first written.
     first: dict[str, str] = {}
     return table.header[column], [first.setdefault(_plain(r[column]), r[column] or "(blank)") for r in table.rows]
@@ -290,7 +369,7 @@ def _listed(table: Table, picked: list[int]) -> str:
     return " | ".join(table.header) + "\n" + "\n".join(rows) + more
 
 
-def table_query(path: str, do: str, column: str = "", where=None, group_by: str = "", sheet: str = "") -> str:
+def table_query(path: str, do: str, column: str = "", where=None, group_by: str = "", sheet: str = "", session=None) -> str:
     full = _safe_path(path)
     if not os.path.isfile(full):
         return f"Error: file '{path}' does not exist."
@@ -299,19 +378,25 @@ def table_query(path: str, do: str, column: str = "", where=None, group_by: str 
     do = DO.get(_plain(do), _plain(do))
     if do not in KINDS:
         return f"Error: do must be one of {', '.join(KINDS)}."
-    if do not in ("count", "list") and not str(column or "").strip():
-        return f"Error: {do} needs a column, the one with the numbers."
+    if do == "list" and str(group_by or "").strip():
+        return "Error: list gives rows, not groups. For one result for each, use do = sum or count with group_by."
     try:
         rows, notes = _rows(full, sheet)
         table = Table(rows)
         table.notes += notes
-        return _answer(table, do, str(column or "").strip(), where, str(group_by or "").strip())
+        column = str(column or "").strip()
+        if not column and do not in ("count", "list"):
+            numeric = [h for i, h in enumerate(table.header) if table.dates(i) is None and any(_number(r[i]) is not None for r in table.rows)]
+            if len(numeric) != 1:
+                raise TableError(f"{do} needs a column, the one with the numbers. {table.about()}")
+            column = numeric[0]
+        return _answer(table, do, column, where, str(group_by or "").strip(), session)
     except TableError as e:
         return f"Error: {path}: {e}."
 
 
-def _answer(table: Table, do: str, column: str, where, group_by: str) -> str:
-    conditions = [(table.column(name), op, value) for name, op, value in _conditions(where)]
+def _answer(table: Table, do: str, column: str, where, group_by: str, session: dict | None) -> str:
+    conditions = [(_meant(table, name, op, value), op, value) for name, op, value in _conditions(where)]
     keep = [True] * len(table.rows)
     for condition in conditions:
         keep = [a and b for a, b in zip(keep, _matches(table, *condition))]
@@ -327,12 +412,33 @@ def _answer(table: Table, do: str, column: str, where, group_by: str) -> str:
     about = " and ".join(f"{table.header[c]} {op} {value}" for c, op, value in conditions)
     scope = (f" where {about}" if about else "") + f" ({len(picked)} of {len(table.rows)} rows)"
     at = table.column(column) if column else None
+    if do in ("sum", "count", "average", "list"):
+        grouped_by = {i for i, h in enumerate(table.header) if group_by and (_plain(h) == _plain(group_by) or (
+            _plain(group_by) in ("month", "year") and table.dates(i) is not None))}
+        used = {c for c, _, _ in conditions} | grouped_by | {at}
+        missed, instead = _missed(table, do, used, (session or {}).get("asked", ""))
+        call = f"{do} {column} {sorted(conditions)} {group_by}"
+        # Held back once: the same call again means the model stands by it.
+        # A list may well be meant to be wider than what was asked; a list to add up by eye never is.
+        if (instead or missed and do != "list") and session.get("table_held") != (session["asked"], call):
+            session["table_held"] = (session["asked"], call)
+            every = [f"{table.header[c]} {op} {value}" for c, op, value in conditions] + missed
+            return ("Not worked out yet: the call leaves out part of what the user asked. Call table_query again with "
+                    + (f"do = sum, column = {instead}" if instead else f"do = {do}" + (f", column = {column}" if column else ""))
+                    + (f", where = {every}" if every else "") + (f", group_by = {group_by}" if group_by else "")
+                    + ". If the user really meant it the way you had it, make the same call again.")
+        still = _not_narrowed(table, used, picked)
+        if still and do != "list":
+            table.notes.append(still)
 
     if do == "list":
         if at is not None:
             size = {i: _number(table.rows[i][at]) for i in picked}
             picked.sort(key=lambda i: (size[i] is None, -(size[i] or 0)))
         out = f"Rows{scope}:\n{_listed(table, picked)}"
+        if len(picked) > 3:
+            table.notes.append("If the user wants a total or a count from these, don't add them up by eye: call table_query again "
+                               "with do = sum or count, and a condition for each thing they named.")
     elif group_by:
         label, names = _groups(table, group_by)
         values = dict(_values(table, at, picked, do)) if do != "count" else dict.fromkeys(picked, Decimal(1))
