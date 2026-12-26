@@ -69,3 +69,9 @@ def test_ways_a_sum_is_written(text, value):
 ])
 def test_what_is_unclear_or_not_maths_is_refused(text):
     assert calculate(text).startswith("Error"), text
+
+
+def test_a_part_that_was_left_out_is_pointed_at():
+    out = calculate("broken = 4\nsold = 35\nmade = sold * 90")
+    assert out.splitlines()[-1].startswith("Never used in a later line: broken.")
+    assert "Never used" not in calculate("a = 2\nb = a * 3")

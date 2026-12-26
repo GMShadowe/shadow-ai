@@ -182,6 +182,16 @@ MATH_RE = re.compile(
     r"derivative|integral|integrate|differentiate|% of)\b|\d\s*(?:[+*^×÷]|\*\*)\s*\(?\d",
     re.I)
 
+# "130 mugs at ₹84 each, 70% sold at ₹150": sums in a story, with nothing in it that says calculate.
+AMOUNT_RE = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?")
+MONEY_RE = re.compile(r"[₹$€£%]|\b(?:rs|rupees|dollars|euros|percent|profit|loss|discount|total|interest|average|each|per)\b", re.I)
+
+
+def is_word_problem(text: str) -> bool:
+    text = LINK_RE.sub("", text)
+    return len(AMOUNT_RE.findall(text)) >= 3 and len(MONEY_RE.findall(text)) >= 2
+
+
 # Dates a small model would otherwise count out in its head.
 _SPAN = r"(?:days?|weeks?|months?|years?|fortnights?)"
 DATE_RE = re.compile(
@@ -214,7 +224,7 @@ def display_tools(text: str, has_images: bool = False) -> list[str]:
     # With a picture attached, "image" is about that picture.
     if not has_images and IMAGES_RE.search(text):
         wanted.append("show_images")
-    if MATH_RE.search(text):
+    if MATH_RE.search(text) or is_word_problem(text):
         wanted.append("calculate")
     if DATE_RE.search(text):
         wanted.append("date_math")

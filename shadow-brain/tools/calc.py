@@ -108,6 +108,16 @@ def _work(text: str) -> list[tuple[str, float]]:
     return out
 
 
+def _unused(text: str) -> list[str]:
+    """Told that 4 mugs broke, the 4B wrote broken = 4 and never took them off."""
+    tree = ast.parse(text)
+    read = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
+    given = [line.targets[0].id for line in tree.body if isinstance(line, ast.Assign)]
+    last = given[-1:] if tree.body and isinstance(tree.body[-1], ast.Assign) else []
+    left = [name for name in dict.fromkeys(given) if name not in read and name not in last]
+    return [f"Never used in a later line: {', '.join(left)}. If that should change the answer, do the sum again with it."] if left else []
+
+
 def _tidy(text: str) -> str:
     text = re.sub(r"#.*", "", text)
     text = re.sub(r"[₹$€£]|\bRs\.?(?=\s*\d)", "", text)
@@ -169,7 +179,7 @@ def calculate(expression: str) -> str:
         if len(results) == 1 and "\n" not in given:
             name, value = results[0]
             return f"{name if name.isidentifier() else given} = {_format(value)}"
-        return "\n".join(f"{name} = {_format(value)}" for name, value in results)
+        return "\n".join([f"{name} = {_format(value)}" for name, value in results] + _unused(_tidy(given)))
     except ZeroDivisionError:
         return "Error: division by zero."
     except OverflowError:
