@@ -13,7 +13,7 @@ import usage
 from config import load_tier_config
 import assistants
 from tools.read_only import is_read_only
-from tools import command_rules
+from tools import command_rules, tables
 from tools.plan import reminder, unfinished
 from tools.shell import session_cwd
 from self_check import SEEN, SelfCheck, syntax_note
@@ -423,6 +423,8 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
             yield {"type": "tool_end", "name": name, "result": result}
             checks.saw(name, args, result)
             result += syntax_note(name, args, result)
+            if "table_query" in allowed:
+                result += tables.hint(name, args, result)
             if name != "plan" and not planning:
                 result += reminder(session)
             messages.append({"role": "tool", "tool_name": name, "content": result})

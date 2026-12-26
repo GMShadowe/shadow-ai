@@ -31,7 +31,7 @@ import selection
 import skills
 import storage
 import study
-from tools import people, screen
+from tools import people, screen, tables
 from tools.attachments import first_look
 from awareness import identity, turn_facts
 
@@ -964,7 +964,7 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
             yield {"type": "tool_start", "name": name, "args": shown}
             yield {"type": "tool_end", "name": name, "result": result}
             tools_used.append({"name": name, "args": shown, "result": result})
-            search_messages += tool_messages(name, args, result)
+            search_messages += tool_messages(name, args, result + (tables.hint(name, args, result) if "table_query" in allowed else ""))
         turn_note += ATTACHED_NOTE
 
     user_message = {"role": "user", "content": skill_request(user_input, skill) + attached.lines(message) + (screen.describe(shot) if shot else "")}

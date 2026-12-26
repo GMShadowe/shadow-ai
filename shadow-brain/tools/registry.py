@@ -3,7 +3,7 @@ to run and the schema the model sees. Adapters pick a subset."""
 
 import inspect
 
-from tools import dates, files, shell, web, desktop, meta, display, skill_tools, calc, mail, plan, media, agenda, mac_calendar, notes, people, video, attachments, reminders
+from tools import dates, files, shell, web, desktop, meta, display, skill_tools, calc, mail, plan, media, agenda, mac_calendar, notes, people, video, attachments, reminders, tables
 
 
 def _schema(name: str, description: str, props: dict, required: list[str]) -> dict:
@@ -62,6 +62,15 @@ TOOLS = {
         _schema("search_text", "Find which files contain some text. Returns file, line number and the line, "
                 "with the lines around it when there are only a few matches.",
                 {"query": S, "path": S}, ["query"])),
+    "table_query": _tool(tables.table_query,
+        _schema("table_query", "Work out totals, counts, averages and filters over a .csv, .tsv or .xlsx exactly. It reads "
+                "every row, so never add rows up yourself.",
+                {"path": S, "do": {"type": "string", "description": "sum, count, average, min, max, or list (the matching rows)"},
+                 "column": {"type": "string", "description": "the column with the numbers, not needed for count"},
+                 "where": {"type": "array", "items": S, "description": "conditions that must all be true, like "
+                           "[\"person = Riya\", \"date = March\", \"amount > 500\"]"},
+                 "group_by": {"type": "string", "description": "a column to get one result for each of its values, or month"},
+                 "sheet": S}, ["path", "do"])),
     "give_file": _tool(attachments.give_file,
         _schema("give_file", "Hand the user a file or a whole folder that already exists: puts a card on their "
                 "screen to open or download it. Use it when they ask you to give, send or show them a file. "

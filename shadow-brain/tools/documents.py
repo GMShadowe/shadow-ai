@@ -267,31 +267,38 @@ def _cell(node, shared: list[str], dates: set[int]) -> str:
     return value
 
 
-def _read_xlsx(full: str) -> str:
+def xlsx_rows(full: str, limit: int | None = None):
+    """(sheet name, rows of cells, how many rows the sheet has) for each sheet."""
     with zipfile.ZipFile(full) as archive:
         names = archive.namelist()
         shared = ([_words(n) for n in _part(archive, "xl/sharedStrings.xml")] if "xl/sharedStrings.xml" in names else [])
         dates = _date_styles(archive)
         targets = {n.get("Id"): n.get("Target", "") for n in _part(archive, "xl/_rels/workbook.xml.rels")}
-        out = []
         for sheet in (n for n in _part(archive, "xl/workbook.xml").iter() if _tag(n) == "sheet"):
             target = targets.get(_attr(sheet, "id"), "").lstrip("/")
             target = target if target.startswith("xl/") else f"xl/{target}"
             if target not in names:
                 continue
             rows = [n for n in _part(archive, target).iter() if _tag(n) == "row"]
-            lines = []
-            for row in rows[:MAX_ROWS]:
+            kept = []
+            for row in rows[:limit]:
                 cells: list[str] = []
                 for cell in row:
                     at = min(_column(cell.get("r", "")) if cell.get("r") else len(cells), 500)
                     cells += [""] * (at - len(cells))
                     cells.append(_cell(cell, shared, dates).replace("\n", " "))
                 if any(cells):
-                    lines.append(" | ".join(cells))
-            if len(rows) > MAX_ROWS:
-                lines.append(f"[Only the first {MAX_ROWS} of {len(rows)} rows were read]")
-            out.append(f"[Sheet: {sheet.get('name')}]\n" + ("\n".join(lines) or "(empty)"))
+                    kept.append(cells)
+            yield sheet.get("name"), kept, len(rows)
+
+
+def _read_xlsx(full: str) -> str:
+    out = []
+    for name, rows, total in xlsx_rows(full, MAX_ROWS):
+        lines = [" | ".join(cells) for cells in rows]
+        if total > MAX_ROWS:
+            lines.append(f"[Only the first {MAX_ROWS} of {total} rows were read]")
+        out.append(f"[Sheet: {name}]\n" + ("\n".join(lines) or "(empty)"))
     return "\n\n".join(out) or "(no sheets)"
 
 
