@@ -57,8 +57,10 @@ def _safe_path(path: str) -> str:
 
 
 def _walk(start: str):
+    data = os.path.realpath(DATA_DIR)
     for dirpath, dirnames, filenames in os.walk(start):
-        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS and not d.startswith(".")]
+        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS and not d.startswith(".")
+                       and os.path.realpath(os.path.join(dirpath, d)) != data]
         for name in filenames:
             yield os.path.join(dirpath, name)
 
@@ -299,10 +301,12 @@ def search_text(query: str, path: str = ".") -> str:
     without reading the whole file first."""
     root = get_workspace()
     start = _safe_path(path)
+    if not os.path.exists(start):
+        return f"Error: '{path}' does not exist."
     needle = query.lower()
     opened = 0
     hits: list[tuple[str, list[str], int]] = []
-    for full in _walk(start):
+    for full in [start] if os.path.isfile(start) else _walk(start):
         try:
             if documents.is_document(full):
                 if documents.extension(full) in documents.PICTURES or opened >= SEARCHED_DOCUMENTS:
@@ -325,7 +329,7 @@ def search_text(query: str, path: str = ".") -> str:
         if len(hits) >= 50:
             break
     if not hits:
-        return f"No files contain '{query}'."
+        return f"'{query}' isn't in {path}." if os.path.isfile(start) else f"No files contain '{query}'."
     out = []
     for rel, lines, i in hits:
         if len(hits) <= CONTEXT_UNDER:
