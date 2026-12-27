@@ -73,7 +73,7 @@ MAX_VIDEOS = 2
 TOOL_GROUPS = {
     "Files": ["read_file", "write_file", "edit_file", "move_file", "move_files", "replace_everywhere", "delete_file", "delete_dir",
               "give_file", "list_dir", "find_files", "search_text", "table_query"],
-    "Computer": ["run_command", "kill_process", "open_app", "system_info", "media"],
+    "Computer": ["run_command", "try_page", "kill_process", "open_app", "system_info", "media"],
     "Web": ["web_search", "fetch_url", "http_request", "show_images"],
     "Screen": ["show_list", "show_chart", "show_quiz"],
     "Mail": ["mail_search", "mail_read", "mail_draft", "mail_send"],

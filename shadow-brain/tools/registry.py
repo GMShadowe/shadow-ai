@@ -3,7 +3,7 @@ to run and the schema the model sees. Adapters pick a subset."""
 
 import inspect
 
-from tools import bulk, dates, files, shell, web, desktop, meta, display, skill_tools, calc, mail, plan, media, agenda, mac_calendar, notes, people, video, attachments, reminders, tables
+from tools import bulk, dates, files, shell, web, desktop, meta, display, skill_tools, calc, mail, plan, media, agenda, mac_calendar, notes, people, video, attachments, reminders, tables, page
 
 
 def _schema(name: str, description: str, props: dict, required: list[str]) -> dict:
@@ -89,6 +89,13 @@ TOOLS = {
                 "you get its process id and what it printed in its first seconds, and it keeps running.",
                 {"command": S, "background": {"type": "boolean"}}, ["command"]), "caution",
                 preview=shell.describe, session=True),
+    "try_page": _tool(page.try_page,
+        _schema("try_page", "Open a web page you made and use it like a person would: press its buttons, type in it, and "
+                "check what it shows. It needs no server.",
+                {"path": {"type": "string", "description": "the .html file, or http://localhost:port for a server you started"},
+                 "steps": {"type": "array", "items": S, "description": "in order, like [\"press Add\", \"type milk in Item\", "
+                           "\"key Enter\", \"see 1 item\"]. see checks that the page shows that text, so use it for every "
+                           "result. For a sum write the sum itself, like \"see 12 + 30\", and it is worked out for you"}}, ["path", "steps"])),
     "kill_process": _tool(desktop.kill_process,
         _schema("kill_process", "Stop a running process by its exact name or its process id.",
                 {"target": S}, ["target"]), "dangerous", preview=desktop.describe_kill),
