@@ -107,7 +107,7 @@ export default function PermissionCard({ request, onAnswer }: PermissionCardProp
         >
           Deny
         </button>
-        {request.rule ? (
+        {request.once ? null : request.rule ? (
           <button
             type="button"
             disabled={busy || !onAnswer}
@@ -127,7 +127,7 @@ export default function PermissionCard({ request, onAnswer }: PermissionCardProp
           </button>
         )}
       </div>
-      {request.rule && (
+      {request.rule && !request.once && (
         <p className="-mt-1 text-[11px] leading-normal text-ink-muted">
           "Always allow" runs <code className="font-mono">{request.rule}</code> commands without asking from now on.
           They still run whatever this project's own files tell them to.

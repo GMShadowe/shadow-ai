@@ -31,6 +31,8 @@ export interface PermissionRequest {
   preview?: string | null;
   /** For a command, the rule "Always allow" would save, like "npm test". */
   rule?: string | null;
+  /** It deletes something, so it asks every time and "Always allow" isn't offered. */
+  once?: boolean;
   decision: Decision | null;
 }
 
@@ -204,7 +206,7 @@ export type StreamEvent =
       cool?: boolean;
     }
   | { type: "status"; text: string }
-  | { type: "permission"; id: string; name: string; args?: Record<string, unknown>; preview?: string | null; rule?: string | null }
+  | { type: "permission"; id: string; name: string; args?: Record<string, unknown>; preview?: string | null; rule?: string | null; once?: boolean }
   | { type: "permission_result"; id: string; decision: Decision }
   | { type: "tool_start"; name: string; args?: Record<string, unknown> }
   | { type: "tool_end"; name: string; result: string }

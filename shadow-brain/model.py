@@ -16,7 +16,7 @@ import assistants
 from tools.read_only import is_read_only
 from tools import command_rules, tables
 from tools.plan import reminder, unfinished
-from tools.shell import session_cwd
+from tools.shell import deletes, session_cwd
 from self_check import SEEN, SelfCheck, syntax_note
 from tools.registry import SESSION_KEY, get_schemas, call_tool, preview
 from tools.state import UNTRUSTED_TOOLS
@@ -399,8 +399,9 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                 messages.append({"role": "tool", "tool_name": name, "content": bad_args})
                 continue
 
-            if (name in ask and not looks_only(name, args, allowed, session_cwd(session))
-                    and not user_allowed(name, args, allowed, rules)):
+            risky = name == "run_command" and deletes(args.get("command"))
+            if risky or (name in ask and not looks_only(name, args, allowed, session_cwd(session))
+                         and not user_allowed(name, args, allowed, rules)):
                 pid = permissions.create()
                 event = {"type": "permission", "id": pid, "name": name, "args": args}
                 affects = preview(name, args, session)
@@ -409,6 +410,8 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                 rule = offered_rule(name, args, allowed)
                 if rule:
                     event["rule"] = rule
+                if risky:
+                    event["once"] = True
                 yield event
                 decision = permissions.wait(pid)
                 yield {"type": "permission_result", "id": pid, "decision": decision}
