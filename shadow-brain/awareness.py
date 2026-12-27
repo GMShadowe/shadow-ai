@@ -4,16 +4,68 @@ A compact version goes into every prompt; the full version is a tool."""
 import platform
 import re
 import shutil
+import subprocess
 import threading
 import time
 from datetime import datetime
 
+import cool
+import handoff
+import safety
 from assistants import get_profile
 from config import load_tier_config, EFFORT_STEPS, get_workspace
+from hardware import memory_on_the_box
 from settings import get_settings
 from memory import long_term
 from tools.state import UNTRUSTED_TOOLS, offline, tool_state
 from tools.shell import platform_note
+
+_chip: str | None = None
+
+
+def chip() -> str:
+    global _chip
+    if _chip is None:
+        _chip = platform.processor() or platform.machine()
+        if platform.system() == "Darwin":
+            try:
+                _chip = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True,
+                                       timeout=3).stdout.strip() or _chip
+            except (OSError, subprocess.SubprocessError) as e:
+                print(f"[awareness] couldn't read the chip's name: {e}")
+    return _chip
+
+
+def this_computer() -> str:
+    hw = cool._machine()
+    card = (hw.get("gpu") or {}).get("name")
+    memory = memory_on_the_box(hw.get("ram_total_gb"))
+    return (f"{'a Mac' if platform.system() == 'Darwin' else 'a ' + platform.system() + ' computer'} with {chip()}"
+            + (f", {memory} GB of memory" if memory else "") + (f" and a {card} graphics card" if card else ""))
+
+
+def what_im_good_at(cfg: dict) -> list[str]:
+    if not cfg.get("good_at"):
+        return []
+    return [f"Your model is good at {cfg['good_at']}. It is not good at {cfg['weak_at']}: say so when it matters, offer one small "
+            "piece you can do well, and never promise the rest."]
+
+
+def _state_now() -> str:
+    """Only for messages about the computer: told on every one, a small model brings it up in greetings."""
+    import psutil
+    heat = ["", " It is a little warm.", " It is running hot.", " It is far too hot."][safety._heat_level()]
+    return f"This computer has {psutil.virtual_memory().available / 1e9:.0f} GB of memory free right now.{heat}"
+
+
+def models_here(tier: str) -> str:
+    said = []
+    for m in handoff.local_models():
+        note = ("you, now" if m["tier"] == tier else f"doesn't fit, needs {m['needs']}" if not m["fits"]
+                else "ready" if m["installed"] else "fits, not downloaded" if m["installed"] is False else "fits")
+        said.append(f"{m['label']} ({note})")
+    return "Models, weakest first: " + ", ".join(said) + ". The user switches in the model picker under the message box."
+
 
 STALE_KNOWLEDGE = (
     "What you know comes from training that ended long before today, so it is out of date. "
@@ -135,7 +187,8 @@ def identity(tier: str | None = None, profile: dict | None = None) -> str:
             "it cools down after. What the user tells you is kept on this computer and nobody else reads it; only what is "
             "looked up on the web, or sent when they ask, goes out."]),
         STALE_KNOWLEDGE,
-        f"This machine runs {platform.system()} on {platform.machine()}. "
+        *([f"This machine runs {platform.system()}."] if cfg.get("kind") == "byok" else
+          [f"You run on the user's own computer: {this_computer()}.", *what_im_good_at(cfg), models_here(cfg["tier"])]),
         f"Your workspace folder is {get_workspace()} — you can only read, write and run things inside it.",
         "You can't see the user's screen, hear them, or access anything outside the workspace and the web tools.",
     ])
@@ -208,6 +261,8 @@ def turn_facts(effort: str | None = None, allowed: list[str] | None = None,
                 lines.append(LOOKING_IS_FREE)
         if "run_command" in allowed:
             lines.append(shell_facts())
+        if "system_info" in allowed:
+            lines.append(_state_now())
         # A plain-chat message gets no tools at all. Say so, or the model
         # either claims it ran something or argues with its own about_me.
         if not [t for t in on + list(ask or []) if t not in ("about_me", "search_memory")]:
@@ -248,6 +303,9 @@ def detailed() -> str:
     out = [
         f"Name: {profile['name']}",
         f"Model: {cfg['label']} ({cfg['base_model']}), vision {'yes' if cfg.get('vision') else 'no'}",
+        f"Computer: {this_computer()}. {_state_now()}",
+        *what_im_good_at(cfg),
+        models_here(cfg["tier"]),
         f"Default effort: {profile['effort']}",
         f"Tone: {profile['tone']}, answer length: {profile['response_length']}",
         f"Router: {settings['router']}",

@@ -25,6 +25,7 @@ from settings import get_settings
 
 import attached
 import cool
+import handoff
 import permissions
 import providers
 import selection
@@ -57,6 +58,8 @@ ANTI_SLOP = (
     "If something important wasn't asked about, mention it in one line. Plain words, no hype. "
     "Small talk gets a short, natural reply, not a list of what you can or can't do."
 )
+
+SHORT_WORDS = 6
 
 FORMAT_RULE = (
     "Format replies so they are easy to read. Code goes in fenced blocks with the language named. "
@@ -704,15 +707,25 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     decision = classify_detailed(user_input, previous, bool(images))
     # What someone shares about their life is not a search or a coding job, whatever the router guessed (#5).
     low = talk.sounds_low(user_input)
-    shares = low or talk.shares_feelings(user_input) and "explicit" not in decision["method"]
+    wants = display_tools(user_input, bool(images))
+    kind = decision.get("kind")
+    judged = decision["method"].startswith("laya") and kind
+    shares = low or (kind == "personal" and not wants if judged else talk.shares_feelings(user_input)) and "explicit" not in decision["method"]
     if shares:
         decision["adapters"] = []
     after_low = talk.carried(memory.session, "low", low, talk.CARRY_TURNS + 1)
     personal = talk.carried(memory.session, "feelings", shares, talk.FEELING_TURNS)
-    hard = not shares and (talk.needs_care(user_input) or bool({"calculate", "date_math"} & set(display_tools(user_input, bool(images)))))
+    hard = not shares and ((kind == "careful" if judged else talk.needs_care(user_input)) or bool({"calculate", "date_math"} & set(wants)))
     careful = not shares and talk.carried(memory.session, "careful", hard, talk.CARRY_TURNS) and (
         hard or len(user_input.split()) > 3)
     personal = shares or personal and not decision["adapters"] and not careful
+    # Said once in a chat: someone who asks again after that has decided.
+    offered = None
+    if (handoff.too_big_for(tier_cfg, kind) and not (plan_first or study_first or skill or attachments or voice or images)
+            and not memory.session.get("told_big")):
+        memory.session["told_big"] = True
+        offered = handoff.offer(tier, "big")
+        decision["adapters"] = []
     if attachments:
         decision = with_files(decision, user_input)
     # Mailing someone saved by name ("can you mail vihaan about friday"): only
@@ -729,12 +742,12 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     # would otherwise arrive with no tools. The tools carry over; the specialty
     # prompt doesn't.
     sticky = [a for a in (get_adapter(n) for n in memory.recent_adapters(STICKY_TURNS))
-              if a and a["name"] not in decision["adapters"]]
+              if a and a["name"] not in decision["adapters"] and not offered]
     if sticky:
         print(f"[tools] kept from earlier in this chat: {', '.join(a['name'] for a in sticky)}")
     allowed, ask, blocked = split_tools(adapters + sticky, profile)
     add_skill_tools(allowed, ask, blocked, skill, profile)
-    wanted = display_tools(user_input, bool(images))
+    wanted = [] if offered else wants
     if careful and "calculate" not in wanted and memory.session.get("sums"):
         wanted.append("calculate")
     if low:
@@ -894,6 +907,8 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
         turn_note += "\n\n" + talk.FEELING_NOTE + ("\n\n" + talk.AFTER_LOW_NOTE if after_low else "")
     elif careful:
         turn_note += "\n\n" + talk.CARE_NOTE
+    if offered:
+        turn_note += "\n\n" + handoff.big_note(offered)
     if voice:
         turn_note += "\n\n" + VOICE_NOTE
     if plan_first:
@@ -933,6 +948,9 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     auto_search = (wants_research and "web_search" not in ask and not images
                    and "show_images" not in display and not studied)
     leans = previous is not None and talk.leans_on_chat(user_input)
+    # A few words in the middle of a chat are about the chat, unless they say to search.
+    leans = leans or previous is not None and "explicit" not in decision["method"] and (
+        len(user_input.split()) <= SHORT_WORDS and not thin_request(user_input))
     is_follow_up = leans or previous is not None and (len(user_input.split()) < 4 or thin_request(user_input))
 
     # Never in the system prompt: web text there would carry the authority of the rules.
@@ -1051,6 +1069,8 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
             timing.first_token()
         if kind == "final":
             reply = event["text"]
+            if event.get("stuck") and not offered:
+                offered = handoff.offer(tier, "stuck")
             continue
         if kind == "usage":
             # Keep the running total so the finished turn carries it into the
@@ -1063,7 +1083,9 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     timing.finish()
     print(f"[timing] {timing.line()}")
     memory.add("user", message, images)
-    memory.add("assistant", reply, adapters=carried_adapters(adapters, sticky, tools_used))
+    # "Yes, start on that" needs the tools this reply went without.
+    carried = ["coding"] if offered and offered["reason"] == "big" else carried_adapters(adapters, sticky, tools_used)
+    memory.add("assistant", reply, adapters=carried)
     if not anonymous:
         log_turn(user_input, route_label, decision, reply, len(images),
                  skill["name"] if skill else None)
@@ -1084,7 +1106,8 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
            "assistant": aid,
            "router": decision, "model": tier_cfg["label"], "effort": effort,
            "skill": skill["name"] if skill else None, "usage": spend, "voice": voice,
-           "timing": timing.summary(), "steps": steps, "cool": cooling, "plan_mode": plan_first}
+           "timing": timing.summary(), "steps": steps, "cool": cooling, "plan_mode": plan_first,
+           "handoff": offered if offered and (offered["to"] or offered["reason"] == "big") else None}
 
 
 def _selection_turn(user_input: str, memory: ShortTermMemory, tier: str, profile: dict, aid: str, tier_cfg: dict,

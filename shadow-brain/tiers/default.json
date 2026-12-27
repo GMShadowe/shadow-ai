@@ -7,5 +7,8 @@
   },
   "needs": "8 GB of memory",
   "vision": true,
-  "download_gb": 3.3
+  "download_gb": 3.3,
+  "good_at": "talking things through, writing, finding and sorting files, terminal commands, short scripts, code snippets, explaining errors and finding documentation",
+  "weak_at": "whole apps and programs with many parts",
+  "big_builds": false
 }

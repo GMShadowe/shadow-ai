@@ -635,6 +635,8 @@ def _save_reply(cid: str, event: dict, aid: str) -> None:
                                       "timing", "steps", "cool")}
     if event.get("plan_mode"):
         meta["plan_mode"] = True
+    if event.get("handoff"):
+        meta["handoff"] = event["handoff"]
     if event.get("voice"):
         meta["voice"] = True
     storage.add_message(cid, "assistant", event["reply"], changes.stamp(meta), aid=aid)

@@ -362,7 +362,7 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                 continue
             if content.strip():
                 messages.append({"role": "assistant", "content": content})
-                yield {"type": "final", "text": content}
+                yield {"type": "final", "text": content, **({"stuck": True} if checks.state == "failed" else {})}
                 return
             if not nudged:
                 nudged = True
@@ -491,4 +491,4 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                    "today": usage.today_total(provider["tier"]),
                    "endpoint": provider["tier"],
                    "host": provider.get("host", "")}
-    yield {"type": "final", "text": content}
+    yield {"type": "final", "text": content, **({"stuck": True} if checks.state == "failed" else {})}
