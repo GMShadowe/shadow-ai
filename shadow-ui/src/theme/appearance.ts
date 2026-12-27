@@ -196,6 +196,9 @@ export function applyAppearance(appearance: Appearance): void {
     set("--radius-md", `${Math.round(r * 0.75)}px`);
     set("--radius-lg", `${r}px`);
     set("--radius-xl", `${Math.round(r * 1.5)}px`);
+    set("--radius-2xl", `${Math.round((r * 4) / 3)}px`);
+    set("--radius-control", `${Math.round((r * 10) / 12)}px`);
+    set("--radius-pill", `${r * 2}px`);
 
     root.style.fontSize = `${appearance.textSize}px`;
     root.style.colorScheme = isLight ? "light" : "dark";

@@ -388,7 +388,7 @@ export default function Composer({
                     type="button"
                     onClick={() => setImages((prev) => prev.filter((x) => x.id !== img.id))}
                     aria-label="Remove image"
-                    className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-black/75 text-white opacity-0 transition-opacity duration-100 group-hover:opacity-100 focus-visible:opacity-100"
+                    className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-pill bg-black/75 text-white opacity-0 transition-opacity duration-100 group-hover:opacity-100 focus-visible:opacity-100"
                   >
                     <CloseIcon width={11} height={11} />
                   </button>
@@ -469,7 +469,7 @@ export default function Composer({
 
           {deep && (
             <div className="flex items-center gap-2 px-1.5 pt-1">
-              <span className="animate-pop flex items-center gap-1.5 rounded-full bg-glow-b py-1 pl-2.5 pr-1.5 text-[13px] font-medium text-bubble-ink">
+              <span className="animate-pop flex items-center gap-1.5 rounded-pill bg-glow-b py-1 pl-2.5 pr-1.5 text-[13px] font-medium text-bubble-ink">
                 <DeepSearchIcon width={13} height={13} />
                 Deep search
                 <button
@@ -479,7 +479,7 @@ export default function Composer({
                     textRef.current?.focus();
                   }}
                   aria-label="Turn deep search off"
-                  className="grid h-4 w-4 place-items-center rounded-full hover:bg-bubble-ink/15"
+                  className="grid h-4 w-4 place-items-center rounded-pill hover:bg-bubble-ink/15"
                 >
                   <CloseIcon width={10} height={10} />
                 </button>
@@ -490,7 +490,7 @@ export default function Composer({
 
           {planFirst && (
             <div className="flex items-center gap-2 px-1.5 pt-1">
-              <span className="animate-pop flex items-center gap-1.5 rounded-full bg-signal/15 py-1 pl-2.5 pr-1.5 text-[13px] font-medium text-signal">
+              <span className="animate-pop flex items-center gap-1.5 rounded-pill bg-signal/15 py-1 pl-2.5 pr-1.5 text-[13px] font-medium text-signal">
                 <PlanIcon width={13} height={13} />
                 Plan first
                 <button
@@ -500,7 +500,7 @@ export default function Composer({
                     textRef.current?.focus();
                   }}
                   aria-label="Turn plan mode off"
-                  className="grid h-4 w-4 place-items-center rounded-full hover:bg-signal/20"
+                  className="grid h-4 w-4 place-items-center rounded-pill hover:bg-signal/20"
                 >
                   <CloseIcon width={10} height={10} />
                 </button>
@@ -511,7 +511,7 @@ export default function Composer({
 
           {study && (
             <div className="flex items-center gap-2 px-1.5 pt-1">
-              <span className="animate-pop flex items-center gap-1.5 rounded-full bg-signal/15 py-1 pl-2.5 pr-1.5 text-[13px] font-medium text-signal">
+              <span className="animate-pop flex items-center gap-1.5 rounded-pill bg-signal/15 py-1 pl-2.5 pr-1.5 text-[13px] font-medium text-signal">
                 <StudyIcon width={13} height={13} />
                 Study first
                 <button
@@ -521,7 +521,7 @@ export default function Composer({
                     textRef.current?.focus();
                   }}
                   aria-label="Turn study off"
-                  className="grid h-4 w-4 place-items-center rounded-full hover:bg-signal/20"
+                  className="grid h-4 w-4 place-items-center rounded-pill hover:bg-signal/20"
                 >
                   <CloseIcon width={10} height={10} />
                 </button>
@@ -532,7 +532,7 @@ export default function Composer({
 
           {skill && (
             <div className="flex flex-wrap items-center gap-2 px-1.5 pt-1">
-              <span className="animate-pop flex items-center gap-1.5 rounded-full bg-signal/15 py-1 pl-2.5 pr-1.5 text-[13px] text-signal">
+              <span className="animate-pop flex items-center gap-1.5 rounded-pill bg-signal/15 py-1 pl-2.5 pr-1.5 text-[13px] text-signal">
                 /{skill.name}
                 <button
                   type="button"
@@ -541,7 +541,7 @@ export default function Composer({
                     textRef.current?.focus();
                   }}
                   aria-label={`Don't use the ${skill.name} skill`}
-                  className="grid h-4 w-4 place-items-center rounded-full hover:bg-signal/20"
+                  className="grid h-4 w-4 place-items-center rounded-pill hover:bg-signal/20"
                 >
                   <CloseIcon width={10} height={10} />
                 </button>
@@ -786,7 +786,7 @@ export default function Composer({
                     disabled={job === "send" && !canSend}
                     aria-label={jobLabel}
                     {...describe}
-                    className={`relative ml-0.5 grid h-8 w-8 place-items-center rounded-[10px] transition-[background-color,color,opacity,scale] duration-150 ease-smooth enabled:active:scale-[0.96] ${
+                    className={`relative ml-0.5 grid h-8 w-8 place-items-center rounded-control transition-[background-color,color,opacity,scale] duration-150 ease-smooth enabled:active:scale-[0.96] ${
                       job === "stop" ? "bg-ink text-bg enabled:hover:opacity-85" : "bg-signal text-bg enabled:hover:opacity-90 disabled:bg-ink/15 disabled:text-ink-faint"
                     }`}
                   >

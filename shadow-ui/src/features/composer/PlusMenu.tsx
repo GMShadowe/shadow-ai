@@ -105,7 +105,7 @@ export default function PlusMenu({ items, disabled }: { items: PlusItem[]; disab
                   className="animate-rise group flex w-full items-center gap-3 rounded-xl px-2 py-1.5 text-left transition-colors duration-100 enabled:hover:bg-ink/[0.06] focus-visible:bg-ink/[0.06] focus-visible:outline-none disabled:cursor-not-allowed"
                 >
                   <span
-                    className={`grid h-9 w-9 shrink-0 place-items-center rounded-[10px] transition-[scale,rotate] duration-200 ease-smooth group-enabled:group-hover:-rotate-6 group-enabled:group-hover:scale-110 ${
+                    className={`grid h-9 w-9 shrink-0 place-items-center rounded-control transition-[scale,rotate] duration-200 ease-smooth group-enabled:group-hover:-rotate-6 group-enabled:group-hover:scale-110 ${
                       item.disabled ? "bg-ink/[0.06] text-ink-faint" : item.tone
                     }`}
                   >
@@ -115,7 +115,7 @@ export default function PlusMenu({ items, disabled }: { items: PlusItem[]; disab
                     <span className={`flex items-center gap-1.5 text-[13.5px] font-medium ${item.disabled ? "text-ink-faint" : "text-ink"}`}>
                       {item.label}
                       {item.tag && (
-                        <span className="rounded-full border border-line px-1.5 font-mono text-[10px] font-normal text-ink-faint">{item.tag}</span>
+                        <span className="rounded-pill border border-line px-1.5 font-mono text-[10px] font-normal text-ink-faint">{item.tag}</span>
                       )}
                     </span>
                     <span className="block truncate text-[12px] text-ink-faint">{item.hint}</span>

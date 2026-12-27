@@ -133,7 +133,7 @@ function Reading({ article, onClose }: { article: Json; onClose: () => void }) {
           type="button"
           onClick={onClose}
           aria-label="Close"
-          className="absolute right-3 top-3 grid h-8 w-8 place-items-center rounded-full bg-black/40 text-white transition-[background-color,scale] duration-150 ease-smooth hover:bg-black/60 active:scale-[0.92]"
+          className="absolute right-3 top-3 grid h-8 w-8 place-items-center rounded-pill bg-black/40 text-white transition-[background-color,scale] duration-150 ease-smooth hover:bg-black/60 active:scale-[0.92]"
         >
           <CloseIcon width={12} height={12} />
         </button>
@@ -228,7 +228,7 @@ export default function NewspaperScreen({ chatId, name, onExit }: { chatId: stri
             <button
               type="button"
               onClick={make}
-              className="rounded-[10px] bg-ink px-3.5 py-1.5 text-[13px] font-medium text-bg transition-[opacity,scale] duration-150 ease-smooth hover:opacity-90 active:scale-[0.96]"
+              className="rounded-control bg-ink px-3.5 py-1.5 text-[13px] font-medium text-bg transition-[opacity,scale] duration-150 ease-smooth hover:opacity-90 active:scale-[0.96]"
             >
               Make today's paper
             </button>

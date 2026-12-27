@@ -25,7 +25,7 @@ export default function IconButton({
   children,
   ...rest
 }: IconButtonProps) {
-  const box = size === "sm" ? "h-8 w-8 rounded-lg" : "h-9 w-9 rounded-[10px]";
+  const box = size === "sm" ? "h-8 w-8 rounded-lg" : "h-9 w-9 rounded-control";
   return (
     <Tooltip label={label} keys={keys} side={tooltipSide}>
       {(describe) => (

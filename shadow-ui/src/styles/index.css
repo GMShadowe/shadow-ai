@@ -46,6 +46,11 @@
   /* A bare `transition-colors` takes this curve too, not Tailwind's default. */
   --default-transition-timing-function: var(--ease-smooth);
 
+  /* Set from the Corner radius setting in theme/appearance.ts, like the sizes
+     Tailwind has. `rounded-full` is only for things that are circles or bars. */
+  --radius-control: 10px;
+  --radius-pill: 24px;
+
   --animate-rise: rise 280ms var(--ease-smooth) both;
   --animate-fade: fade 200ms var(--ease-smooth) both;
   --animate-pop: pop 180ms var(--ease-smooth) both;

@@ -139,7 +139,7 @@ export default function TaskTray({ chatId, busy, onOpenPaper }: { chatId: string
             <div
               key={task.id}
               role="listitem"
-              className={`animate-pop flex h-7 max-w-full items-center gap-1.5 rounded-full border pl-2.5 pr-1 transition-[background-color,border-color] duration-150 ease-smooth ${
+              className={`animate-pop flex h-7 max-w-full items-center gap-1.5 rounded-pill border pl-2.5 pr-1 transition-[background-color,border-color] duration-150 ease-smooth ${
                 open === task.id ? "border-ink/20 bg-panel" : "border-line bg-ink/[0.025] hover:border-ink/15"
               }`}
             >
@@ -151,7 +151,7 @@ export default function TaskTray({ chatId, busy, onOpenPaper }: { chatId: string
                     : setOpen(open === task.id ? null : task.id)
                 }
                 aria-expanded={open === task.id}
-                className="flex min-w-0 items-center gap-1.5 rounded-full text-left enabled:active:scale-[0.98]"
+                className="flex min-w-0 items-center gap-1.5 rounded-pill text-left enabled:active:scale-[0.98]"
                 title={`${task.title} · ${ended(task)}`}
               >
                 <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT[task.status] ?? "bg-ink-muted"}`} />
@@ -170,7 +170,7 @@ export default function TaskTray({ chatId, busy, onOpenPaper }: { chatId: string
                   href={`http://localhost:${port}`}
                   target="_blank"
                   rel="noreferrer"
-                  className="shrink-0 rounded-full px-1.5 font-mono text-[11px] text-signal hover:bg-signal/10"
+                  className="shrink-0 rounded-pill px-1.5 font-mono text-[11px] text-signal hover:bg-signal/10"
                 >
                   :{port}
                 </a>

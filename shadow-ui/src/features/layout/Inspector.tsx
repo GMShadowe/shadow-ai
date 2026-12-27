@@ -108,7 +108,7 @@ export default function Inspector({ chatId, anonymous = false, messages, model, 
             {EFFORTS.map((e, i) => (
               <span
                 key={e.id}
-                className={`flex-1 rounded-[3px] transition-colors duration-200 ${i === effortIndex ? "bg-signal" : i < effortIndex ? "bg-signal/35" : "bg-ink/10"}`}
+                className={`flex-1 rounded-xs transition-colors duration-200 ${i === effortIndex ? "bg-signal" : i < effortIndex ? "bg-signal/35" : "bg-ink/10"}`}
                 style={{ height: `${25 + (i / (EFFORTS.length - 1)) * 75}%` }}
               />
             ))}

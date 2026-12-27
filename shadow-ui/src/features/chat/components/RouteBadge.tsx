@@ -53,7 +53,7 @@ export default function RouteBadge({ message }: { message: Message }) {
         disabled={!ranked.length}
         aria-expanded={ranked.length ? open : undefined}
         aria-label={pending ? "Routing" : `Routed to ${message.route}${top !== null ? `, ${Math.round(top * 100)}% sure` : ""}`}
-        className={`-ml-2 flex h-6 shrink-0 items-center gap-1.5 rounded-full border px-2 transition-[background-color,border-color,scale] duration-150 ease-smooth enabled:active:scale-[0.96] ${
+        className={`-ml-2 flex h-6 shrink-0 items-center gap-1.5 rounded-pill border px-2 transition-[background-color,border-color,scale] duration-150 ease-smooth enabled:active:scale-[0.96] ${
           open ? "border-transparent bg-ink/[0.07]" : "border-transparent enabled:hover:bg-ink/[0.05]"
         } disabled:cursor-default`}
       >
@@ -74,7 +74,7 @@ export default function RouteBadge({ message }: { message: Message }) {
       </button>
 
       {message.skill && (
-        <span className="shrink-0 rounded-full border border-phosphor/30 bg-phosphor/10 px-2 py-0.5 text-phosphor" title={`The ${message.skill} skill ran on this message`}>
+        <span className="shrink-0 rounded-pill border border-phosphor/30 bg-phosphor/10 px-2 py-0.5 text-phosphor" title={`The ${message.skill} skill ran on this message`}>
           /{message.skill}
         </span>
       )}

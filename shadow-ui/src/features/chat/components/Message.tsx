@@ -88,7 +88,7 @@ function UserEditor({ message, onSave, onCancel }: { message: MessageT; onSave: 
           }
           if (e.key === "Escape") onCancel();
         }}
-        className="block w-full resize-none rounded-[18px] rounded-br-md border border-signal bg-panel-alt px-4 py-2.5 text-base leading-relaxed text-ink focus:outline-none sm:text-[0.9375rem]"
+        className="block w-full resize-none rounded-xl rounded-br-md border border-signal bg-panel-alt px-4 py-2.5 text-base leading-relaxed text-ink focus:outline-none sm:text-[0.9375rem]"
       />
       <div className="flex items-center justify-end gap-2 text-[12px]">
         <span className="mr-auto text-ink-muted">The reply below will be replaced.</span>

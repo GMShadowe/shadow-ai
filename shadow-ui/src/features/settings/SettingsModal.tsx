@@ -228,7 +228,7 @@ function ToolsSection({ data, save }: SectionProps) {
             type="button"
             onClick={() => setQuery("")}
             aria-label="Clear search"
-            className="shrink-0 rounded p-0.5 text-ink-muted transition-colors hover:text-ink"
+            className="shrink-0 rounded-xs p-0.5 text-ink-muted transition-colors hover:text-ink"
           >
             <CloseIcon width={12} height={12} />
           </button>

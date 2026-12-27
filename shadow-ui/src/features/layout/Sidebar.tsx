@@ -52,7 +52,7 @@ function NavRow({
       onClick={onClick}
       aria-label={label}
       aria-current={active ? "page" : undefined}
-      className={`group flex h-9 w-full items-center overflow-hidden rounded-[10px] text-left text-[14px] text-ink transition-[background-color] duration-100 focus-visible:outline-offset-[-2px] ${
+      className={`group flex h-9 w-full items-center overflow-hidden rounded-control text-left text-[14px] text-ink transition-[background-color] duration-100 focus-visible:outline-offset-[-2px] ${
         active ? "bg-ink/[0.1]" : "hover:bg-ink/[0.06]"
       }`}
     >
@@ -437,7 +437,7 @@ export default function Sidebar({
               done(onHome)();
             }}
             aria-label={`${assistantName}, home`}
-            className="group flex h-9 min-w-10 items-center overflow-hidden rounded-[10px] pr-1.5 text-[17px] font-semibold text-ink transition-colors duration-100 hover:bg-ink/[0.06]"
+            className="group flex h-9 min-w-10 items-center overflow-hidden rounded-control pr-1.5 text-[17px] font-semibold text-ink transition-colors duration-100 hover:bg-ink/[0.06]"
           >
             <span className="grid h-9 w-10 shrink-0 place-items-center">
               <LogoMark width={21} height={21} className="transition-transform duration-300 ease-smooth group-hover:rotate-[20deg]" />

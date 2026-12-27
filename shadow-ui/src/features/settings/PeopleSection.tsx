@@ -6,7 +6,7 @@ import { GroupTitle, Note, SmallButton } from "./controls";
 const FIELD =
   "w-full rounded-md border border-line bg-panel-alt px-2.5 py-1.5 text-[13px] text-ink placeholder:text-ink-muted focus:border-signal focus:outline-none";
 const ICON_BUTTON =
-  "shrink-0 rounded p-1 text-ink-muted transition-colors duration-150 hover:text-ink focus-visible:text-ink";
+  "shrink-0 rounded-xs p-1 text-ink-muted transition-colors duration-150 hover:text-ink focus-visible:text-ink";
 const BLANK: Person = { name: "", brief: "", email: "" };
 
 function PersonForm({ start, onSave, onCancel }: { start: Person; onSave: (p: Person) => Promise<boolean>; onCancel: () => void }) {

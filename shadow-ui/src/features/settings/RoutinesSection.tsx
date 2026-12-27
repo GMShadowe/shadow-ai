@@ -6,7 +6,7 @@ import { Note, SmallButton, Toggle } from "./controls";
 const FIELD =
   "w-full rounded-md border border-line bg-panel-alt px-2.5 py-1.5 text-[13px] text-ink placeholder:text-ink-muted focus:border-signal focus:outline-none";
 const ICON_BUTTON =
-  "shrink-0 rounded p-1 text-ink-muted transition-colors duration-150 hover:text-ink focus-visible:text-ink";
+  "shrink-0 rounded-xs p-1 text-ink-muted transition-colors duration-150 hover:text-ink focus-visible:text-ink";
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 interface Assistant {
@@ -61,7 +61,7 @@ function RoutineForm({ start, assistants, onSave, onCancel }: { start: Routine; 
             return (
               <button key={day} type="button" aria-label={day} aria-pressed={on}
                 onClick={() => set({ days: on ? routine.days.filter((x) => x !== d) : [...routine.days, d].sort() })}
-                className={`h-7 w-7 rounded-full border text-xs transition-colors duration-150 ${on ? "border-signal bg-signal/15 text-ink" : "border-line text-ink-muted hover:text-ink"}`}>
+                className={`h-7 w-7 rounded-pill border text-xs transition-colors duration-150 ${on ? "border-signal bg-signal/15 text-ink" : "border-line text-ink-muted hover:text-ink"}`}>
                 {day[0]}
               </button>
             );

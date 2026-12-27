@@ -96,7 +96,10 @@ strengthens to 24% while focused (`.composer-shell`). Backdrops are black at
 50%.
 
 ## Shape
-Radius comes from the appearance setting (sm / md / lg / xl tokens). 36px
+Radius comes from the appearance setting (`rounded-xs` to `rounded-2xl`,
+`rounded-control` for 36px buttons, `rounded-pill` for chips and pill buttons).
+Never a fixed size like `rounded-[10px]`; `rounded-full` is only for circles,
+bars and switches. 36px
 controls are 10px; blocks are rounded-2xl; the prompt bar is 20px. Pills
 (rounded-full) only for status dots, chips and toggles.
 

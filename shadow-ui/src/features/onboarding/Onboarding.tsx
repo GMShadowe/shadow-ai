@@ -47,7 +47,7 @@ function Button({ children, onClick, disabled, quiet, arrow }: { children: React
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className={`press inline-flex items-center gap-2 rounded-[10px] px-4 py-2.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-40 ${
+      className={`press inline-flex items-center gap-2 rounded-control px-4 py-2.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-40 ${
         quiet
           ? "border border-line text-ink-muted enabled:hover:border-ink-faint enabled:hover:text-ink"
           : "bg-ink text-bg enabled:hover:opacity-90"

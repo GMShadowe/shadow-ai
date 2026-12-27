@@ -45,9 +45,9 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 const capital = (s: string | undefined) => (s ? s[0].toUpperCase() + s.slice(1) : "");
 
 const PRIMARY =
-  "rounded-[10px] bg-ink px-3.5 py-2 text-[13px] font-medium text-bg transition-[opacity,scale] duration-150 ease-smooth enabled:hover:opacity-90 enabled:active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-40";
+  "rounded-control bg-ink px-3.5 py-2 text-[13px] font-medium text-bg transition-[opacity,scale] duration-150 ease-smooth enabled:hover:opacity-90 enabled:active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-40";
 const SECONDARY =
-  "glass flex items-center gap-1.5 rounded-[10px] px-3 py-2 text-[13px] text-ink-muted transition-[color,border-color,scale] duration-150 ease-smooth enabled:hover:border-ink/20 enabled:hover:text-ink enabled:active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-40";
+  "glass flex items-center gap-1.5 rounded-control px-3 py-2 text-[13px] text-ink-muted transition-[color,border-color,scale] duration-150 ease-smooth enabled:hover:border-ink/20 enabled:hover:text-ink enabled:active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-40";
 
 function Shell({
   onBack,
@@ -74,7 +74,7 @@ function Shell({
             onHome();
           }}
           aria-label="Shadow, home"
-          className="group -ml-2 flex items-center gap-2.5 rounded-[10px] px-2 py-1.5 transition-colors duration-100 hover:bg-ink/[0.06]"
+          className="group -ml-2 flex items-center gap-2.5 rounded-control px-2 py-1.5 transition-colors duration-100 hover:bg-ink/[0.06]"
         >
           <LogoMark width={20} height={20} className="text-ink transition-transform duration-300 ease-smooth group-hover:rotate-[20deg]" />
           <span className="text-[15px] font-medium tracking-[-0.02em] text-ink">shadow</span>
@@ -82,7 +82,7 @@ function Shell({
         <button type="button" onClick={onBack} className={SECONDARY}>
           <ArrowLeftIcon width={14} height={14} />
           {backLabel}
-          {escapes && <kbd className="ml-1 rounded border border-line px-1 font-mono text-[10px] text-ink-muted">esc</kbd>}
+          {escapes && <kbd className="ml-1 rounded-xs border border-line px-1 font-mono text-[10px] text-ink-muted">esc</kbd>}
         </button>
       </header>
       {children}
@@ -130,7 +130,7 @@ function ConfirmDelete({ assistant, onCancel, onConfirm, busy }: { assistant: As
           type="button"
           onClick={onConfirm}
           disabled={busy}
-          className="rounded-[10px] bg-danger px-3.5 py-2 text-[13px] font-medium text-bg transition-[opacity,scale] duration-150 ease-smooth enabled:hover:opacity-90 enabled:active:scale-[0.96] disabled:opacity-40"
+          className="rounded-control bg-danger px-3.5 py-2 text-[13px] font-medium text-bg transition-[opacity,scale] duration-150 ease-smooth enabled:hover:opacity-90 enabled:active:scale-[0.96] disabled:opacity-40"
         >
           {busy ? "Deleting…" : "Delete permanently"}
         </button>

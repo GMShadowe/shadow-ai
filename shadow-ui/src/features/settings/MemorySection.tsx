@@ -7,7 +7,7 @@ import { GroupTitle, Note, Row, SmallButton, Toggle } from "./controls";
 const SOURCE: Record<string, string> = { asked: "you asked", auto: "noticed", user: "saved" };
 
 const ICON_BUTTON =
-  "shrink-0 rounded p-1 text-ink-muted transition-[opacity,color] duration-150 hover:text-ink focus-visible:opacity-100";
+  "shrink-0 rounded-xs p-1 text-ink-muted transition-[opacity,color] duration-150 hover:text-ink focus-visible:opacity-100";
 
 function MemoryRow({
   memory,

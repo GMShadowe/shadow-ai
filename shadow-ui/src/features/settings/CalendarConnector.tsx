@@ -139,7 +139,7 @@ export default function CalendarConnector({
                 key={s.id}
                 type="button"
                 onClick={() => setSource(s.id)}
-                className={`rounded-full border px-3 py-1 text-[12.5px] transition-[background-color,border-color,color,scale] duration-150 ease-smooth enabled:active:scale-[0.96] ${
+                className={`rounded-pill border px-3 py-1 text-[12.5px] transition-[background-color,border-color,color,scale] duration-150 ease-smooth enabled:active:scale-[0.96] ${
                   source === s.id
                     ? "border-signal bg-signal/10 text-ink"
                     : "border-line text-ink-muted hover:border-ink/20 hover:text-ink"

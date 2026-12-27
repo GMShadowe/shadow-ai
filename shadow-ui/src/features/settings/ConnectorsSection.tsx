@@ -132,7 +132,7 @@ export default function ConnectorsSection({
                 key={p.id}
                 type="button"
                 onClick={() => setForm({ ...form, provider: p.id })}
-                className={`rounded-full border px-3 py-1 text-[12.5px] transition-[background-color,border-color,color,scale] duration-150 ease-smooth enabled:active:scale-[0.96] ${
+                className={`rounded-pill border px-3 py-1 text-[12.5px] transition-[background-color,border-color,color,scale] duration-150 ease-smooth enabled:active:scale-[0.96] ${
                   form.provider === p.id
                     ? "border-signal bg-signal/10 text-ink"
                     : "border-line text-ink-muted hover:border-ink/20 hover:text-ink"

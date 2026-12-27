@@ -57,10 +57,10 @@ export function TriState({ value, onChange }: { value: TriValue | string; onChan
   const thumb = value === "on" ? "bg-phosphor-dim" : value === "ask" ? "bg-signal/70" : "bg-line";
 
   return (
-    <div role="radiogroup" className="relative grid w-36 grid-cols-3 rounded-full border border-line bg-panel-alt p-0.5">
+    <div role="radiogroup" className="relative grid w-36 grid-cols-3 rounded-pill border border-line bg-panel-alt p-0.5">
       <span
         aria-hidden="true"
-        className={`absolute bottom-0.5 left-0.5 top-0.5 w-[calc((100%-4px)/3)] rounded-full transition-[translate,background-color] duration-200 ease-smooth ${thumb} ${stretch}`}
+        className={`absolute bottom-0.5 left-0.5 top-0.5 w-[calc((100%-4px)/3)] rounded-pill transition-[translate,background-color] duration-200 ease-smooth ${thumb} ${stretch}`}
         style={{ translate: `${index * 100}% 0` }}
       />
       {TRI_STATES.map((s) => {
@@ -72,7 +72,7 @@ export function TriState({ value, onChange }: { value: TriValue | string; onChan
             role="radio"
             aria-checked={selected}
             onClick={() => onChange(s.id)}
-            className={`relative z-10 rounded-full py-0.5 text-[11px] font-medium transition-colors duration-150 ${
+            className={`relative z-10 rounded-pill py-0.5 text-[11px] font-medium transition-colors duration-150 ${
               selected ? (s.id === "off" ? "text-ink" : "text-bg") : "text-ink-muted hover:text-ink"
             }`}
           >
@@ -201,7 +201,7 @@ const PILL_TONES = {
 /* Small state label. Used for "live"/"blocked" rather than decoration. */
 export function Pill({ tone = "quiet", children }: { tone?: keyof typeof PILL_TONES; children: ReactNode }) {
   return (
-    <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[13px] font-medium text-ink-faint ${PILL_TONES[tone]}`}>
+    <span className={`shrink-0 rounded-pill border px-2 py-0.5 text-[13px] font-medium text-ink-faint ${PILL_TONES[tone]}`}>
       {children}
     </span>
   );

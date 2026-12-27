@@ -16,7 +16,7 @@ export default function HomeHero({ greeting, connected, modelLabel, sending = fa
   const dot = !connected ? "animate-pulse bg-danger" : sending ? "bg-danger" : "bg-ok";
   return (
     <div className="stage flex w-full max-w-3xl flex-col items-center">
-      <p className="mb-4 flex items-center gap-2 rounded-full border border-line bg-bg/80 px-3 py-1 font-mono text-[11.5px] text-ink-muted">
+      <p className="mb-4 flex items-center gap-2 rounded-pill border border-line bg-bg/80 px-3 py-1 font-mono text-[11.5px] text-ink-muted">
         <span className={`h-1.5 w-1.5 rounded-full ${dot}`} aria-hidden="true" />
         {[connected ? modelLabel : null, where].filter(Boolean).join(" · ")}
       </p>
