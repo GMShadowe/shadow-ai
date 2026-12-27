@@ -316,6 +316,30 @@ def with_files(decision: dict, text: str) -> dict:
     return {**decision, "adapters": ["files", *(a for a in kept if a != "files")], "method": decision["method"] + "+attached"}
 
 
+KIND_MIN = 0.60
+# A plan for a trip reads as a big build at 0.83, so away from a coding route it takes more.
+BIG_BUILD_ALONE = 0.90
+NUMBER_RE = re.compile(r"\d[\d,.]*")
+BIG_BUILD_RE = re.compile(
+    r"\b(?:build|make|create|code|develop|write)\b.{0,40}\b(?:clone|(?:full|entire|whole|complete)\b.{0,30}\b(?:app|website|site|game|system|platform|store))\b"
+    r"|\b(?:build|make|create|code|develop)\b.{0,40}\b(?:app|website|site|game|system|platform)\b.{0,20}\bwith\b.*(?:,| and )", re.I)
+
+
+def _kind(text: str, probs: dict, routes: dict) -> str:
+    """What the message is, trusted only where the route agrees: "tell me who won"
+    scores as personal, and routes to research."""
+    top, route = max(probs, key=probs.get), max(routes, key=routes.get)
+    sure = probs[top]
+    if top == "bigbuild":
+        return top if sure >= (KIND_MIN if route == "coding" else BIG_BUILD_ALONE) else "ordinary"
+    numbers = len(NUMBER_RE.findall(text))
+    if top == "careful" or numbers >= 3 and route != "coding":
+        return "careful"
+    if top == "personal":
+        return top if sure >= KIND_MIN and route == "chat" else "ordinary"
+    return top
+
+
 def classify_detailed(text: str, previous: str | None = None, has_images: bool = False) -> dict:
     # A "remember ..." message is a memory save — never route it to a tool adapter.
     if is_remember(text):
@@ -324,10 +348,12 @@ def classify_detailed(text: str, previous: str | None = None, has_images: bool =
     result = None
     if router_in_use() == "laya":
         try:
-            from router.laya_router import predict_routes
+            from router.laya_router import predict_kind, predict_routes
             probs, ms = predict_routes(text, previous)
             result = {"adapters": _decide(probs), "method": "laya",
                       "probabilities": probs, "ms": round(ms)}
+            if not has_images:
+                result["kind"] = _kind(text, predict_kind(text, previous), probs)
         except Exception as e:
             print(f"[router] Laya failed, falling back to keywords: {e}")
 
@@ -335,6 +361,8 @@ def classify_detailed(text: str, previous: str | None = None, has_images: bool =
         route = classify_keywords(text)
         result = {"adapters": [route] if route else [], "method": "keywords",
                   "probabilities": None, "ms": 0}
+        if BIG_BUILD_RE.search(text):
+            result["kind"] = "bigbuild"
 
     # With an image, the question is usually about the picture → be stricter,
     # and never auto-route to research (the model should look first).

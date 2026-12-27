@@ -230,6 +230,15 @@ def predict_routes(
     return probabilities, elapsed_ms
 
 
+def predict_kind(text: str, previous: str | None = None) -> dict:
+    """{kind: probability} for what the message is, whichever tools it needs."""
+    import torch
+    from router.routes import KIND_QUESTIONS
+
+    state = f"Previous message: {previous[:400]}\nCurrent message: {text[:1500]}" if previous else text[:1500]
+    return _predict(load(), torch, state, KIND_QUESTIONS)[0]["answers"]["kind"]["probabilities"]
+
+
 def _predict(agent, torch, state: str, questions) -> tuple[dict, float]:
     global _last_predict
     with _predict_lock:

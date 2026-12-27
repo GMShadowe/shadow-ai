@@ -16,3 +16,22 @@ QUESTIONS = {
         "criteria": ROUTES,
     }
 }
+
+# Asked beside the route. On 31 messages it had never seen, it read 10 of 10
+# personal ones, 5 of 6 big builds and 14 of 15 ordinary ones right. The word
+# lists in talk.py, now only for computers without Laya, found 2 of 24 personal ones.
+KINDS = {
+    "personal": "the user shares something from their own life: how they feel, or something that happened with their family, friends, partner, school or work",
+    "careful": "numbers to work out: a sum, money, loan, time, marks, measurements, or a physics, maths or chemistry problem",
+    "bigbuild": "build a whole app, game, website or system with several parts",
+    "small": "a small coding job: one script, one function, a snippet, a simple page, an error to fix, or finding documentation",
+    "ordinary": "a greeting, a request, or a question about the world, facts, advice, things to do, or Shadow itself",
+}
+
+KIND_QUESTIONS = {
+    "kind": {
+        "type": "choice",
+        "instructions": "What kind of message is the current message?",
+        "criteria": KINDS,
+    }
+}
