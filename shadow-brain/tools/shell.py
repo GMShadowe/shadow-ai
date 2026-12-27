@@ -1,6 +1,8 @@
+import glob
 import os
 import platform
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -11,6 +13,8 @@ import time
 import tasks
 from config import get_workspace
 from settings import get_settings
+from tools import undo_copy
+from tools.read_only import is_read_only
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
 
@@ -39,12 +43,18 @@ def _can_sandbox() -> bool:
     return platform.system() == "Darwin" and bool(shutil.which("sandbox-exec"))
 
 
+# Where a command may write besides the workspace: scratch space, and caches that build tools refill.
+SCRATCH = ["/dev", "/private/tmp", "/private/var/folders", "~/.npm", "~/.cache", "~/Library/Caches", "~/.cargo/registry", "~/go/pkg"]
+
+
 def _sandboxed(command: str) -> list[str] | None:
     if not _can_sandbox():
         return None
     data, skills = (_quoted(os.path.realpath(p)) for p in (DATA_DIR, os.path.join(DATA_DIR, "skills")))
+    writable = " ".join(f'(subpath "{_quoted(os.path.realpath(os.path.expanduser(p)))}")' for p in [get_workspace(), *SCRATCH])
     # Added skills' scripts can be read and run, never changed.
-    profile = (f'(version 1)(allow default)(deny file-read* file-write* (subpath "{data}"))'
+    profile = (f'(version 1)(allow default)(deny file-write* user-preference-write)(allow file-write* {writable})'
+               f'(deny file-read* file-write* (subpath "{data}"))'
                f'(allow file-read* (subpath "{skills}"))(allow file-read-metadata (literal "{data}"))')
     if _offline():
         profile += '(deny network-outbound (remote ip))(allow network-outbound (remote ip "localhost:*"))'
@@ -55,14 +65,50 @@ def _quoted(path: str) -> str:
     return path.replace("\\", "\\\\").replace('"', '\\"')
 
 
-def describe(command=None, background=None) -> str:
-    protected = ("Shadow's own data folder is walled off" if _can_sandbox()
-                 else "nothing walls off Shadow's own data folder on this system")
+def describe(command=None, background=None, session: dict | None = None) -> str:
     network = ("only this computer, since offline mode is on" if _offline() and _can_sandbox()
                else "the network")
-    return ("Runs in a shell with your account's full access: it can read and change any file you "
-            f"can, and reach {network}. The blocklist is a seatbelt, not a sandbox; {protected}."
-            + _keeps_running(command, background))
+    reach = (f"It can only change files inside your workspace. It can read files elsewhere, and reach {network}."
+             if _can_sandbox() else
+             f"Nothing on this system keeps it inside your workspace: it can read and change any file you can, and reach {network}.")
+    missing = undo_copy.problem()
+    undo = (f"There is no Undo for it: {missing}." if missing else
+            "The workspace is copied first, so Undo can put its files back.")
+    return " ".join(filter(None, [_at_stake(str(command or ""), session_cwd(session)), reach, undo])) + _keeps_running(command, background)
+
+
+DELETES_RE = re.compile(
+    r"(?:^|[\s;&|(/`])(?:rm|rmdir|unlink|shred|truncate|del|erase|rd)\s|\s-delete\b|\bgit\b.*\s(?:clean|restore|reset\s.*--hard|checkout\s.*--(?:\s|$))"
+    r"|\brmtree\b|\bos\.(?:remove|unlink|rmdir)\b|\.unlink\(|\b(?:rm|unlink|rmdir)Sync\b|--delete\b", re.I)
+
+
+def deletes(command: str) -> bool:
+    """Asked about every time, even with run_command switched to On. Only decides
+    whether there is a card: the sandbox and the copy hold whatever the words are."""
+    return bool(DELETES_RE.search(str(command or "")))
+
+
+def _at_stake(command: str, cwd: str) -> str:
+    if not deletes(command):
+        return ""
+    found: dict[str, int] = {}
+    for piece in re.split(r"&&|\|\||[;|\n]", command):
+        try:
+            words = shlex.split(piece)
+        except ValueError:
+            continue
+        if len(words) == 2 and words[0] == "cd":
+            cwd = os.path.join(cwd, os.path.expanduser(words[1]))
+        elif words and os.path.basename(words[0]) in {"rm", "rmdir", "unlink"}:
+            for word in (w for w in words[1:] if not w.startswith("-")):
+                for path in glob.glob(os.path.join(cwd, os.path.expanduser(word))):
+                    found[path] = sum(len(names) for _, _, names in os.walk(path)) if os.path.isdir(path) else 1
+    if not found:
+        return "This deletes or throws away files."
+    count = sum(found.values())
+    names = [os.path.relpath(p, get_workspace()) for p in found]
+    return (f"This deletes {count:,} {'file' if count == 1 else 'files'}: {', '.join(names[:4])}"
+            + (f" and {len(names) - 4} more" if len(names) > 4 else "") + ".")
 
 
 def _keeps_running(command, background) -> str:
@@ -73,7 +119,7 @@ def _keeps_running(command, background) -> str:
 
 DENYLIST = [
     "rm -rf", "rm -r /", "sudo", "mkfs", "dd if=", ":(){",
-    "shutdown", "reboot", "> /dev/", "chmod -r 777 /",
+    "shutdown", "reboot", "> /dev/disk", "> /dev/sd", "chmod -r 777 /",
 ]
 
 
@@ -189,8 +235,16 @@ def run_command(command: str, background=False, session: dict | None = None) -> 
         return OFFLINE_BLOCKED
 
     cwd = session_cwd(session)
+    copy = None if is_read_only(command, cwd) else undo_copy.UndoCopy()
+    result = _run(command, trailing or _truthy(background), cwd, session)
+    if copy and not copy.failed:
+        copy.trash_deleted()
+    return result + (copy.settle() if copy else "")
+
+
+def _run(command: str, background: bool, cwd: str, session: dict | None) -> str:
     env = {**_env(), **((session or {}).get("env") or {})}
-    if trailing or _truthy(background):
+    if background:
         return _start_background(command, cwd, env, (session or {}).get("chat"))
 
     state_file = None
@@ -242,6 +296,10 @@ def _tool_names() -> set[str]:
 
 
 def failure_hint(command: str, stderr: str, code: int) -> str:
+    if _can_sandbox() and not is_read_only(command) and re.search(r"operation not permitted|read-only file system", stderr, re.I):
+        return (f"macOS stopped it: Shadow's commands can only change files inside the workspace, {get_workspace()}. Do it "
+                "inside the workspace if that does the job. If it has to be somewhere else, tell the user so and give them "
+                "the exact command to run in their own terminal. Don't look for a way around this.")
     if code == 0:
         return ""
     if code == 127 or "command not found" in stderr:

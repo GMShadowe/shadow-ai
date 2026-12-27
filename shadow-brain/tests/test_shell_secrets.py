@@ -39,6 +39,9 @@ def test_file_tools_refuse_the_data_folder_even_inside_the_workspace(tmp_path, d
     assert result.startswith("Error:") and "data folder" in result and "bug" not in result
 
 
-def test_the_approval_card_says_the_shell_is_unrestricted():
-    text = registry.preview("run_command", {"command": "ls"})
-    assert "full access" in text and "not a sandbox" in text
+def test_the_approval_card_says_what_a_command_can_reach(monkeypatch):
+    from tools import shell
+    monkeypatch.setattr(shell, "_can_sandbox", lambda: True)
+    assert "only change files inside your workspace" in registry.preview("run_command", {"command": "make"})
+    monkeypatch.setattr(shell, "_can_sandbox", lambda: False)
+    assert "change any file you can" in registry.preview("run_command", {"command": "make"})

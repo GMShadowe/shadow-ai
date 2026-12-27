@@ -19,7 +19,7 @@ def test_it_deletes_the_folder_and_says_so(workspace):
     (workspace / "build" / "out").mkdir(parents=True)
     (workspace / "build" / "out" / "a.o").write_text("x")
     result = files.delete_dir("build")
-    assert result == "Deleted the folder build and everything in it."
+    assert result.startswith("Deleted the folder build and everything in it.")
     assert not (workspace / "build").exists()
 
 
