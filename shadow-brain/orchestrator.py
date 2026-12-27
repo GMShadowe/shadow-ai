@@ -721,6 +721,7 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     personal = shares or personal and not decision["adapters"] and not careful
     # Said once in a chat: someone who asks again after that has decided.
     offered = None
+    piece = bool(memory.session.get("told_big")) and tier_cfg.get("big_builds") is False and "coding" in decision["adapters"]
     if (handoff.too_big_for(tier_cfg, kind) and not (plan_first or study_first or skill or attachments or voice or images)
             and not memory.session.get("told_big")):
         memory.session["told_big"] = True
@@ -763,6 +764,10 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
         ask = [t for t in ask if t in PLAN_MODE_TOOLS]
         if "plan" not in allowed and tool_state("plan", profile) != "off":
             allowed.append("plan")
+    if piece:
+        # A plan for the whole app is what it would go on to build.
+        allowed = [t for t in allowed if t != "plan"]
+        ask = [t for t in ask if t != "plan"]
     gated = gate_for_web(allowed, ask)
     if gated:
         print(f"[tools] web content possible this turn, so these ask first: {', '.join(gated)}")
@@ -772,6 +777,8 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     # Carrying out a plan is the big job it was written for.
     if not plan_first and "plan" in allowed and unfinished(memory.session):
         steps = max(steps, max_steps("high", paid))
+    if piece:
+        steps = max_steps("low", paid)
     cooling = cool.on()
     yield {"type": "route", "route": route_label, "router": decision,
            "model": tier_cfg["label"], "effort": effort,
@@ -909,6 +916,8 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
         turn_note += "\n\n" + talk.CARE_NOTE
     if offered:
         turn_note += "\n\n" + handoff.big_note(offered)
+    elif piece:
+        turn_note += "\n\n" + handoff.PIECE_NOTE
     if voice:
         turn_note += "\n\n" + VOICE_NOTE
     if plan_first:

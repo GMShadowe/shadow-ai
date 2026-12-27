@@ -19,6 +19,13 @@ WAYS = {
 }
 
 
+# Told to start with the first piece, the 4B planned and wrote the whole app, then said it all worked.
+PIECE_NOTE = (
+    "Earlier in this chat the user asked for something too big for the model you run on, so it is built one small piece per "
+    "reply. In this reply make only the next piece, in one or two short files, run it, and stop. Then say in a few plain "
+    "sentences what works now, what is not built yet, and which piece would come next.")
+
+
 def _installed() -> set[str] | None:
     try:
         names = {m.model for m in providers.ollama_client().list().models}
