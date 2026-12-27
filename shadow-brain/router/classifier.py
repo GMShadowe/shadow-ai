@@ -67,7 +67,9 @@ MAIL_COMMAND_RE = re.compile(
 FILE_ACTION_RE = re.compile(
     r"\b(?:read|open|list|show|delete|remove|rename|move|copy|edit|create|write|save|find|search)\b"
     r".{0,40}?(?:\b(?:files?|folders?|director(?:y|ies)|workspace)\b|\b[\w\-]+\.(?:md|txt|py|js|ts|tsx|jsx|"
-    r"json|csv|html|css|pdf|log|yaml|yml|toml|sh|ipynb|docx?|xlsx?)\b)", re.I)
+    r"json|csv|html|css|pdf|log|yaml|yml|toml|sh|ipynb|docx?|xlsx?)\b)"
+    r"|\bwhat(?:'?s| is| are)? (?:in|inside) (?:the|my|this|that) (?:\w+ ){0,3}(?:folder|directory|workspace)\b"
+    r"|\b(?:folder|directory|file)s? in (?:the|my) workspace\b", re.I)
 # A message that names a file by name ("add up the temp column in data.csv")
 # is about that file whatever the verb. Library names that look like files
 # ("node.js") are not, and neither is anything inside a link.
@@ -130,6 +132,12 @@ REMEMBER_RE = re.compile(
 )
 
 
+# What to buy changes every month; Laya sent "best phone under 30k rn" to the system tools.
+SHOPPING_RE = re.compile(
+    r"\bbest (?:\w+ ){1,4}(?:under|below|within|around|for) (?:rs\.? ?|[₹$€£])?\d[\d,]*\s?(?:k|lakh|rupees|rs|dollars|usd|inr)?\b"
+    r"|\b(?:still )?worth (?:buying|it to buy)\b", re.I)
+
+
 def is_remember(text: str) -> bool:
     return bool(REMEMBER_RE.match(text or ""))
 
@@ -184,7 +192,7 @@ MATH_RE = re.compile(
 
 # "130 mugs at ₹84 each, 70% sold at ₹150": sums in a story, with nothing in it that says calculate.
 AMOUNT_RE = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?")
-MONEY_RE = re.compile(r"[₹$€£%]|\b(?:rs|rupees|dollars|euros|percent|profit|loss|discount|total|interest|average|each|per)\b", re.I)
+MONEY_RE = re.compile(r"[₹$€£%]|\b(?:rs|rupees|dollars|euros|percent|profit|loss|discount|total|interest|average|each|per|bill|owes?|paid|spent|split|cost)\b", re.I)
 
 
 def is_word_problem(text: str) -> bool:
@@ -192,12 +200,20 @@ def is_word_problem(text: str) -> bool:
     return len(AMOUNT_RE.findall(text)) >= 3 and len(MONEY_RE.findall(text)) >= 2
 
 
+# "write a msg to the group asking for the money", not a commit message or a message queue.
+MESSAGE_RE = re.compile(
+    r"\b(?:write|draft|type|make|give me|what (?:do|should|would) (?:i|you)(?: even)?)\b.{0,20}?\b(?<!commit )(?<!error )(?<!log )"
+    r"(?:msg|message|text|texts|whatsapp|dm|caption|bio)\b(?! (?:file|box|field|editor|queue|broker|handler|parser|input|area))"
+    r"(?: \w+){0,2}?\s+(?:to|for|him|her|them|asking|saying|telling)\b", re.I)
+
 # Dates a small model would otherwise count out in its head.
 _SPAN = r"(?:days?|weeks?|months?|years?|fortnights?)"
 DATE_RE = re.compile(
     rf"\b(?:\d+|an?|one|two|three|four|five|six|seven|eight|nine|ten)\s+{_SPAN}\s+(?:after|from|before|ago|later|since|until|till)\b"
     rf"|\bhow (?:many {_SPAN}|long)\b.{{0,40}}\b(?:until|till|between|since|before|left|to go)\b"
-    r"|\bwhat(?:'s| is)? (?:the )?(?:day|date|weekday)\b.{0,60}\b(?:is|was|were|will|does|did|falls?|be)\b", re.I)
+    r"|\bwhat(?:'s| is)? (?:the )?(?:day|date|weekday)\b.{0,60}\b(?:is|was|were|will|does|did|falls?|be)\b"
+    r"|\b(?:eve|day|christmas|diwali|\d{1,2}(?:st|nd|rd|th)?|january|february|march|april|may|june|july|august|september|october|november|december)"
+    r" (?:is|falls|was|will be) (?:on )?(?:a )?(?:mon|tues|wednes|thurs|fri|satur|sun)day\b", re.I)
 
 # A video on this computer. A link is left out: watch_video reads files only.
 VIDEO_RE = re.compile(r"\.(?:mp4|mov|m4v|mkv|webm|avi|3gp)\b|\b(?:videos?|footage|screen recordings?)\b", re.I)
@@ -280,7 +296,8 @@ def _explicit_routes(text: str) -> list[str]:
     lowered = text.lower()
     routes = []
     for route, phrases in EXPLICIT.items():
-        if any(p in lowered for p in phrases) or (route == "research" and ABOUT_THE_WORLD_RE.search(text)) or (
+        if any(p in lowered for p in phrases) or (
+                route == "research" and (ABOUT_THE_WORLD_RE.search(text) or SHOPPING_RE.search(text))) or (
                 route == "reminders" and REMINDER_RE.search(text)):
             if route == "research" and any(w in lowered for w in FILE_WORDS) and "web" not in lowered:
                 continue
@@ -326,6 +343,12 @@ def classify_detailed(text: str, previous: str | None = None, has_images: bool =
             result["adapters"] = []
         result["adapters"] = [a for a in result["adapters"] if a != "research"]
         result["method"] += "+image"
+
+    # Splitting a bill or wording a text to friends is for Shadow itself, not the web or a file.
+    if is_word_problem(text):
+        result["adapters"] = [a for a in result["adapters"] if a != "research"]
+    if MESSAGE_RE.search(text):
+        result["adapters"] = [a for a in result["adapters"] if a not in ("coding", "files", "research")]
 
     if names_a_file(text) and "files" not in result["adapters"]:
         result["adapters"].append("files")
