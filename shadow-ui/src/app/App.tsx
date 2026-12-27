@@ -357,7 +357,11 @@ export default function App() {
                       onPermission={answerPermission}
                       reasons={status?.feedback_reasons ?? []}
                       busy={busy}
-                      onRegenerate={runner.regenerate}
+                      onRegenerate={() => runner.regenerate()}
+                      onHandoff={(tier) => {
+                        changeModel(tier);
+                        runner.regenerate(tier);
+                      }}
                       onEdit={runner.editLast}
                       onRate={runner.rate}
                       onOpenSettings={openSettings}

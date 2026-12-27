@@ -77,6 +77,7 @@ export interface Message {
   undone?: string[];
   /** Written in plan mode: a plan waiting for "go ahead". */
   plan_mode?: boolean;
+  handoff?: Handoff | null;
   rating_reason?: string | null;
   rating_reason_code?: string | null;
   /** What the turn is waiting on right now, from a status event. */
@@ -85,6 +86,14 @@ export interface Message {
   steps?: number;
   cool?: boolean;
   timing?: Timing | null;
+}
+
+/** The job was more than the model in use does well, and what could take it over. */
+export interface Handoff {
+  /** "big": a whole app was asked for. "stuck": the code it wrote still fails. */
+  reason: "big" | "stuck";
+  /** null when no stronger model fits this computer and none was added. */
+  to: { tier: string; label: string; model: string; installed: boolean; download_gb: number | null; host: string | null } | null;
 }
 
 export interface Timing {
@@ -211,7 +220,7 @@ export type StreamEvent =
   | { type: "tool_start"; name: string; args?: Record<string, unknown> }
   | { type: "tool_end"; name: string; result: string }
   | { type: "token"; text: string }
-  | { type: "done"; reply: string; timing?: Timing | null; plan_mode?: boolean }
+  | { type: "done"; reply: string; timing?: Timing | null; plan_mode?: boolean; handoff?: Handoff | null }
   | { type: "usage"; turn: number; today: number; host: string }
   | { type: "error"; message: string; kind?: string; action?: string; model?: string };
 

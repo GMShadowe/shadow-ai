@@ -154,6 +154,8 @@ interface MessageListProps {
   reasons: FeedbackReason[];
   busy: boolean;
   onRegenerate: () => void;
+  /** Answer the last question again with this model, and stay on it. */
+  onHandoff: (tier: string) => void;
   onEdit: (text: string) => void;
   onRate: (messageId: string, payload: { rating: Rating; reasonCode: string | null; reason: string }) => Promise<void>;
   onOpenSettings: (section?: string) => void;
@@ -169,6 +171,7 @@ export default function MessageList({
   reasons,
   busy,
   onRegenerate,
+  onHandoff,
   onEdit,
   onRate,
   onOpenSettings,
@@ -308,6 +311,7 @@ export default function MessageList({
               unsaved={anonymous}
               latest={settled && m.id === tail?.id}
               onRegenerate={onRegenerate}
+              onHandoff={onHandoff}
               onEdit={onEdit}
               onRate={(payload) => onRate(m.id, payload)}
               onOpenSettings={onOpenSettings}

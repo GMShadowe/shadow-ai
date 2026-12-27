@@ -13,6 +13,7 @@ import type { FeedbackReason, Message as MessageT, Rating } from "@/types";
 import { touchedFiles } from "../lib/conversation";
 import ErrorAction from "./ErrorAction";
 import MessageActions from "./MessageActions";
+import HandoffCard from "./HandoffCard";
 import PermissionCard from "./PermissionCard";
 import RouteBadge from "./RouteBadge";
 import ThinkingIndicator from "./ThinkingIndicator";
@@ -119,6 +120,7 @@ interface MessageProps {
   canEdit?: boolean;
   busy?: boolean;
   onRegenerate: () => void;
+  onHandoff?: (tier: string) => void;
   onEdit: (text: string) => void;
   onRate?: (payload: { rating: Rating; reasonCode: string | null; reason: string }) => Promise<void>;
   onOpenSettings: (section?: string) => void;
@@ -137,6 +139,7 @@ export default function Message({
   canEdit = false,
   busy = false,
   onRegenerate,
+  onHandoff,
   onEdit,
   onRate,
   onOpenSettings,
@@ -359,6 +362,10 @@ export default function Message({
           </button>
           <span className="text-[12.5px] text-ink-faint">or reply with what to change</span>
         </div>
+      )}
+
+      {message.handoff && canRegenerate && onHandoff && (
+        <HandoffCard handoff={message.handoff} busy={busy} onHandoff={onHandoff} onSettings={onOpenSettings} />
       )}
 
       {!message.streaming && message.content && onRate && (

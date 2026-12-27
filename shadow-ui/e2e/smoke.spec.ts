@@ -128,7 +128,7 @@ test("a reply's file changes are shown, and undone", async ({ page }) => {
   );
   await page.route("**/api/files/info?*", (r) => r.fulfill({ json: { path: "a.py", name: "a.py", kind: "Python file", folder: false, files: 1, bytes: 9 } }));
   await page.route("**/api/messages/a1/changes", (r) =>
-    r.fulfill({ json: { undone: false, blocked: null, files: [{ path: "a.py", status: "edited", was: null, added: 1, removed: 1, lines: ["@@ -1 +1 @@", "-x = 1", "+x = 5"], cut: 0 }] } }),
+    r.fulfill({ json: { undone: false, blocked: null, total: 1, files: [{ path: "a.py", status: "edited", was: null, added: 1, removed: 1, lines: ["@@ -1 +1 @@", "-x = 1", "+x = 5"], cut: 0 }] } }),
   );
   await page.route("**/api/messages/a1/undo", (r) => r.fulfill({ json: { undone: ["a.py"] } }));
   await page.goto("/");
@@ -155,4 +155,45 @@ test("missed quiz questions come back on the empty screen", async ({ page }) => 
   await expect(card.getByText("Comes back in 3 days.")).toBeVisible();
   await card.getByRole("button", { name: "Done" }).click();
   await expect(card).toBeHidden();
+});
+
+test("a job too big for the model is handed to a stronger one", async ({ page }) => {
+  await fakeBrain(page);
+  const asked: unknown[] = [];
+  const to = { tier: "primal", label: "Primal", model: "gemma4:12b", installed: true, download_gb: 7.6, host: null };
+  await page.route("**/api/conversations", (r) => r.fulfill({ json: [{ id: "c1", title: "Shop app", updated_at: new Date().toISOString() }] }));
+  await page.route("**/api/conversations/c1", (r) =>
+    r.fulfill({ json: { id: "c1", title: "Shop app", running: false, messages: [
+      { id: "u1", role: "user", content: "build me a full shop app" },
+      { id: "a1", role: "assistant", content: "That's too big for me. Want me to start with the product page?", tools: [], handoff: { reason: "big", to } },
+    ] } }),
+  );
+  await page.route("**/api/chat/regenerate", (r) => {
+    asked.push(r.request().postDataJSON().model);
+    return r.fulfill({ status: 200, contentType: "text/event-stream", body: "" });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Shop app", exact: true }).first().click();
+
+  const card = page.getByRole("region", { name: "A stronger model" });
+  await card.getByRole("button", { name: "Try with Primal" }).click();
+  await expect.poll(() => asked).toEqual(["primal"]);
+});
+
+test("a command that deletes can't be always allowed", async ({ page }) => {
+  await fakeBrain(page);
+  const card = { kind: "permission", id: "p1", name: "run_command", args: { command: "rm -r photos" }, once: true, decision: null,
+    preview: "This deletes 214 files: photos. It can only change files inside your workspace. The workspace is copied first, so Undo can put its files back." };
+  await page.route("**/api/conversations", (r) => r.fulfill({ json: [{ id: "c1", title: "Tidy up", updated_at: new Date().toISOString() }] }));
+  await page.route("**/api/conversations/c1", (r) =>
+    r.fulfill({ json: { id: "c1", title: "Tidy up", running: false, messages: [
+      { id: "u1", role: "user", content: "delete the photos folder" }, { id: "a1", role: "assistant", content: "", tools: [card] },
+    ] } }),
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "Tidy up", exact: true }).first().click();
+
+  await expect(page.getByText("This deletes 214 files: photos.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Allow", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Always allow/ })).toBeHidden();
 });

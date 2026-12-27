@@ -151,7 +151,7 @@ export function useChatRunner({ active, options, setActiveId, setConversations, 
 
   /* Ask the same question again. The old reply goes, on screen and in
      chats.db, and the current model/effort pickers are what runs. */
-  async function regenerate() {
+  async function regenerate(model: string | null = options.model) {
     if (pendingId !== null || !active.messages) return;
     const convId = active.id;
     const previous = active.messages;
@@ -161,7 +161,7 @@ export function useChatRunner({ active, options, setActiveId, setConversations, 
     const cut = previous.slice(0, previous.indexOf(lastUser) + 1);
     const reply = placeholder(previous[previous.length - 1]?.skill ?? null);
     update(convId, (c) => ({ ...c, messages: [...cut, reply] }));
-    await run(convId, reply.id, (onEvent, signal) => regenerateReply(convId, options, onEvent, signal));
+    await run(convId, reply.id, (onEvent, signal) => regenerateReply(convId, { ...options, model }, onEvent, signal));
   }
 
   /* Fix the last question and answer it again. */
