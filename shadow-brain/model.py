@@ -254,7 +254,7 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
     honesty_checked = False
     planned = False
     plan_checked = False
-    checks = SelfCheck()
+    checks = SelfCheck(pages="try_page" in allowed)
     form_tries = form_check.TRIES if asked and not planning else 0
     try:
         rules = list(assistants.get_profile(aid).get("allowed_commands") or []) if aid is not None else []
@@ -332,7 +332,7 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                 messages.append({"role": "assistant", "content": content})
                 messages.append({"role": "user", "content": PLAN_NUDGE.format(left="; ".join(left))})
                 continue
-            due = checks.due() if content.strip() and steps_left and "run_command" in allowed else None
+            due = checks.due() if content.strip() and steps_left and {"run_command", "try_page"} & allowed else None
             if due:
                 print(f"[model] reply ends with code that is {due}, asking to check it")
                 yield {"type": "tool_start", "name": "self_check", "args": {}}
@@ -362,7 +362,7 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                 continue
             if content.strip():
                 messages.append({"role": "assistant", "content": content})
-                yield {"type": "final", "text": content, **({"stuck": True} if checks.state == "failed" else {})}
+                yield {"type": "final", "text": content, **({"stuck": True} if checks.stuck else {})}
                 return
             if not nudged:
                 nudged = True
@@ -491,4 +491,4 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                    "today": usage.today_total(provider["tier"]),
                    "endpoint": provider["tier"],
                    "host": provider.get("host", "")}
-    yield {"type": "final", "text": content, **({"stuck": True} if checks.state == "failed" else {})}
+    yield {"type": "final", "text": content, **({"stuck": True} if checks.stuck else {})}

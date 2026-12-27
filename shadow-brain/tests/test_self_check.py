@@ -99,3 +99,15 @@ def test_which_commands_test_code(command, tests):
 def test_a_server_left_running_counts_as_run():
     assert self_check.outcome("Started in the background (pid 41), listening on 8000.") is None
     assert self_check.outcome("Error: command timed out after 60 seconds") == "failed"
+
+
+def test_a_fix_nobody_saw_work_is_still_stuck():
+    checks = self_check.SelfCheck()
+    wrote = ("write_file", {"path": "a.py"}, "Wrote 5 characters to a.py.")
+    checks.saw(*wrote)
+    assert not checks.stuck
+    checks.saw("run_command", {"command": "python3 a.py"}, "boom\n[exit code 1]")
+    checks.saw(*wrote)
+    assert checks.stuck
+    checks.saw("run_command", {"command": "python3 a.py"}, "1\n[exit code 0]")
+    assert not checks.stuck
