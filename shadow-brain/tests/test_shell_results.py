@@ -25,7 +25,6 @@ def test_a_failure_says_to_fix_it():
 
 
 def test_a_blocked_command_names_the_way_around():
-    assert "delete_dir" in shell.run_command("rm -rf build")
     assert "run it themselves" in shell.run_command("sudo ls")
 
 

@@ -78,7 +78,7 @@ def describe(command=None, background=None, session: dict | None = None) -> str:
 
 
 DELETES_RE = re.compile(
-    r"(?:^|[\s;&|(/`])(?:rm|rmdir|unlink|shred|truncate|del|erase|rd)\s|\s-delete\b|\bgit\b.*\s(?:clean|restore|reset\s.*--hard|checkout\s.*--(?:\s|$))"
+    r"(?:^|[\s;&|(/`])(?:rm|unlink|shred|truncate|del|erase|rd)\s|\s-delete\b|\bgit\b.*\s(?:clean|restore|reset\s.*--hard|checkout\s.*--(?:\s|$))"
     r"|\brmtree\b|\bos\.(?:remove|unlink|rmdir)\b|\.unlink\(|\b(?:rm|unlink|rmdir)Sync\b|--delete\b", re.I)
 
 
@@ -88,10 +88,9 @@ def deletes(command: str) -> bool:
     return bool(DELETES_RE.search(str(command or "")))
 
 
-def _at_stake(command: str, cwd: str) -> str:
-    if not deletes(command):
-        return ""
-    found: dict[str, int] = {}
+def _rm_targets(command: str, cwd: str) -> list[str]:
+    """What an rm in this command names, wildcards filled in, following any cd before it."""
+    out = []
     for piece in re.split(r"&&|\|\||[;|\n]", command):
         try:
             words = shlex.split(piece)
@@ -99,10 +98,22 @@ def _at_stake(command: str, cwd: str) -> str:
             continue
         if len(words) == 2 and words[0] == "cd":
             cwd = os.path.join(cwd, os.path.expanduser(words[1]))
-        elif words and os.path.basename(words[0]) in {"rm", "rmdir", "unlink"}:
+        elif words and os.path.basename(words[0]) in {"rm", "unlink"}:
             for word in (w for w in words[1:] if not w.startswith("-")):
-                for path in glob.glob(os.path.join(cwd, os.path.expanduser(word))):
-                    found[path] = sum(len(names) for _, _, names in os.walk(path)) if os.path.isdir(path) else 1
+                out += glob.glob(os.path.join(cwd, os.path.expanduser(os.path.expandvars(word))))
+    return out
+
+
+def _wipes_everything(command: str, cwd: str) -> bool:
+    root = os.path.realpath(get_workspace())
+    return any((root + os.sep).startswith(os.path.realpath(p).rstrip(os.sep) + os.sep) for p in _rm_targets(command, cwd))
+
+
+def _at_stake(command: str, cwd: str) -> str:
+    if not deletes(command):
+        return ""
+    found = {p: sum(len(names) for _, _, names in os.walk(p)) if os.path.isdir(p) else 1
+             for p in _rm_targets(command, cwd) if _inside_workspace(p)}
     if not found:
         return "This deletes or throws away files."
     count = sum(found.values())
@@ -118,15 +129,14 @@ def _keeps_running(command, background) -> str:
 
 
 DENYLIST = [
-    "rm -rf", "rm -r /", "sudo", "mkfs", "dd if=", ":(){",
+    "sudo", "mkfs", "dd if=", ":(){",
     "shutdown", "reboot", "> /dev/disk", "> /dev/sd", "chmod -r 777 /",
 ]
 
 
 # What to do instead, so a blocked command is a turn and not a dead end.
+TRASH_INSTEAD = "To delete a folder use the delete_dir tool, and delete_file for a file: those go to the Trash."
 INSTEAD = {
-    "rm -rf": "To delete a folder use the delete_dir tool, and delete_file for a file.",
-    "rm -r /": "To delete a folder use the delete_dir tool, and delete_file for a file.",
     "sudo": ("Shadow never runs anything as administrator. Give the user the command so they can "
              "run it themselves if they want to."),
 }
@@ -235,7 +245,11 @@ def run_command(command: str, background=False, session: dict | None = None) -> 
         return OFFLINE_BLOCKED
 
     cwd = session_cwd(session)
+    if _wipes_everything(command, cwd):
+        return "Blocked: that would delete the whole workspace folder or more. " + TRASH_INSTEAD
     copy = None if is_read_only(command, cwd) else undo_copy.UndoCopy()
+    if deletes(command) and (copy and copy.failed or not _can_sandbox()):
+        return f"Blocked: Shadow can't make sure this only deletes what was meant, or put it back. {TRASH_INSTEAD}"
     result = _run(command, trailing or _truthy(background), cwd, session)
     if copy and not copy.failed:
         copy.trash_deleted()

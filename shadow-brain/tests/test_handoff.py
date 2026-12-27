@@ -31,7 +31,7 @@ def models(monkeypatch, *installed, ram=17.2):
     monkeypatch.setattr(handoff, "_machine", lambda: {"os": "macOS 26", "machine": "arm64", "ram_total_gb": ram, "gpu": None})
 
 
-def test_a_big_build_is_handed_on_and_asked_again_it_is_started(client, monkeypatch, judged):
+def test_a_big_build_is_handed_on_and_then_built_a_piece_at_a_time(client, monkeypatch, judged):
     from memory.short_term import ShortTermMemory
     judged["kind"] = "bigbuild"
     models(monkeypatch, "qwen3.5:4b", "gemma4:12b", ram=25.8)
@@ -39,8 +39,9 @@ def test_a_big_build_is_handed_on_and_asked_again_it_is_started(client, monkeypa
     fake, done = turn(monkeypatch, BIG, "Too big for me.", memory=memory)
     assert done["handoff"]["reason"] == "big" and done["handoff"]["to"]["tier"] == "primal"
     assert "write_file" not in fake.tools[0] and "builds nothing" in system_text(fake.seen[0])
-    fake, done = turn(monkeypatch, "just build it yourself", "Ok.", memory=memory)
+    fake, done = turn(monkeypatch, "ok start with that", "Ok.", memory=memory)
     assert "write_file" in fake.tools[0] and not done["handoff"]
+    assert "plan" not in fake.tools[0] and "only the next piece" in system_text(fake.seen[0])
 
 
 def test_a_stronger_model_builds_it(client, monkeypatch, judged):

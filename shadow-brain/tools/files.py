@@ -396,4 +396,4 @@ def delete_dir(path: str) -> str:
     except OSError as e:
         copy.settle()
         return f"Error: couldn't move '{path}' to the Trash, so it was left alone: {e}"
-    return f"Deleted the folder {path} and everything in it. It is in the Trash.{copy.settle()}"
+    return f"Deleted the folder {path} and everything in it. It is in the Trash, and Undo under your reply brings it back.{copy.settle()}"

@@ -126,3 +126,19 @@ def test_a_delete_asks_even_when_commands_are_on(client, ws, monkeypatch):
     events = list(model.stream_model([{"role": "user", "content": "tidy up"}], ["run_command"], ask_tools=[]))
     asked = next(e for e in events if e["type"] == "permission")
     assert asked["once"] and (ws / "a.txt").exists()
+
+
+@pytest.mark.parametrize("target, refused", [("{ws}", True), ("{ws}/..", True), (".", True), ("app", False), ("{ws}/app", False)])
+def test_removing_the_whole_workspace_is_recognised(ws, target, refused):
+    """Only the decision is tested. The command is never run: a bug here must not delete anything."""
+    (ws / "app").mkdir()
+    assert shell._wipes_everything("rm -r " + target.format(ws=ws), str(ws)) is refused
+
+
+def test_a_delete_that_cant_be_put_back_is_refused(ws, monkeypatch):
+    (ws / "a.txt").write_text("one")
+    monkeypatch.setattr(undo_copy, "problem", lambda seen=None: "it is too big")
+    assert "delete_file" in shell.run_command("rm a.txt")
+    monkeypatch.setattr(shell, "_can_sandbox", lambda: False)
+    assert "delete_file" in shell.run_command("rm a.txt")
+    assert (ws / "a.txt").exists()
