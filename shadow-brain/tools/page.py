@@ -60,7 +60,8 @@ def _shows(wanted: str, step: dict, first: list[str]) -> bool:
     if answer is not None:
         return any(math.isclose(float(n), answer, rel_tol=1e-6, abs_tol=1e-9) for n in NUMBER.findall(_plain(step["reads"])))
     before = r"(?<![\w.\-−])" if want[:1].isdigit() else r"(?<!\w)"
-    if re.search(before + re.escape(want) + r"(?!\w|[.]\d)", _plain(step["reads"])):
+    # A page often keeps "7" and "days" in separate boxes, which a person still reads as "7 days".
+    if any(re.search(before + re.escape(want) + r"(?!\w|[.]\d)", _plain(reads)) for reads in (step["reads"], step["reads"].replace("|", " "))):
         return True
     # A label only counts if it is new: a calculator always has a 5 on a button.
     return want in {_plain(b) for b in step["labels"]} - {_plain(b) for b in first}

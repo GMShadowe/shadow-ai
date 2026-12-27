@@ -35,7 +35,7 @@ def step(reads, labels=()):
 @pytest.mark.parametrize("wanted, reads, good", [
     ("83", "78 + | 83", True), ("83", "783", False), ("83", "83.5", False), ("5", "-5", False), ("20810", "20,810", True),
     ("78 + 5", "83", True), ("78 + 5", "78 + 5 | 785", False), ("5 − 7", "−2", True), ("1 / 3", "0.3333333333333333", True), ("78 + 5", "125", False),
-    ("2026-01-02", "2026-01-02", True), ("Total: 3", "total: 3 items", True), ("-5", "-5", True),
+    ("7 days", "7 | Days | 20 | Hours", True), ("8 days", "7 | Days", False), ("2026-01-02", "2026-01-02", True), ("Total: 3", "total: 3 items", True), ("-5", "-5", True),
 ])
 def test_see_matches_the_whole_value(wanted, reads, good):
     assert page._shows(wanted, step(reads), []) is good
