@@ -361,13 +361,28 @@ def delete_file(path: str) -> str:
     full = _safe_path(path)
     if not os.path.isfile(full):
         return f"Error: '{path}' is not a file that exists."
+    from tools.undo_copy import trash
     note = _backup(full)
-    os.remove(full)
+    try:
+        trash(full)
+    except OSError as e:
+        print(f"[files] the Trash didn't take {path}: {e}")
+        if "was kept in" not in note:
+            return f"Error: couldn't move '{path}' to the Trash ({e}) and no backup could be made, so it was left alone."
+        os.remove(full)
     return f"Deleted {path}.{note}"
 
 
+def describe_delete_dir(path: str = "") -> str:
+    full = _safe_path(path)
+    if not os.path.isdir(full):
+        return "There is no such folder, so nothing would be deleted."
+    count = sum(len(names) for _, _, names in os.walk(full))
+    return f"Moves the folder and the {count:,} {'file' if count == 1 else 'files'} in it to the Trash."
+
+
 def delete_dir(path: str) -> str:
-    import shutil
+    from tools.undo_copy import UndoCopy, trash
     full = _safe_path(path)
     if full == get_workspace():
         return "Error: refusing to delete the whole workspace folder."
@@ -375,8 +390,10 @@ def delete_dir(path: str) -> str:
         return f"Error: '{path}' is not a folder that exists."
     if _inside(os.path.realpath(DATA_DIR), full):
         return f"Error: '{path}' holds Shadow's own data folder, so it can't be deleted from here."
+    copy = UndoCopy(full)
     try:
-        shutil.rmtree(full)
+        trash(full)
     except OSError as e:
-        return f"Error: couldn't delete '{path}': {e}"
-    return f"Deleted the folder {path} and everything in it."
+        copy.settle()
+        return f"Error: couldn't move '{path}' to the Trash, so it was left alone: {e}"
+    return f"Deleted the folder {path} and everything in it. It is in the Trash.{copy.settle()}"
