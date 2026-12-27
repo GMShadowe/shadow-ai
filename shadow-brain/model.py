@@ -47,11 +47,13 @@ EMPTY_NUDGE = (
 # A reply that says it did something, in a turn where no tool ran. Small
 # models write "I've created the file" without calling write_file; the
 # nudge makes them either do it or say they didn't (CLAUDE.md, Honesty).
-_DID = (r"created|wrote|written|saved|made|deleted|removed|moved|renamed|ran|run|executed|opened|"
+# "I made you feel worse" and "I made a mistake" are not work done.
+_DID = (r"created|wrote|written|saved|made(?! (?:you|me|it (?:sound|seem|feel|worse)|that sound|things|(?:a|an|the|that|this) (?:\w+ )?(?:mistake|error|assumption|mess)))|deleted|removed|moved|renamed|ran|executed|opened|"
         r"installed|updated|edited|fixed|killed|stopped|searched|checked|looked up|fetched|downloaded|"
         r"sent|emailed|ordered|booked|placed|submitted|posted|started|launched|tested")
 CLAIMED_ACTION = re.compile(
     rf"\bI(?:['’]ve| have)? (?:just |already |now )?(?:{_DID})\b"
+    r"|\bI(?:['’]ve| have) (?:just |already |now )?run\b"
     r"|\bI(?:['’]ve| have)? (?:just |already )?found(?! it\b| that\b| this\b)"
     r"|\b(?:has|have) been (?:created|saved|written|deleted|removed|moved|renamed|updated|opened|"
     r"sent|placed|booked|ordered|submitted|emailed)\b"
@@ -348,7 +350,8 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                 messages.append({"role": "user", "content": form_check.NUDGE.format(problems="; ".join(wrong))})
                 continue
             can_act = bool(allowed - NOT_ACTION_TOOLS)
-            if content.strip() and can_act and not planning and not honesty_checked and promises_action(content):
+            # A long answer that says "let me write that out" and does isn't a promise left hanging.
+            if content.strip() and can_act and not planning and not honesty_checked and len(content) < 600 and promises_action(content):
                 honesty_checked = True
                 print(f"[model] reply promises an action and stops, asking again: {content[:120]!r}")
                 yield {"type": "tool_start", "name": "honesty_check", "args": {}}
