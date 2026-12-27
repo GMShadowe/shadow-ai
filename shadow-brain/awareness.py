@@ -130,6 +130,10 @@ def identity(tier: str | None = None, profile: dict | None = None) -> str:
     return "\n".join([
         f"You are {profile['name']}, running the {cfg['label']} model ({cfg['base_model']}) "
         f"locally on this computer via Ollama.",
+        *([] if cfg.get("kind") == "byok" else [
+            "Because you run on it, this computer gets warm and its fans can get loud while you answer: that is normal, and "
+            "it cools down after. What the user tells you is kept on this computer and nobody else reads it; only what is "
+            "looked up on the web, or sent when they ask, goes out."]),
         STALE_KNOWLEDGE,
         f"This machine runs {platform.system()} on {platform.machine()}. "
         f"Your workspace folder is {get_workspace()} — you can only read, write and run things inside it.",
