@@ -28,6 +28,7 @@ QUIET_SECONDS = 45
 MIN_USER_WORDS = 8
 MAX_TRANSCRIPT = 6000
 MAX_SUMMARY = 400
+MAX_JUST_SAID = 700
 
 PROMPT = """Below is a conversation between a user and their assistant. Write at most
 three short sentences for the assistant to read at the start of the user's
@@ -73,7 +74,23 @@ def _save(aid: str, items: list[dict]) -> None:
 def for_chat(aid: str, cid: str | None) -> list[dict]:
     if not enabled(aid):
         return []
-    return [i for i in load(aid) if i["chat"] != cid][:KEEP]
+    waiting = [i for i in (_not_yet(c, aid) for c in _waiting_chats(aid) if c != cid) if i]
+    fresh = {i["chat"] for i in waiting}
+    return (waiting + [i for i in load(aid) if i["chat"] != cid and i["chat"] not in fresh])[:KEEP]
+
+
+def _waiting_chats(aid: str) -> list[str]:
+    with _lock:
+        return [c for a, c in reversed(_timers) if a == aid]
+
+
+def _not_yet(cid: str, aid: str) -> dict | None:
+    """A chat left a moment ago has no summary yet, so its last words stand in for one."""
+    title, messages = _history(cid, aid)
+    said = [" ".join(m["content"].split()) for m in messages if m["role"] == "user"]
+    if sum(len(s.split()) for s in said) < MIN_USER_WORDS:
+        return None
+    return {"chat": cid, "title": title, "summary": f"The user said: {' / '.join(said)}"[:MAX_JUST_SAID]}
 
 
 def prompt_block(items: list[dict]) -> str:
@@ -81,7 +98,8 @@ def prompt_block(items: list[dict]) -> str:
         return ""
     lines = "\n".join(f"- {i['title']}: {i['summary']}" for i in items)
     return ("Your last chats with the user, most recent first (background: bring them up only if this "
-            f"chat is about them, or the user says \"carry on\" or \"like before\"):\n{lines}")
+            f"chat is about them, or the user says \"carry on\" or \"like before\"). A name in them is someone the user "
+            f"talked about, never the user's own name:\n{lines}")
 
 
 def forget(aid: str) -> None:

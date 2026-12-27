@@ -24,6 +24,22 @@ def remember(text: str, tier: str | None, aid: str) -> Future:
     return _worker.submit(_save_asked, text, tier, aid)
 
 
+def name(name: str, tier: str | None, aid: str) -> Future:
+    """Saved the moment they say it, with auto-memory off too: an assistant that
+    has to be told to remember a name called the user by a friend's."""
+    fact = extract.Fact(f"The user's name is {name}")
+    fact.core = True
+    return _worker.submit(_save_name, fact, tier, aid)
+
+
+def _save_name(fact: str, tier: str | None, aid: str) -> None:
+    try:
+        if _save(fact, "asked", tier, aid):
+            print("[memory] saved the user's name")
+    except Exception as e:
+        print(f"[memory] couldn't save the user's name: {e}")
+
+
 def later(text: str, tier: str | None, aid: str, quiet: float | None = None) -> None:
     global _timer
     with _lock:

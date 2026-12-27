@@ -26,6 +26,8 @@ EFFORT_STEPS = {"low": 10, "medium": 20, "high": 40, "extra": 60, "ultra": 100}
 PAID_STEPS = {"low": 3, "medium": 8, "high": 20, "extra": 20, "ultra": 32}
 # Tokens a model may think for before each step; an effort not here doesn't think.
 THINK_TOKENS = {"high": 2000, "extra": 4000, "ultra": 6000}
+# Sums, dates and study questions are thought about at medium too.
+CARE_TOKENS = 700
 
 
 def normalize_tier(name: str | None) -> str | None:

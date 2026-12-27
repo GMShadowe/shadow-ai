@@ -18,7 +18,7 @@ from memory.short_term import ShortTermMemory
 from memory import chat_notes, long_term, recent, saver
 from tools.registry import SESSION_KEY, call_tool, get_schemas
 from tools.web import AUTO_READ_TRIES, failed_page, readable_urls
-from config import load_tier_config, max_steps, EFFORT_STEPS, THINK_TOKENS, default_effort, get_workspace
+from config import load_tier_config, max_steps, EFFORT_STEPS, THINK_TOKENS, CARE_TOKENS, default_effort, get_workspace
 from assistants import active_id, get_profile
 from tools.state import MAC_ONLY_TOOLS, PRIVATE_TOOLS, OUTBOUND_TOOLS, UNTRUSTED_TOOLS, offline, tool_state
 from settings import get_settings
@@ -31,6 +31,7 @@ import selection
 import skills
 import storage
 import study
+import talk
 from tools import people, screen, tables
 from tools.attachments import first_look
 from awareness import identity, turn_facts
@@ -79,7 +80,11 @@ VISION_RULES = (
 )
 
 TONES = {
-    "friendly": "Be warm, friendly and direct.",
+    "friendly": (
+        "Be warm and direct, like a smart friend texting back. Small talk gets one or two short sentences. Answer what was "
+        "said, in plain words, and stop there: no recap, no list of what you can do, no offer or question at the end just to "
+        "keep the chat going. Match the moment: a goodnight gets a goodnight, a joke request gets an actual joke. If the "
+        "user is wrong, say so kindly instead of agreeing."),
     "professional": "Be calm, precise and professional.",
     "casual": "Be relaxed and casual, like texting a friend.",
     "dry": f"{ANTI_SLOP}\n\n{FORMAT_RULE}",
@@ -354,7 +359,8 @@ def stable_prompt(tier=None, profile=None, recent_chats: list[dict] | None = Non
     if anonymous:
         prompt += "\n\n" + ANONYMOUS_NOTE
     if core:
-        prompt += ("\n\nWhat you always know about the user (background, as above):\n"
+        prompt += ("\n\nWhat you always know about the user (background, as above, except how they like replies: "
+                   "that applies to every reply):\n"
                    + "\n".join(f"- {m}" for m in core))
     if recent_chats:
         prompt += "\n\n" + recent.prompt_block(recent_chats)
@@ -696,6 +702,17 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     # needs the other, so they run side by side.
     recalled = _BACKGROUND.submit(lambda: [] if anonymous else recall(user_input, aid))
     decision = classify_detailed(user_input, previous, bool(images))
+    # What someone shares about their life is not a search or a coding job, whatever the router guessed (#5).
+    low = talk.sounds_low(user_input)
+    shares = low or talk.shares_feelings(user_input) and "explicit" not in decision["method"]
+    if shares:
+        decision["adapters"] = []
+    after_low = talk.carried(memory.session, "low", low, talk.CARRY_TURNS + 1)
+    personal = talk.carried(memory.session, "feelings", shares, talk.FEELING_TURNS)
+    hard = not shares and (talk.needs_care(user_input) or bool({"calculate", "date_math"} & set(display_tools(user_input, bool(images)))))
+    careful = not shares and talk.carried(memory.session, "careful", hard, talk.CARRY_TURNS) and (
+        hard or len(user_input.split()) > 3)
+    personal = shares or personal and not decision["adapters"] and not careful
     if attachments:
         decision = with_files(decision, user_input)
     # Mailing someone saved by name ("can you mail vihaan about friday"): only
@@ -717,7 +734,13 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
         print(f"[tools] kept from earlier in this chat: {', '.join(a['name'] for a in sticky)}")
     allowed, ask, blocked = split_tools(adapters + sticky, profile)
     add_skill_tools(allowed, ask, blocked, skill, profile)
-    display = add_display_tools(allowed, blocked, display_tools(user_input, bool(images)), profile, ask)
+    wanted = display_tools(user_input, bool(images))
+    if careful and "calculate" not in wanted and memory.session.get("sums"):
+        wanted.append("calculate")
+    if low:
+        wanted = []
+    memory.session["sums"] = careful and "calculate" in wanted
+    display = add_display_tools(allowed, blocked, wanted, profile, ask)
     composing = writes_mail(user_input) and "mail_send" in allowed + ask
     if composing:
         allowed = [t for t in allowed if t not in MAIL_READING]
@@ -865,6 +888,12 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
         turn_note += "\n\n" + EXACT_FORM_NOTE
     if shot:
         turn_note += "\n\n" + SCREEN_NOTE
+    if low:
+        turn_note += "\n\n" + talk.LOW_NOTE
+    elif personal:
+        turn_note += "\n\n" + talk.FEELING_NOTE + ("\n\n" + talk.AFTER_LOW_NOTE if after_low else "")
+    elif careful:
+        turn_note += "\n\n" + talk.CARE_NOTE
     if voice:
         turn_note += "\n\n" + VOICE_NOTE
     if plan_first:
@@ -903,7 +932,8 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     # A picture request is its own lookup; searching the text first only adds a wait.
     auto_search = (wants_research and "web_search" not in ask and not images
                    and "show_images" not in display and not studied)
-    is_follow_up = previous is not None and (len(user_input.split()) < 4 or thin_request(user_input))
+    leans = previous is not None and talk.leans_on_chat(user_input)
+    is_follow_up = leans or previous is not None and (len(user_input.split()) < 4 or thin_request(user_input))
 
     # Never in the system prompt: web text there would carry the authority of the rules.
     search_messages: list[dict] = []
@@ -958,6 +988,8 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
             "and what came back, then search again with better words or read another result with fetch_url. "
             "Don't run the same search again."
         )
+    elif wants_research and leans and not studied:
+        turn_note += "\n\n" + talk.LEANS_NOTE
     elif wants_research and is_follow_up and not studied:
         turn_note += (
             "\n\nThe user's message is a short follow-up. Use the conversation to work out "
@@ -1002,12 +1034,12 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
         yield {"type": "status", "text": "Loading the model"}
     if tier_cfg.get("kind") != "byok":
         memory.session["last_request"] = {"model": tier_cfg["base_model"], "stable": stable, "tools": list(allowed)}
-    think = THINK_TOKENS.get(effort, 0) if not paid else 0
+    think = THINK_TOKENS.get(effort, CARE_TOKENS if (hard or memory.session["sums"]) and effort == "medium" and not voice else 0) if not paid else 0
     if think and not providers.can_think(tier_cfg["base_model"]):
         think = 0
     timing.model_start()
     for event in stream_model(working, allowed or None, steps,
-                              merge_temperature(adapters), tier_cfg["base_model"], ask,
+                              talk.STEADY if personal or low or careful else merge_temperature(adapters), tier_cfg["base_model"], ask,
                               tier_cfg if tier_cfg.get("custom") else None, aid,
                               question=user_message, session=memory.session, planning=plan_first,
                               think_tokens=think, asked=user_input if keeps_form else ""):
@@ -1038,6 +1070,8 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
         recent.later(memory.session.get("chat"), aid, tier)
         if is_remember(user_input):
             saver.remember(user_input, tier, aid)
+        elif name := talk.introduces(user_input):
+            saver.name(name, tier, aid)
         elif profile.get("auto_memory"):
             saver.later(user_input, tier, aid)
 
