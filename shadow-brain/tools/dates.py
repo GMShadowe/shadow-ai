@@ -18,6 +18,12 @@ def read_date(text, today: date | None = None) -> date:
     words = str(text or "").strip().lower().rstrip(".")
     if words in ("", "today", "now"):
         return today
+    # "2027-12-31" is what the 4B sent for this year's New Year's Eve.
+    named = re.fullmatch(r"(?:this |the |next )?(new year'?s? eve|new year'?s?(?: day)?|christmas(?: eve| day)?)", words)
+    if named:
+        month, day = (12, 31) if "year" in named[1] and "eve" in named[1] else (1, 1) if "year" in named[1] else (12, 24 if "eve" in named[1] else 25)
+        this_year = date(today.year, month, day)
+        return this_year if this_year >= today else date(today.year + 1, month, day)
     if words in ("tomorrow", "yesterday"):
         return today + timedelta(days=1 if words == "tomorrow" else -1)
     past = re.match(r"(?:last|past)\s+", words)

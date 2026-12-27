@@ -254,6 +254,20 @@ def _missed(table: Table, do: str, used: set[int], question: str) -> tuple[list[
     return conditions, instead
 
 
+def _ranks(table: Table, question: str) -> str | None:
+    """The column to group by for "who spent the most": the 4B summed one person and named them."""
+    said = _plain(question)
+    if not re.search(r"\b(?:who|which|what)\b.{0,40}\b(?:most|least|highest|lowest|biggest|smallest|more|less)\b", said):
+        return None
+    for i, name in enumerate(table.header):
+        plain = _plain(name)
+        if table.dates(i) is None and re.search(rf"\b(?:which|what) {re.escape(plain)}\b", said):
+            return name
+        if re.search(r"\bwho\b", said) and re.search(r"\b(?:who|name|person|member|people|friend|payer|paid by|employee|customer|student)\b", plain):
+            return name
+    return None
+
+
 def _period(value: str, column: str):
     """(first day, last day) of a day, month or year, or a month's number when it has no year."""
     text = _plain(value).replace(",", "")
@@ -418,6 +432,12 @@ def _answer(table: Table, do: str, column: str, where, group_by: str, session: d
         used = {c for c, _, _ in conditions} | grouped_by | {at}
         missed, instead = _missed(table, do, used, (session or {}).get("asked", ""))
         call = f"{do} {column} {sorted(conditions)} {group_by}"
+        ranked = _ranks(table, (session or {}).get("asked", "")) if do == "sum" and not group_by else None
+        if ranked and session.get("table_ranked") != session["asked"]:
+            session["table_ranked"] = session["asked"]
+            table.notes.append(f"The user also asked which {ranked} has the most or least. This total doesn't say: before you "
+                               f"answer, call table_query with do = sum, column = {column}, group_by = {ranked}. Never judge it "
+                               "from the rows you read.")
         # Held back once: the same call again means the model stands by it.
         # A list may well be meant to be wider than what was asked; a list to add up by eye never is.
         if (instead or missed and do != "list") and session.get("table_held") != (session["asked"], call):

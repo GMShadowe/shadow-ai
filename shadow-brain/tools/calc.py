@@ -130,6 +130,8 @@ def _tidy(text: str) -> str:
     if UNCLEAR_PERCENT.search(text):
         raise NotArithmetic("adding or taking off a percentage has two meanings; write 20% off 550 as 550 * (1 - 0.20)")
     text = PERCENT.sub(r"(\1/100)", text)
+    # "food = 2840 / 3, cab = 500 / 4" on one line is two workings.
+    text = re.sub(r"[,;]\s*(?=[A-Za-z_]\w*\s*=(?!=))", "\n", text)
     return "\n".join(line.strip().rstrip("= ") for line in text.splitlines()).strip()
 
 

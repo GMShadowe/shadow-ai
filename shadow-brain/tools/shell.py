@@ -252,6 +252,10 @@ def failure_hint(command: str, stderr: str, code: int) -> str:
                     "instead of typing it into run_command.")
         return (f"{name} isn't installed on this computer. Don't ask the user to install it: "
                 f"try another command that does the same job. {platform_note()}")
+    if "EOFError" in stderr or "ERR_USE_AFTER_CLOSE" in stderr:
+        return ("The program is waiting for someone to type, which can't happen here. That isn't a bug in it: test it by "
+                "sending every answer, one per line, like: printf '1\\nwater\\n5\\n' | python3 app.py - try each menu "
+                "option, and read what it prints for each.")
     return ("The command failed. Read the error above, then fix the cause and run it again, "
             "or try a different way. Don't stop at reporting the error if you can fix it.")
 
