@@ -200,7 +200,9 @@ export interface FileChange {
   cut: number;
 }
 export interface ReplyChanges {
+  /** The first 200; `total` counts them all. */
   files: FileChange[];
+  total: number;
   undone: boolean;
   /** Why it can't be undone, or null when it can. */
   blocked: string | null;

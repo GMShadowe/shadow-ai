@@ -1651,7 +1651,7 @@ class _Partial:
             self.text = ""
             self.tools.append({"kind": "permission", "id": event["id"], "name": event["name"],
                                "args": event["args"], "preview": event.get("preview"),
-                               "rule": event.get("rule"),
+                               "rule": event.get("rule"), "once": event.get("once", False),
                                "decision": None})
         elif kind == "permission_result":
             for t in self.tools:

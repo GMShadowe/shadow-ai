@@ -97,7 +97,7 @@ export default function FileChanges({ message, busy }: { message: Message; busy?
         <section aria-label="File changes" className="animate-rise overflow-hidden rounded-2xl border border-line bg-panel">
           <header className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 pl-4 pr-2">
             <h3 className="flex-1 text-[13px] font-medium text-ink">
-              {files.length ? `${files.length} ${files.length === 1 ? "file" : "files"} changed` : "File changes"}
+              {changes?.total ? `${changes.total} ${changes.total === 1 ? "file" : "files"} changed` : "File changes"}
             </h3>
             {files.length > 0 && !changes?.blocked && (
               <button
@@ -116,10 +116,13 @@ export default function FileChanges({ message, busy }: { message: Message; busy?
             )}
           </header>
           {files.length > 0 && (
-            <ul className="divide-y divide-line border-t border-line">
+            <ul className="max-h-96 divide-y divide-line overflow-y-auto border-t border-line">
               {files.map((f) => (
                 <Row key={`${f.status}:${f.path}`} file={f} />
               ))}
+              {changes && changes.total > files.length && (
+                <li className="px-4 py-2 text-[12px] text-ink-muted">and {changes.total - files.length} more</li>
+              )}
             </ul>
           )}
         </section>

@@ -81,6 +81,10 @@ def data_dir(tmp_path, monkeypatch):
 
     monkeypatch.setattr(screen, "_windows", no_screen)
     monkeypatch.setattr(screen, "_grab", no_screen)
+    from tools import undo_copy
+    bin_dir = tmp_path / "Trash"
+    bin_dir.mkdir()
+    monkeypatch.setattr(undo_copy, "trash", lambda full: os.rename(full, bin_dir / os.path.basename(full)))
     return data
 
 

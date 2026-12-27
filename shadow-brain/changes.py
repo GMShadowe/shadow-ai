@@ -1,21 +1,23 @@
 """What one reply did to the workspace's files, and putting it back.
 
 Nothing extra is recorded: a reply is saved with its tool calls, and the result
-of each one that replaced a file names the backup it made. Only the file tools
-are covered; what a shell command changed can't be known from here."""
+of each one that replaced a file names the backup it made. A shell command's
+result names the undo copy taken before it, which holds its list of files."""
 import difflib
 import os
 import re
+import shutil
 from datetime import datetime
 
 from config import get_workspace
-from tools import documents, files
+from tools import documents, files, undo_copy
 
 BACKUP_RE = re.compile(r"The previous version was kept in Shadow's backups as ([^/\\]+)\.\Z")
 EDITED_RE = re.compile(r"Edited (.+): replaced \d+ occurrences?\.")
 DONE = {"write_file": "Wrote ", "edit_file": "Edited ", "move_file": "Moved ", "delete_file": "Deleted ",
         "delete_dir": "Deleted "}
 CREATED, SAME, LOST = "created", "same", "lost"
+MAX_ROWS = 200
 MAX_DIFF_LINES = 400
 MAX_DIFF_BYTES = 400_000
 
@@ -43,6 +45,8 @@ def each(call: dict) -> list[dict]:
     if call.get("name") == "replace_everywhere":
         return [{"name": "edit_file", "args": {"path": found[1]}, "result": line} for line in lines
                 if (found := EDITED_RE.match(line))]
+    if call.get("name") in {"run_command", "delete_dir"}:
+        return undo_copy.calls(str(call.get("result") or "")) or [call]
     return [call]
 
 
@@ -102,7 +106,7 @@ def _net(tools: list[dict]) -> tuple[dict, dict]:
 
 
 def _backup_path(name: str) -> str:
-    return os.path.join(files.BACKUP_DIR, os.path.basename(name))
+    return undo_copy.ref_path(name) or os.path.join(files.BACKUP_DIR, os.path.basename(name))
 
 
 def _text(full: str) -> str | None:
@@ -151,7 +155,7 @@ def _blocked(message: dict, there: dict, gone: dict) -> str | None:
         if before == LOST:
             return f"Shadow has no copy of what '{path}' was before, so this can't be undone."
         if before not in (CREATED, SAME) and not os.path.isfile(_backup_path(before)):
-            return f"The older version of '{path}' isn't in Shadow's backups any more. Only the newest {files.MAX_BACKUPS} are kept."
+            return f"The older version of '{path}' isn't in Shadow's backups any more. Only the newest are kept."
     for path, (origin, _) in there.items():
         full = files._safe_path(path)
         if not os.path.exists(full):
@@ -180,9 +184,10 @@ def _read(message: dict) -> tuple[dict, dict]:
 def of(message: dict) -> dict:
     there, gone = _read(message)
     undone = bool(message["meta"].get("undone"))
-    rows = [] if undone else ([_entry(p, *was, False) for p, was in there.items()]
-                              + [_entry(p, *was, True) for p, was in gone.items()])
-    return {"files": rows, "undone": undone, "blocked": _blocked(message, there, gone)}
+    # git's own files are put back with the rest, but aren't worth a row each.
+    changed = [] if undone else [(p, *was, False) for p, was in there.items()] + [(p, *was, True) for p, was in gone.items()]
+    changed = [c for c in changed if ".git" not in c[0].split(os.sep)] or changed
+    return {"files": [_entry(*c) for c in changed[:MAX_ROWS]], "total": len(changed), "undone": undone, "blocked": _blocked(message, there, gone)}
 
 
 def undo(message: dict) -> list[str]:
@@ -195,19 +200,18 @@ def undo(message: dict) -> list[str]:
     # Read before the first new backup, which can push the oldest ones out.
     old = {}
     for _, before in [*there.values(), *gone.values()]:
-        if before not in (CREATED, SAME):
+        if before not in (CREATED, SAME) and not undo_copy.ref_path(before):
             with open(_backup_path(before), "rb") as f:
                 old[before] = (f.read(), os.path.getmtime(_backup_path(before)))
+    copy = undo_copy.UndoCopy()
+    if copy.failed:
+        raise ChangeError(f"Nothing was undone: what is there now couldn't be copied first, because {copy.failed}.")
     for path, (_, before) in there.items():
         full = files._safe_path(path)
-        if before == SAME:
-            continue
-        if not BACKUP_RE.search(files._backup(full)):
-            raise ChangeError(f"'{path}' couldn't be backed up first, so it and anything after it were left alone.")
         if before == CREATED:
             os.remove(full)
-        else:
-            _put(full, *old[before])
+        elif before != SAME:
+            _put(full, before, old)
     moved = {p: origin for p, (origin, before) in there.items() if origin != p and before != CREATED}
     for path in sorted(moved, key=lambda p: -p.count(os.sep)):
         with_folder = any(_under(path, f) and moved[path] == moved[f] + path[len(f):] for f in moved)
@@ -218,11 +222,18 @@ def undo(message: dict) -> list[str]:
     for origin, before in gone.values():
         full = files._safe_path(origin)
         os.makedirs(os.path.dirname(full), exist_ok=True)
-        _put(full, *old[before])
+        _put(full, before, old)
+    copy.settle()
     return sorted({*there, *gone})
 
 
-def _put(full: str, data: bytes, modified: float) -> None:
+def _put(full: str, before: str, old: dict) -> None:
+    if kept := undo_copy.ref_path(before):
+        part = full + ".shadow-undo"
+        shutil.copy2(kept, part)
+        os.replace(part, full)
+        return
+    data, modified = old[before]
     with open(full, "wb") as f:
         f.write(data)
     # Its old time, or the reply before this one would look changed since.

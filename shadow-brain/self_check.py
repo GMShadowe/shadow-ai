@@ -44,7 +44,7 @@ class SelfCheck:
         self.refused = False
 
     def saw(self, name: str, args: dict, result: str) -> None:
-        code = [c["args"]["path"] for c in each({"name": name, "args": args, "result": result})
+        code = [] if name == "run_command" else [c["args"]["path"] for c in each({"name": name, "args": args, "result": result})
                 if wrote_code(c["name"], c["args"], c["result"])]
         for path in code:
             file = os.path.basename(str(path))

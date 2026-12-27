@@ -108,12 +108,6 @@ def test_a_file_made_and_deleted_again_leaves_nothing_to_undo(client, workspace)
     assert client.post(f"/messages/{mid}/undo").status_code == 409
 
 
-def test_a_deleted_folder_cant_be_undone_and_says_so(client, workspace):
-    old(workspace, "dir/in.txt", "inside")
-    mid = reply(("delete_dir", {"path": "dir"}))
-    assert "no copy" in client.get(f"/messages/{mid}/changes").json()["blocked"]
-
-
 def test_an_undone_file_can_be_seen_by_the_next_turn(client, workspace):
     mid = reply(("write_file", {"path": "a.txt", "content": "x"}))
     assert storage.last_undone("c1") == []
