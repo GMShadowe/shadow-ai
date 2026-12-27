@@ -15,6 +15,7 @@ import usage
 from memory import recent
 from assistants import ASSISTANTS_DIR, STATE_PATH, active_id, chats_db_path, get_profile, images_dir, memory_db_path, videos_dir
 from settings import SETTINGS_PATH, get_settings
+from tools import undo_copy
 from tools.state import offline, tool_state
 
 
@@ -337,6 +338,7 @@ def storage(log_path: str) -> list[dict]:
     images_bytes, images_count = _dir_size(images_dir())
     videos_bytes, videos_count = _dir_size(videos_dir())
     backups_bytes, backups_count = _dir_size(files.BACKUP_DIR)
+    undo_bytes, undo_count = _dir_size(undo_copy._dir())
     import skills
     skills_bytes, _ = _dir_size(skills.ADDED_DIR)
     aid = active_id()
@@ -375,6 +377,8 @@ def storage(log_path: str) -> list[dict]:
          "bytes": backups_bytes,
          "detail": f"{backups_count} earlier version(s) of workspace files Shadow overwrote, edited or deleted. "
                    f"The newest {files.MAX_BACKUPS} are kept."},
+        {"id": "undo", "label": "Undo copies for commands", "path": undo_copy._dir(), "bytes": undo_bytes,
+         "detail": f"{undo_count} file(s): what the last {undo_copy.MAX_KEPT} commands that changed or deleted something replaced."},
         {"id": "skills", "label": "Skills you added", "path": skills.ADDED_DIR,
          "bytes": skills_bytes,
          "detail": f"{sum(1 for s in skills.list_skills() if s['added'])} skill(s), each a markdown file. "
