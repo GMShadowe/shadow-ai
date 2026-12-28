@@ -43,6 +43,7 @@ def test_nothing_outside_the_workspace_can_be_changed(ws, tmp_path, monkeypatch,
     assert "can only change files inside the workspace" in out
 
 
+@mac
 @pytest.mark.parametrize("command", [
     "rm -r app", "find . -type f -delete", "python3 -c \"import shutil; shutil.rmtree('app')\"",
     "echo new > app/main.py && echo extra > notes.txt && rm app/run.sh", "mv app moved && echo x >> moved/main.py"])
@@ -69,6 +70,7 @@ def test_two_commands_in_one_reply_undo_together(client, ws):
     assert files_in(ws) == before
 
 
+@mac
 def test_what_a_command_deletes_is_in_the_trash_too(ws, tmp_path):
     (ws / "a.txt").write_text("one")
     shell.run_command("rm a.txt")

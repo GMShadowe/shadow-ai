@@ -76,6 +76,8 @@ Running from source keeps its own data in `shadow-brain\data`.
 
 - **Commands aren't sandboxed on Windows.** On a Mac they can only write in the workspace; here nothing enforces that.
   Leave `run_command` on Ask in Settings - Tools, and read a command before allowing it.
+- For the same reason Shadow refuses commands that delete files on Windows. That is on purpose. It deletes with its own file
+  tools instead, which ask first.
 - Deleting to the Recycle Bin has never been tried on Windows. Try it on a file that doesn't matter.
 - Only NVIDIA graphics cards are recognised. With an AMD or Intel one, Shadow offers just the smallest model.
 - These work only on a Mac for now: checking web pages it builds, reading text on the screen and in videos, changing a
