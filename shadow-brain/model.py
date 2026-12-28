@@ -18,6 +18,7 @@ from tools import command_rules, tables
 from tools.plan import reminder, unfinished
 from tools.shell import deletes, session_cwd
 import quote_check
+import small_change
 from self_check import SEEN, SelfCheck, syntax_note
 from tools.registry import SESSION_KEY, get_schemas, call_tool, preview
 from tools.state import UNTRUSTED_TOOLS
@@ -256,6 +257,7 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
     planned = False
     plan_checked = False
     checks = SelfCheck(pages="try_page" in allowed)
+    rewrites = small_change.SmallChanges()
     # Set by the orchestrator: what this turn was told about the user, beside the conversation itself.
     known = (session or {}).get("known")
     said = "\n".join(str(m.get("content") or "") for m in messages if m.get("role") != "system") if known is not None else ""
@@ -337,6 +339,15 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                 messages.append({"role": "assistant", "content": content})
                 messages.append({"role": "user", "content": PLAN_NUDGE.format(left="; ".join(left))})
                 continue
+            unsaved = rewrites.unsaved() if content.strip() and steps_left else []
+            if unsaved:
+                names = ", ".join(unsaved)
+                print(f"[model] reply ends with a held rewrite never saved, asking for the change: {names}")
+                yield {"type": "tool_start", "name": "self_check", "args": {}}
+                yield {"type": "tool_end", "name": "self_check", "result": small_change.SEEN.format(files=names)}
+                messages.append({"role": "assistant", "content": content})
+                messages.append({"role": "user", "content": small_change.NUDGE.format(files=names)})
+                continue
             due = checks.due() if content.strip() and steps_left and {"run_command", "try_page"} & allowed else None
             if due:
                 print(f"[model] reply ends with code that is {due}, asking to check it")
@@ -417,6 +428,14 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                 messages.append({"role": "tool", "tool_name": name, "content": bad_args})
                 continue
 
+            held = rewrites.hold(name, args) if "edit_file" in allowed else None
+            if held:
+                print(f"[model] {args['path']}: a rewrite touches several places, held back once")
+                yield {"type": "tool_start", "name": name, "args": args}
+                yield {"type": "tool_end", "name": name, "result": held}
+                messages.append({"role": "tool", "tool_name": name, "content": held})
+                continue
+
             risky = name == "run_command" and deletes(args.get("command"))
             if risky or (name in ask and not looks_only(name, args, allowed, session_cwd(session))
                          and not user_allowed(name, args, allowed, rules)):
@@ -447,6 +466,7 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                     ask.discard(name)
                 elif decision not in ("allow", "always_command"):
                     checks.refused = checks.refused or name == "run_command"
+                    rewrites.held = {}
                     note = {"timeout": TIMED_OUT, "unattended": UNATTENDED}.get(decision, DENIED).format(name=name)
                     messages.append({"role": "tool", "tool_name": name, "content": note})
                     continue
@@ -458,6 +478,7 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
             result = call_tool(name, {**args, SESSION_KEY: session} if session is not None else args)
             yield {"type": "tool_end", "name": name, "result": result}
             checks.saw(name, args, result)
+            rewrites.saw(name, args, result)
             result += syntax_note(name, args, result)
             if "table_query" in allowed:
                 result += tables.hint(name, args, result)
