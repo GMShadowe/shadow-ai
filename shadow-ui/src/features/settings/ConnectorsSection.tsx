@@ -4,6 +4,7 @@ import { getConnectors, removeMailAccount, saveMailAccount, testMailAccount } fr
 import { MailIcon } from "@/components/icons";
 import { GroupTitle, Note, Pill, Row, SavedInput, SmallButton } from "./controls";
 import CalendarConnector from "./CalendarConnector";
+import { confirmed } from "@/lib/confirm";
 
 const FIELD =
   "mt-0.5 w-full rounded-md border border-line bg-panel-alt px-2.5 py-1.5 text-[13px] text-ink placeholder:text-ink-muted focus:border-signal focus:outline-none";
@@ -96,7 +97,7 @@ export default function ConnectorsSection({
                 danger
                 onClick={() =>
                   run("remove", async () => {
-                    if (!window.confirm(`Remove ${account.address}? Shadow forgets the password.`)) return;
+                    if (!(await confirmed(`Remove ${account.address}? Shadow forgets the password.`))) return;
                     await removeMailAccount();
                     setState({ ...state, mail: null });
                     setStatus(null);

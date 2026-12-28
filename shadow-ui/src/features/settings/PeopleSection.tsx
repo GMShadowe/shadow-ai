@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { deletePerson, listPeople, savePerson, type Person } from "@/lib/api";
 import { PencilIcon, PlusIcon, TrashIcon } from "@/components/icons";
 import { GroupTitle, Note, SmallButton } from "./controls";
+import { confirmed } from "@/lib/confirm";
 
 const FIELD =
   "w-full rounded-md border border-line bg-panel-alt px-2.5 py-1.5 text-[13px] text-ink placeholder:text-ink-muted focus:border-signal focus:outline-none";
@@ -66,7 +67,7 @@ export default function PeopleSection() {
   }
 
   async function remove(person: Person) {
-    if (!window.confirm(`Remove ${person.name}? Shadow forgets their brief and email.`)) return;
+    if (!(await confirmed(`Remove ${person.name}? Shadow forgets their brief and email.`))) return;
     try {
       await deletePerson(person.id!);
       await reload();

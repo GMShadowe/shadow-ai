@@ -4,6 +4,7 @@ import { addCalendar, removeCalendar, testCalendar } from "@/lib/api";
 import { CalendarIcon } from "@/components/icons";
 import { GroupTitle, Note, Row, SmallButton } from "./controls";
 import CalendarAppSource from "./CalendarAppSource";
+import { confirmed } from "@/lib/confirm";
 
 const FIELD =
   "mt-0.5 w-full rounded-md border border-line bg-panel-alt px-2.5 py-1.5 text-[13px] text-ink placeholder:text-ink-muted focus:border-signal focus:outline-none";
@@ -104,7 +105,7 @@ export default function CalendarConnector({
                   danger
                   onClick={() =>
                     run(`remove:${c.id}`, async () => {
-                      if (!window.confirm(`Remove ${c.name}? Shadow forgets its address.`)) return;
+                      if (!(await confirmed(`Remove ${c.name}? Shadow forgets its address.`))) return;
                       setHeld((await removeCalendar(c.id)).calendars);
                     })
                   }

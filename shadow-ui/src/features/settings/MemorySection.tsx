@@ -3,6 +3,7 @@ import type { Json } from "@/lib/api/client";
 import { clearMemory, deleteMemory, editMemory, getRecentChats, listMemory } from "@/lib/api";
 import { PencilIcon, PinIcon, TrashIcon } from "@/components/icons";
 import { GroupTitle, Note, Row, SmallButton, Toggle } from "./controls";
+import { confirmed } from "@/lib/confirm";
 
 const SOURCE: Record<string, string> = { asked: "you asked", auto: "noticed", user: "saved" };
 
@@ -163,7 +164,7 @@ export default function MemorySection({ data, save }: { data: Json; save: (patch
   }
 
   async function removeAll() {
-    if (!window.confirm("Forget everything this assistant has remembered? This can't be undone.")) return;
+    if (!(await confirmed("Forget everything this assistant has remembered? This can't be undone."))) return;
     try {
       await clearMemory();
       setMemories([]);

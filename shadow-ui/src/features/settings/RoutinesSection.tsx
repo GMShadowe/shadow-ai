@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { deleteRoutine, listAssistants, listRoutines, runRoutine, saveRoutine, type Routine } from "@/lib/api";
 import { PencilIcon, PlusIcon, TrashIcon } from "@/components/icons";
 import { Note, SmallButton, Toggle } from "./controls";
+import { confirmed } from "@/lib/confirm";
 
 const FIELD =
   "w-full rounded-md border border-line bg-panel-alt px-2.5 py-1.5 text-[13px] text-ink placeholder:text-ink-muted focus:border-signal focus:outline-none";
@@ -118,8 +119,8 @@ export default function RoutinesSection() {
 
   const save = (r: Routine) => act(() => saveRoutine(r));
 
-  function remove(r: Routine) {
-    if (window.confirm(`Remove ${r.name}?${r.remind ? "" : " The chats it already made stay."}`)) act(() => deleteRoutine(r.id!));
+  async function remove(r: Routine) {
+    if (await confirmed(`Remove ${r.name}?${r.remind ? "" : " The chats it already made stay."}`)) act(() => deleteRoutine(r.id!));
   }
 
   if (!routines) {

@@ -52,6 +52,7 @@ import {
   patchCustomModel,
   testCustomModel,
 } from "@/lib/api";
+import { confirmed } from "@/lib/confirm";
 
 /* The brain's settings payload is passed through and read field by field,
    so it is deliberately loose here. */
@@ -750,7 +751,7 @@ function DataSection({
   const [busy, setBusy] = useState<Json>(null);
 
   async function run(id: string, confirmText: string, action: () => Promise<unknown>, done: string) {
-    if (!window.confirm(confirmText)) return;
+    if (!(await confirmed(confirmText))) return;
     setBusy(id);
     try {
       await action();
@@ -1145,7 +1146,7 @@ function OwnModels({ data, onChanged }: { data: Json; onChanged: () => void }) {
                   danger
                   onClick={() =>
                     run(`del-${m.id}`, async () => {
-                      if (!window.confirm(`Remove ${m.label}?`)) return;
+                      if (!(await confirmed(`Remove ${m.label}?`))) return;
                       await refresh(await deleteCustomModel(m.id));
                     })
                   }

@@ -197,3 +197,23 @@ test("a command that deletes can't be always allowed", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Allow", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /Always allow/ })).toBeHidden();
 });
+
+test("a delete is asked about in the page, and only its button says yes", async ({ page }) => {
+  await page.goto("/");
+  const ask = () =>
+    page.evaluate(async (module) => {
+      const { confirmed } = await import(/* @vite-ignore */ module);
+      return confirmed("Delete this chat? This can't be undone.");
+    }, "/src/lib/confirm.ts");
+  const box = page.getByRole("alertdialog", { name: /Delete this chat/ });
+
+  const dismissed = ask();
+  await expect(box.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  expect(await dismissed).toBe(false);
+  await expect(box).toHaveCount(0);
+
+  const agreed = ask();
+  await box.getByRole("button", { name: "Delete" }).click();
+  expect(await agreed).toBe(true);
+});

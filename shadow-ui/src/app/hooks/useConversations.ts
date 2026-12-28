@@ -10,6 +10,7 @@ import {
 import { downloadText } from "@/lib/format";
 import { fromServer, fromSummary, keepKeys, newConversation } from "@/features/chat/lib/conversation";
 import type { Conversation, ExportFormat } from "@/types";
+import { confirmed } from "@/lib/confirm";
 
 /* The chat list and which chat is open. Saved chats arrive as summaries
    (messages: null) and are fetched the first time they're opened. */
@@ -136,7 +137,7 @@ export function useConversations(connected: boolean) {
   }
 
   async function remove(id: string) {
-    if (!window.confirm("Delete this chat? This can't be undone.")) return;
+    if (!(await confirmed("Delete this chat? This can't be undone."))) return;
     try {
       await deleteConversation(id);
     } catch (e) {
