@@ -349,6 +349,14 @@ export default function Message({
 
       {message.stopped && <div className="font-mono text-[11px] text-ink-muted">Stopped</div>}
 
+      {message.remembered && (
+        <div className="text-[12.5px] text-ink-muted">
+          {message.remembered.length > 0
+            ? `Remembered: ${message.remembered.join(". ")}`
+            : "Nothing was saved. Try again with the detail in the message, like \"remember my exam is on 5 January\"."}
+        </div>
+      )}
+
       {message.plan_mode && latest && onAsk && (
         <div className="flex flex-wrap items-center gap-3">
           <button

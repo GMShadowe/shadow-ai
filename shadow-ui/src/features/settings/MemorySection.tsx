@@ -83,7 +83,7 @@ function MemoryRow({
   );
 }
 
-/* Short-term memory: what a new chat is told about the last ones. Shown so
+/* Earlier chats: what a new chat is told about the last ones, and whether the rest can be searched. Shown so
    nothing about it is hidden, but not editable - only off, which deletes it. */
 function RecentChats({ on, save }: { on: boolean; save: (patch: Record<string, unknown>) => Promise<void> }) {
   const [chats, setChats] = useState<Json[] | null>(null);
@@ -99,8 +99,8 @@ function RecentChats({ on, save }: { on: boolean; save: (patch: Record<string, u
   return (
     <>
       <Row
-        label="Remember your last chats"
-        description="A few sentences about your last two chats, written on this computer, so a new chat knows what you were doing. Turning this off deletes them."
+        label="Remember earlier chats"
+        description="A new chat knows what you were just doing, and Shadow can find what you said in any earlier chat. It all stays on this computer. Turning this off deletes the summaries and the search, not your chats."
       >
         <Toggle
           checked={on}

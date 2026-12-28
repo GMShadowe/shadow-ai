@@ -118,7 +118,7 @@ export function applyEvent(m: Message, event: StreamEvent): Message {
     case "token":
       return { ...m, status: null, content: m.content + event.text };
     case "done":
-      return { ...m, content: event.reply, streaming: false, status: null, timing: event.timing ?? null, plan_mode: !!event.plan_mode, handoff: event.handoff ?? null };
+      return { ...m, content: event.reply, streaming: false, status: null, timing: event.timing ?? null, plan_mode: !!event.plan_mode, handoff: event.handoff ?? null, remembered: event.remembered ?? null };
     default:
       return m;
   }
