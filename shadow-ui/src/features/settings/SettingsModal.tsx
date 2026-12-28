@@ -1256,7 +1256,7 @@ function BrainSection({ data, save, onChanged }: SectionProps & { onChanged: () 
       <GroupTitle>Models</GroupTitle>
       <div className="divide-y divide-line">
         {data.models.map((m: Json) => (
-          <Row key={m.id} label={m.label} description={m.reason ?? m.description}>
+          <Row key={m.id} label={m.label} description={m.reason ?? [m.description, m.expect].filter(Boolean).join(" ")}>
             <div className="flex items-center gap-2.5">
               <span className="font-mono text-[11px] text-ink-muted">{m.model}</span>
               <Pill tone={m.available ? "live" : "quiet"}>{m.available ? "ready" : m.fits === false ? "too big" : "missing"}</Pill>
@@ -1270,7 +1270,7 @@ function BrainSection({ data, save, onChanged }: SectionProps & { onChanged: () 
       <GroupTitle>Your computer</GroupTitle>
       <div className="pb-1">
         <Spec label="System" value={hw.os} />
-        <Spec label="Chip" value={hw.machine} />
+        <Spec label="Chip" value={hw.chip ?? hw.machine} />
         <Spec label="CPU cores" value={hw.cpu_cores} />
         <Spec label="Memory" value={hw.ram_total_gb && `${hw.ram_total_gb} GB (${hw.ram_free_gb} GB free now)`} />
         {hw.gpu && <Spec label="Graphics card" value={`${hw.gpu.name}, ${hw.gpu.vram_gb} GB`} />}
@@ -1299,7 +1299,7 @@ function BrainSection({ data, save, onChanged }: SectionProps & { onChanged: () 
             label={`Recommended: ${recommended.label}`}
             description={
               recommended.available
-                ? "Based on your memory and graphics card. If your computer runs warm or slow, try one level lower."
+                ? "Based on your chip, graphics card, memory and free disk space. If your computer runs warm or slow, try one level lower."
                 : recommended.reason
             }
           >

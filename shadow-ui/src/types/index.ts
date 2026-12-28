@@ -130,6 +130,8 @@ export interface ModelInfo {
   /** Whether this computer can run it, downloaded or not. */
   fits?: boolean;
   needs?: string | null;
+  /** One or two words on how fast it runs on this computer. */
+  expect?: string | null;
   strong?: boolean;
   download_gb?: number | null;
   download_approx?: boolean;

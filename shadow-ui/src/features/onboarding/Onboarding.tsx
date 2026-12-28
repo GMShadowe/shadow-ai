@@ -135,7 +135,7 @@ function TierPicker({ tiers, value, recommended, onChange, onConsider }: {
             onPointerLeave={() => onConsider(null)}
             onFocus={() => onConsider(t)}
             onBlur={() => onConsider(null)}
-            className={`tier relative px-3.5 py-3 text-left disabled:opacity-40 ${picked ? "bg-panel" : "bg-bg enabled:hover:bg-panel/60"} ${t.strong ? "tier-strong" : ""}`}
+            className={`tier relative flex flex-col px-3.5 py-3 text-left disabled:opacity-40 ${picked ? "bg-panel" : "bg-bg enabled:hover:bg-panel/60"} ${t.strong ? "tier-strong" : ""}`}
           >
             <div className="flex items-center gap-1.5 text-sm text-ink">
               {t.label}

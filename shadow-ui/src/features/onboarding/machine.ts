@@ -3,6 +3,7 @@ import type { ModelInfo } from "@/types";
 export interface Hardware {
   os?: string;
   machine?: string;
+  chip?: string;
   cpu_cores?: number;
   ram_total_gb?: number;
   disk_free_gb?: number;
@@ -44,14 +45,13 @@ export function toTier(m: ModelInfo): Tier {
     bytes: (m.download_gb ?? 0) * 1e9,
     approx: !!m.download_approx,
     needs: m.needs ?? "",
-    blurb: m.description ?? "",
+    blurb: [m.description, m.expect].filter(Boolean).join(" "),
     fits: m.fits ?? m.available,
     strong: !!m.strong,
   };
 }
 
-/* The built-in tiers, in the brain's order; a strong tier is only in the list
-   on a computer that can run it. */
+/* The built-in tiers, in the brain's order. */
 export function builtInTiers(models: ModelInfo[]): Tier[] {
   return models.filter((m) => !m.custom).map(toTier);
 }
@@ -73,7 +73,7 @@ export function callouts(hw: Hardware, pick: Tier, recommended: string, consider
   if (hw.os) out.push({ id: "screen", label: hw.os, detail: "the system" });
   if (hw.cpu_cores) {
     const appleSilicon = (hw.os ?? "").startsWith("macOS") && hw.machine === "arm64";
-    const chip = hw.gpu ? `${hw.gpu.name} ${hw.gpu.vram_gb} GB` : appleSilicon ? "Apple silicon" : hw.machine;
+    const chip = hw.gpu ? `${hw.gpu.name} ${hw.gpu.vram_gb} GB` : appleSilicon ? (hw.chip ?? "Apple silicon") : hw.machine;
     out.push({
       id: "cpu",
       label: `${hw.cpu_cores} cores${chip ? ` · ${chip}` : ""}`,
@@ -82,7 +82,7 @@ export function callouts(hw: Hardware, pick: Tier, recommended: string, consider
   }
   if (hw.ram_total_gb) {
     const detail = considering
-      ? `${considering.label} needs ${considering.needs.replace(/^an? /, "")}${considering.fits ? " · fits" : " · too little"}`
+      ? `${considering.label} ${considering.fits ? "fits here" : "doesn't fit here"}`
       : "holds the model";
     out.push({ id: "memory", label: `${memoryOnTheBox(hw.ram_total_gb)} GB memory`, detail });
   }
