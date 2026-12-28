@@ -29,7 +29,7 @@ function brain() {
 function python() {
   const requirements = path.join(repo, "shadow-brain/requirements.txt");
   const stamp = path.join(build, "python.stamp");
-  const wanted = `${PYTHON} ${process.platform} ${process.arch}\n${fs.readFileSync(requirements, "utf8")}`;
+  const wanted = `${PYTHON} ${process.platform} ${process.arch}\n${fs.readFileSync(requirements, "utf8")}${fs.readFileSync(import.meta.filename, "utf8")}`;
   if (fs.existsSync(stamp) && fs.readFileSync(stamp, "utf8") === wanted) return;
 
   const target = path.join(build, "python");
@@ -43,6 +43,10 @@ function python() {
   const exe = path.join(target, windows ? "python.exe" : "bin/python3");
   run("uv", ["pip", "install", "--python", exe, "--break-system-packages", "--link-mode", "copy", "-r", requirements]);
   slim(target);
+  // These load only when first used, so a missing piece would otherwise show up on someone's computer.
+  const late = ["laya", "silero_vad", "faster_whisper", "piper", "av", "pypdf", "ddgs", "recurring_ical_events"];
+  if (process.platform === "darwin") late.push("Vision", "Quartz", "AppKit");
+  run(exe, ["-c", `import ${late.join(", ")}`]);
   // Compiled now, because the installed app is never written to.
   run(exe, ["-m", "compileall", "-q", "-j", "0", "--invalidation-mode", "unchecked-hash", target]);
   fs.writeFileSync(stamp, wanted);
@@ -55,9 +59,24 @@ function slim(target) {
   const unused = [
     ...["include", "share", "tcl"].map((d) => path.join(target, d)),
     ...["test", "idlelib", "ensurepip", "tkinter", "turtledemo"].map((d) => path.join(lib, d)),
-    ...["torch/include", "torch/share", "torch/bin", "pip"].map((d) => path.join(packages, d)),
+    ...["torch/include", "torch/share", "pip"].map((d) => path.join(packages, d)),
   ];
   for (const folder of unused) fs.rmSync(folder, { recursive: true, force: true });
+}
+
+/** Tauri's own disk image step mounts it and fails at random while macOS is still scanning it; this never mounts. */
+function diskImage() {
+  const { version } = JSON.parse(fs.readFileSync(path.join(here, "package.json"), "utf8"));
+  const bundle = path.join(here, "src-tauri/target/release/bundle");
+  const folder = path.join(build, "image");
+  fs.rmSync(folder, { recursive: true, force: true });
+  fs.mkdirSync(folder);
+  run("cp", ["-Rc", path.join(bundle, "macos/Shadow.app"), folder]);
+  fs.symlinkSync("/Applications", path.join(folder, "Applications"));
+  const image = path.join(bundle, `Shadow-${version}-mac.dmg`);
+  run("hdiutil", ["create", "-volname", "Shadow", "-srcfolder", folder, "-ov", "-format", "ULMO", image]);
+  fs.rmSync(folder, { recursive: true });
+  console.log(`\nReady: ${image}`);
 }
 
 for (const part of ["ui", "brain"]) fs.rmSync(path.join(build, part), { recursive: true, force: true });
@@ -65,4 +84,6 @@ fs.mkdirSync(build, { recursive: true });
 ui();
 brain();
 python();
-run(process.execPath, [path.join(here, "node_modules/@tauri-apps/cli/tauri.js"), "build", "--config", "src-tauri/tauri.bundle.conf.json", ...process.argv.slice(2)]);
+const mac = process.platform === "darwin";
+run(process.execPath, [path.join(here, "node_modules/@tauri-apps/cli/tauri.js"), "build", "--config", "src-tauri/tauri.bundle.conf.json", ...(mac ? ["--bundles", "app"] : [])]);
+if (mac) diskImage();

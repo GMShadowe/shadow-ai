@@ -235,7 +235,9 @@ fn show(app: &AppHandle) {
 
 fn places(app: &AppHandle) -> tauri::Result<brain::Places> {
     let paths = app.path();
-    let (data, log) = (paths.app_data_dir()?.join("data"), paths.app_log_dir()?.join("brain.log"));
+    // Not the usual "Application Support": the model runs skills' scripts from here and forgets to quote the space.
+    let home = paths.home_dir()?.join(".shadow-app");
+    let (data, log) = (home.join("data"), home.join("brain.log"));
     if cfg!(debug_assertions) {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let venv = repo.join("shadow-brain/.venv");
