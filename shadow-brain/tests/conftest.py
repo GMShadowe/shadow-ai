@@ -49,6 +49,7 @@ def data_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(safety, "_machine", lambda: {"os": "macOS 26", "machine": "arm64", "ram_total_gb": 38.7, "gpu": None})
     monkeypatch.setattr(safety, "_memory_critical", lambda: False)
     monkeypatch.setattr(safety, "_heat_level", lambda: 0)
+    monkeypatch.setattr(safety, "_model_processes", lambda: {})
     # The embedder runs in the user's Ollama; a test that needs it stubs it.
     from memory import long_term
     monkeypatch.setattr(long_term, "_embed", lambda text: None)

@@ -28,6 +28,8 @@ CHECK_SECONDS = 1.0
 CRITICAL_CHECKS = 5
 # Where the system has no pressure level of its own to ask.
 LOW_MEMORY_SHARE = 0.04
+# Ollama keeps finished chats beside the model, up to 8 GB of them. What it may add before the model starts afresh.
+SAVED_CHATS_SHARE = 0.12
 
 LOOPBACK = {"", "localhost", "127.0.0.1", "::1", "0.0.0.0", "::"}
 
@@ -126,6 +128,46 @@ def check_room(client, model: str) -> None:
         raise Unsafe(f"There isn't enough free memory for {model} right now: it needs about {need:.0f} GB and {free:.1f} GB "
                      "is free. Shadow didn't start it, because the computer could have frozen. Close some apps or browser "
                      "tabs and try again, or pick a smaller model.")
+
+
+_first_seen: dict[int, int] = {}
+
+
+def _held_by(process) -> int:
+    """psutil's own figure leaves out what macOS has compressed, which is where saved chats go when memory is tight."""
+    if platform.system() == "Darwin":
+        usage = (ctypes.c_uint64 * 64)()
+        if ctypes.CDLL(None).proc_pid_rusage(process.pid, 2, ctypes.byref(usage)) == 0:
+            return usage[9]  # rusage_info_v2.ri_phys_footprint
+    return process.memory_info().rss
+
+
+def _model_processes() -> dict[int, int]:
+    import psutil
+    held = {}
+    for process in psutil.process_iter(["name"]):
+        if (process.info["name"] or "").lower().startswith(("llama-server", "ollama")):
+            try:
+                held[process.pid] = _held_by(process)
+            except psutil.Error:
+                continue
+    return held
+
+
+def saved_chats_too_big() -> bool:
+    """Judged by growth since a model's process was first seen, so one long chat can't set it off on every message.
+    shortcut: chats saved before the brain started aren't counted, set LLAMA_ARG_CACHE_RAM once Shadow starts Ollama itself."""
+    global _first_seen
+    total = _machine().get("ram_total_gb")
+    if not total or not ollama_is_here():
+        return False
+    try:
+        held = _model_processes()
+    except Exception as e:
+        print(f"[safety] couldn't measure what Ollama holds: {type(e).__name__}: {e}")
+        return False
+    _first_seen = {pid: min(size, _first_seen.get(pid, size)) for pid, size in held.items()}
+    return any(size - _first_seen[pid] > total * 1e9 * SAVED_CHATS_SHARE for pid, size in held.items())
 
 
 # ---- while it runs -----------------------------------------------------------

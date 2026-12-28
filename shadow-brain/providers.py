@@ -173,8 +173,32 @@ def make_room(model: str) -> None:
 
     Raises safety.Unsafe for a model this computer can't hold."""
     safety.check_fits(ollama_client(), model)
+    _drop_saved_chats()
     _unload_others(model)
     safety.check_room(ollama_client(), model)
+
+
+def _unload(names: list[str]) -> list[str]:
+    """Returns the ones still loaded after the wait."""
+    for name in names:
+        ollama_client().generate(model=name, keep_alive=0)
+    deadline = time.monotonic() + UNLOAD_WAIT_SECONDS
+    left = names
+    while left and time.monotonic() < deadline:
+        time.sleep(0.25)
+        left = [m for m in loaded_chat_models() if m in names]
+    return left
+
+
+def _drop_saved_chats() -> None:
+    if not safety.saved_chats_too_big():
+        return
+    try:
+        names = loaded_chat_models()
+        print(f"[model] unloading {', '.join(names)}: the chats Ollama saved beside it take too much memory")
+        _unload(names)
+    except Exception as e:
+        print(f"[model] couldn't clear the chats Ollama saved: {type(e).__name__}: {e}")
 
 
 def _unload_others(model: str) -> None:
@@ -182,15 +206,11 @@ def _unload_others(model: str) -> None:
         return
     try:
         others = _others(model)
-        for name in others:
-            print(f"[model] unloading {name} before {model}: this computer can't hold both")
-            ollama_client().generate(model=name, keep_alive=0)
-        deadline = time.monotonic() + UNLOAD_WAIT_SECONDS
-        while others and time.monotonic() < deadline:
-            time.sleep(0.25)
-            others = _others(model)
         if others:
-            print(f"[model] {', '.join(others)} still loaded after {UNLOAD_WAIT_SECONDS}s, loading {model} anyway")
+            print(f"[model] unloading {', '.join(others)} before {model}: this computer can't hold both")
+        left = _unload(others)
+        if left:
+            print(f"[model] {', '.join(left)} still loaded after {UNLOAD_WAIT_SECONDS}s, loading {model} anyway")
     except Exception as e:
         print(f"[model] couldn't check what Ollama has loaded, loading {model} anyway: {type(e).__name__}: {e}")
 
