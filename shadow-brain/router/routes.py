@@ -17,6 +17,19 @@ QUESTIONS = {
     }
 }
 
+# Asked of a message about someone's life: "when are my exams" is personal too, and
+# needs an answer, not comfort. On 34 everyday messages it took wrong ones from 22 to 5.
+COMFORT_QUESTIONS = {
+    "comfort": {
+        "type": "choice",
+        "instructions": "Does the current message need comfort?",
+        "criteria": {
+            "yes": "the user is sad, hurt, scared, lonely, stressed, angry or guilty, or something bad happened to them or someone they love",
+            "no": "a greeting, good news, small talk, a plan, a request for help with a task, or a question that asks for information",
+        },
+    }
+}
+
 # Asked beside the route. On 31 messages it had never seen, it read 10 of 10
 # personal ones, 5 of 6 big builds and 14 of 15 ordinary ones right. The word
 # lists in talk.py, now only for computers without Laya, found 2 of 24 personal ones.

@@ -239,6 +239,14 @@ def predict_kind(text: str, previous: str | None = None) -> dict:
     return _predict(load(), torch, state, KIND_QUESTIONS)[0]["answers"]["kind"]["probabilities"]
 
 
+def predict_comfort(text: str, previous: str | None = None) -> float:
+    import torch
+    from router.routes import COMFORT_QUESTIONS
+
+    state = f"Previous message: {previous[:400]}\nCurrent message: {text[:1500]}" if previous else text[:1500]
+    return _predict(load(), torch, state, COMFORT_QUESTIONS)[0]["answers"]["comfort"]["probabilities"]["yes"]
+
+
 def _predict(agent, torch, state: str, questions) -> tuple[dict, float]:
     global _last_predict
     with _predict_lock:

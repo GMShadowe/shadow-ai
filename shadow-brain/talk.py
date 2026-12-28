@@ -45,6 +45,7 @@ DAY_CHECK_RE = re.compile(
 
 CARRY_TURNS = 2
 STEADY = 0.6
+STILL_HURTS = 0.4
 FEELING_TURNS = 4
 
 # Shown, not forbidden: told never to repeat what the user did wrong, the 4B answered "You're the one who messed up".

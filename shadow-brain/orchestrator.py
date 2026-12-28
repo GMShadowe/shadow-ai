@@ -33,7 +33,7 @@ import skills
 import storage
 import study
 import talk
-from tools import people, screen, tables
+from tools import dates, people, screen, tables
 from tools.attachments import first_look
 from awareness import identity, turn_facts
 
@@ -447,6 +447,8 @@ def skill_request(user_input: str, skill: dict | None) -> str:
     return f"Do what the /{skill['name']} skill says, for the conversation so far" + (f": {about}" if about else ".")
 
 
+ABOUT_WHEN_RE = re.compile(r"\b(?:days?|weeks?|when|dates?|left|till?|until|plan|schedule)\b", re.I)
+
 DISPLAY_NOTES = {
     "add_skill": (
         "The user wants a skill added. Skills are SKILL.md files, usually on GitHub. If they didn't "
@@ -740,6 +742,9 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     if shares:
         decision["adapters"] = []
     after_low = talk.carried(memory.session, "low", low, talk.CARRY_TURNS + 1)
+    # "anyway when are my exams" is a new subject, judged with the message before it.
+    if not shares and decision.get("comfort", 1) < talk.STILL_HURTS:
+        memory.session["feelings"] = 0
     personal = talk.carried(memory.session, "feelings", shares, talk.FEELING_TURNS)
     hard = not shares and ((kind == "careful" if judged else talk.needs_care(user_input)) or bool({"calculate", "date_math"} & set(wants)))
     careful = not shares and talk.carried(memory.session, "careful", hard, talk.CARRY_TURNS) and (
@@ -986,6 +991,12 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
         recent.prompt_block(memory.session["recent"]),
         chat_notes.prompt_block(chat_notes.notes(memory.session["chat"], aid)) if memory.session.get("chat") else "",
         profile.get("custom_instructions") or ""]) if not anonymous else ""
+    told = [*memories, *(_core_memories(aid) if ABOUT_WHEN_RE.search(user_input) and not anonymous else [])]
+    dated = "" if saving else dates.worked_out(user_input, previous, told)
+    if dated:
+        turn_note += "\n\n" + dated
+        if memory.session["known"]:
+            memory.session["known"] += "\n" + dated
     if saving:
         turn_note += "\n\n" + SAVING_NOTE
 

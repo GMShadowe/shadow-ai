@@ -84,6 +84,7 @@ def data_dir(tmp_path, monkeypatch):
     # A test that stubs the route mustn't load the real Laya for the kind.
     from router import laya_router
     monkeypatch.setattr(laya_router, "predict_kind", lambda text, previous=None: {"ordinary": 1.0})
+    monkeypatch.setattr(laya_router, "predict_comfort", lambda text, previous=None: 1.0)
     from tools import undo_copy
     bin_dir = tmp_path / "Trash"
     bin_dir.mkdir()

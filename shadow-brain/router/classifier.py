@@ -316,6 +316,7 @@ def with_files(decision: dict, text: str) -> dict:
     return {**decision, "adapters": ["files", *(a for a in kept if a != "files")], "method": decision["method"] + "+attached"}
 
 
+COMFORT_MIN = 0.5
 KIND_MIN = 0.60
 # A plan for a trip reads as a big build at 0.83, so away from a coding route it takes more.
 BIG_BUILD_ALONE = 0.90
@@ -348,12 +349,15 @@ def classify_detailed(text: str, previous: str | None = None, has_images: bool =
     result = None
     if router_in_use() == "laya":
         try:
-            from router.laya_router import predict_kind, predict_routes
+            from router.laya_router import predict_comfort, predict_kind, predict_routes
             probs, ms = predict_routes(text, previous)
             result = {"adapters": _decide(probs), "method": "laya",
                       "probabilities": probs, "ms": round(ms)}
             if not has_images:
                 result["kind"] = _kind(text, predict_kind(text, previous), probs)
+                result["comfort"] = round(predict_comfort(text, previous), 2)
+                if result["kind"] == "personal" and result["comfort"] < COMFORT_MIN:
+                    result["kind"] = "ordinary"
         except Exception as e:
             print(f"[router] Laya failed, falling back to keywords: {e}")
 
