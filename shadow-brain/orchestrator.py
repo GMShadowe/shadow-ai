@@ -981,6 +981,11 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     before = past_chats.prompt_block(already_said)
     if before:
         turn_note += "\n\n" + before
+    memory.session["known"] = "\n".join([
+        f"{datetime.now():%A %d %B %Y %H:%M}", *_core_memories(aid), *memories, before,
+        recent.prompt_block(memory.session["recent"]),
+        chat_notes.prompt_block(chat_notes.notes(memory.session["chat"], aid)) if memory.session.get("chat") else "",
+        profile.get("custom_instructions") or ""]) if not anonymous else ""
     if saving:
         turn_note += "\n\n" + SAVING_NOTE
 

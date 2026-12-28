@@ -15,6 +15,7 @@ import math
 import re
 import threading
 from collections import Counter
+from datetime import date
 
 import numpy as np
 import ollama
@@ -149,7 +150,7 @@ def _same(text: str) -> str:
 
 
 def lines(found: list[dict]) -> str:
-    return "\n".join(f"- On {f['date']} the user said: \"{f['match']}\"" +
+    return "\n".join(f"- On {date.fromisoformat(f['date']):%A %d %B %Y} the user said: \"{f['match']}\"" +
                      (f" (around it: {' / '.join(f['said'])})" if f["said"] else "") for f in found)
 
 

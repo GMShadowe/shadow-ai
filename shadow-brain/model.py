@@ -17,6 +17,7 @@ from tools.read_only import is_read_only
 from tools import command_rules, tables
 from tools.plan import reminder, unfinished
 from tools.shell import deletes, session_cwd
+import quote_check
 from self_check import SEEN, SelfCheck, syntax_note
 from tools.registry import SESSION_KEY, get_schemas, call_tool, preview
 from tools.state import UNTRUSTED_TOOLS
@@ -255,6 +256,10 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
     planned = False
     plan_checked = False
     checks = SelfCheck(pages="try_page" in allowed)
+    # Set by the orchestrator: what this turn was told about the user, beside the conversation itself.
+    known = (session or {}).get("known")
+    said = "\n".join(str(m.get("content") or "") for m in messages if m.get("role") != "system") if known is not None else ""
+    quote_tries = quote_check.TRIES if known is not None and not planning else 0
     form_tries = form_check.TRIES if asked and not planning else 0
     try:
         rules = list(assistants.get_profile(aid).get("allowed_commands") or []) if aid is not None else []
@@ -349,6 +354,18 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                 messages.append({"role": "assistant", "content": content})
                 messages.append({"role": "user", "content": form_check.NUDGE.format(problems="; ".join(wrong))})
                 continue
+            if quote_tries and content.strip() and steps_left:
+                results = "\n".join(str(m.get("content") or "") for m in messages if m.get("role") == "tool")
+                invented = quote_check.made_up(content, f"{known}\n{said}\n{results}")
+                if invented:
+                    quote_tries -= 1
+                    listed = ", ".join(invented[:5])
+                    print(f"[model] reply puts words in the user's mouth, asking again: {listed}")
+                    yield {"type": "tool_start", "name": "self_check", "args": {}}
+                    yield {"type": "tool_end", "name": "self_check", "result": quote_check.SEEN.format(made_up=listed)}
+                    messages.append({"role": "assistant", "content": content})
+                    messages.append({"role": "user", "content": quote_check.NUDGE.format(made_up=listed)})
+                    continue
             can_act = bool(allowed - NOT_ACTION_TOOLS)
             # A long answer that says "let me write that out" and does isn't a promise left hanging.
             if content.strip() and can_act and not planning and not honesty_checked and len(content) < 600 and promises_action(content):
