@@ -401,9 +401,10 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                 # wording left the small models guessing, and they went on to
                 # try two more tools that weren't loaded either.
                 result = (f"Error: the '{name}' tool is not loaded for this message, so nothing ran. "
-                          "Don't try another tool instead. Tell the user plainly that you can't do this "
-                          "in this reply, and ask them to say it as a direct instruction so the right "
-                          "tools load next time.")
+                          "Don't try another tool instead. If they only asked for something you can write, like a "
+                          "plan, a list or an explanation, write all of it in your reply now. If it can't be done "
+                          "without the tool, tell the user plainly that you can't do this in this reply, and ask "
+                          "them to say it as a direct instruction so the right tools load next time.")
                 yield {"type": "tool_start", "name": name, "args": args}
                 yield {"type": "tool_end", "name": name, "result": result}
                 messages.append({"role": "tool", "tool_name": name, "content": result})
