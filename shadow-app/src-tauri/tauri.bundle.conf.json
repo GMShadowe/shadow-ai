@@ -1,0 +1,3 @@
+{
+  "bundle": { "resources": { "../build/python": "python", "../build/brain": "brain", "../build/ui": "ui" } }
+}

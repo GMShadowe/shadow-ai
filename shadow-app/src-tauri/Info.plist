@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Voice mode listens while you talk to Shadow. The sound is turned into text on this Mac and never leaves it.</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Shadow uses the Calendar and music apps when you ask it to.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key>
+  <string>Shadow reads your calendars when you ask about them.</string>
+</dict>
+</plist>
