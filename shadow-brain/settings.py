@@ -4,8 +4,9 @@
 import json
 import os
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-SETTINGS_PATH = os.path.join(BASE_DIR, "data", "settings.json")
+from paths import DATA
+
+SETTINGS_PATH = os.path.join(DATA, "settings.json")
 
 DEFAULTS = {
     "workspace": os.environ.get("SHADOW_WORKSPACE", "~/shadow_workspace"),

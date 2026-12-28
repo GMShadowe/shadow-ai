@@ -10,16 +10,17 @@ import uuid
 
 from config import get_workspace
 from tools import documents
+from paths import DATA
 
 SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__"}
 
 # write_file with empty content is a delete, so the old version is copied here first.
-BACKUP_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "backups")
+BACKUP_DIR = os.path.join(DATA, "backups")
 MAX_BACKUPS = 100
 MAX_BACKUP_BYTES = 20 * 1024 * 1024
 
 
-DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
+DATA_DIR = DATA
 
 
 class PathRefused(ValueError):

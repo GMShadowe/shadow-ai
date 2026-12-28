@@ -11,9 +11,10 @@ import os
 import re
 import shutil
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-ASSISTANTS_DIR = os.path.join(BASE_DIR, "data", "assistants")
-STATE_PATH = os.path.join(BASE_DIR, "data", "active_assistant.txt")
+from paths import DATA
+
+ASSISTANTS_DIR = os.path.join(DATA, "assistants")
+STATE_PATH = os.path.join(DATA, "active_assistant.txt")
 MAX_ASSISTANTS = 3
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 

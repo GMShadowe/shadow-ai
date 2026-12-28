@@ -5,6 +5,8 @@ import threading
 import time
 import warnings
 
+from paths import DATA
+
 # Avoid TensorFlow initialization issues in supported environments.
 os.environ.setdefault("USE_TF", "0")
 
@@ -24,7 +26,7 @@ LAYA_FILES = ["rl_agent_config.json", "model.safetensors", "tokenizer/*", "encod
 
 # A checkpoint fine-tuned with laya-train/ and put here by laya-train/install.py,
 # which records its digests. Used instead of the pinned one when present.
-TUNED_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "laya")
+TUNED_DIR = os.path.join(DATA, "laya")
 TUNED_RECORD = "installed.json"
 
 

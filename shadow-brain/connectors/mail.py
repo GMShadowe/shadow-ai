@@ -14,8 +14,9 @@ import smtplib
 import ssl
 import tempfile
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PATH = os.path.join(BASE_DIR, "data", "mail.json")
+from paths import DATA
+
+PATH = os.path.join(DATA, "mail.json")
 TIMEOUT = 20
 
 # Outlook.com is left out on purpose: Microsoft turned off app-password

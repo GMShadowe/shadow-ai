@@ -15,8 +15,9 @@ from config import get_workspace
 from settings import get_settings
 from tools import undo_copy
 from tools.read_only import is_read_only
+from paths import DATA
 
-DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
+DATA_DIR = DATA
 
 # Provider keys and tokens in the brain's environment must not reach commands.
 KEEP_ENV = {"PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TERM", "TMPDIR", "TZ",

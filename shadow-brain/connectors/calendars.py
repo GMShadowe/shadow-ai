@@ -21,9 +21,9 @@ import recurring_ical_events
 
 import netguard
 from connectors import calendar_app
+from paths import DATA
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PATH = os.path.join(BASE_DIR, "data", "calendar.json")
+PATH = os.path.join(DATA, "calendar.json")
 MAX_CALENDARS = 5
 MAX_BYTES = 8 * 1024 * 1024
 TIMEOUT = 20

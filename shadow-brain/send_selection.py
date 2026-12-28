@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 TOKEN_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "auth_token")
-PORT = int(os.environ.get("SHADOW_PORT", "8765"))
+PORT = 8765
 
 
 def say(message: str) -> None:
@@ -30,6 +30,9 @@ def send(text: str, token: str) -> str:
 
 
 def main() -> int:
+    global TOKEN_PATH, PORT
+    if len(sys.argv) > 2:
+        TOKEN_PATH, PORT = sys.argv[1], int(sys.argv[2])
     text = sys.stdin.buffer.read().decode("utf-8", errors="replace")
     try:
         with open(TOKEN_PATH, "r", encoding="utf-8") as f:

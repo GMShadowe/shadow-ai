@@ -36,6 +36,7 @@ import talk
 from tools import dates, people, screen, tables
 from tools.attachments import first_look
 from awareness import identity, turn_facts
+from paths import DATA
 
 RULES = (
     "Be honest. If you don't know something, say so instead of guessing. "
@@ -100,7 +101,7 @@ LENGTHS = {
     "detailed": "Give thorough, well-explained answers.",
 }
 
-LOG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "turns.jsonl")
+LOG_PATH = os.path.join(DATA, "turns.jsonl")
 
 FILLER = [
     "can you", "could you", "would you", "please", "tell me about", "tell me",

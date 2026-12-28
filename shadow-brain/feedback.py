@@ -21,7 +21,9 @@ import os
 import tempfile
 from datetime import datetime
 
-PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "feedback.json")
+from paths import DATA
+
+PATH = os.path.join(DATA, "feedback.json")
 
 RATINGS = ("up", "down")
 

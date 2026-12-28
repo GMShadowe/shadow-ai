@@ -19,8 +19,9 @@ from typing import Callable
 import psutil
 
 import assistants
+from paths import DATA
 
-PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "routines.json")
+PATH = os.path.join(DATA, "routines.json")
 MAX_ROUTINES = 10
 MAX_REMINDERS = 50
 MAX_NAME = 60

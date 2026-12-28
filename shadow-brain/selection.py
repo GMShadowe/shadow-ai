@@ -14,6 +14,8 @@ import threading
 import time
 import uuid
 
+import auth
+
 MAX_CHARS = 12000
 KEEP_SECONDS = 600
 MAX_WAITING = 20
@@ -81,7 +83,7 @@ def installed() -> bool:
 
 def _workflow() -> dict:
     text = {"Container": "List", "Types": ["com.apple.cocoa.string"]}
-    command = f"{shlex.quote(sys.executable)} -I {shlex.quote(SENDER)}"
+    command = shlex.join([sys.executable, "-I", SENDER, auth.TOKEN_PATH, auth.PORT])
     action = {
         "AMAccepts": {**text, "Optional": True}, "AMProvides": text,
         "AMActionVersion": "2.0.3", "AMApplication": ["Automator"],

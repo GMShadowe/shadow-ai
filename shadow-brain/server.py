@@ -17,6 +17,7 @@ import ollama
 from fastapi import Body, FastAPI, HTTPException, Request
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
+from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
@@ -59,6 +60,11 @@ from tools.registry import TOOLS
 from memory import chat_notes, long_term, past_chats, recent, saver
 
 VERSION = "0.1.0"
+UI_DIR = os.environ.get("SHADOW_UI")
+# The app's cookie goes to every port on 127.0.0.1, so the page may load nothing from another one.
+UI_POLICY = ("default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; "
+             "img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; "
+             "object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'")
 MAX_IMAGES = 4
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 # Four images at the cap, base64-encoded, plus the message around them.
@@ -117,6 +123,9 @@ app = FastAPI(title="Shadow Brain", lifespan=lifespan)
 # be forgotten when someone adds the next endpoint.
 @app.middleware("http")
 async def require_token(request: Request, call_next):
+    if UI_DIR and request.scope["path"].startswith("/api/"):
+        path = request.scope["path"][len("/api"):]
+        request.scope.update(path=path, raw_path=path.encode())
     refusal = auth.check(request.method, request.url.path, request.headers)
     if refusal:
         status, reason = refusal
@@ -2328,3 +2337,16 @@ def delete_routine(rid: str):
 def get_greetings():
     from greetings import greetings
     return {"greetings": greetings()}
+
+
+class _Interface(StaticFiles):
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Content-Security-Policy"] = UI_POLICY
+        # An update replaces the page; only its hashed files may be kept.
+        response.headers["Cache-Control"] = "max-age=31536000, immutable" if path.startswith("assets") else "no-cache"
+        return response
+
+
+if UI_DIR:
+    app.mount("/", _Interface(directory=UI_DIR, html=True))
