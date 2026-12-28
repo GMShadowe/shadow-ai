@@ -5,7 +5,9 @@ import { getNeededModels, getSettings, testCustomModel, updateSettings } from "@
 import type { Json } from "@/lib/api/client";
 import EndpointForm from "@/features/settings/EndpointForm";
 import { ArrowRightIcon, LogoMark } from "@/components/icons";
-import AssistantWizard, { BLANK, type AssistantProfile, type ToolInfo } from "./AssistantWizard";
+import { BLANK, type AssistantProfile, type ToolInfo } from "./AssistantWizard";
+import { AccessStep, Manner, MemoryStep } from "./SetupSteps";
+import { SUGGESTED, toolStates, type Access } from "./access";
 import MachineFigure, { type KeyPress, type Stage } from "./MachineFigure";
 import PullProgress from "./PullProgress";
 import { EMBEDDER, VIDEO_MODEL, builtInTiers, callouts as makeCallouts, formatBytes, memoryOnTheBox, type Hardware, type PartId, type Tier } from "./machine";
@@ -13,14 +15,16 @@ import "./onboarding.css";
 
 interface SetupReport {
   models?: ModelInfo[];
+  settings?: { workspace?: string };
   tools?: ToolInfo[];
   recommended_model?: string;
   hardware?: Hardware;
   cool?: { on: boolean; default: boolean };
 }
 
-/* First run: what this is, this computer and the model it runs, a name, the
-   download, and done.
+/* First run. It asks first: a quick start is a name and the download, with
+   what Shadow picked shown beside it; the thorough one goes through the model,
+   how it talks, what it may do and what it remembers, one topic at a time.
 
    It sets up the assistant that already exists rather than creating one: the
    brain makes a 'default' assistant the first time anything asks for one, so
@@ -32,7 +36,14 @@ interface SetupReport {
    machine's scan, the keys press as the name is typed, the download path
    fills with Ollama's own byte counts. */
 
-const STAGES: Stage[] = ["welcome", "computer", "name", "download", "done"];
+type Way = "quick" | "thorough";
+
+const PATHS: Record<Way, Stage[]> = {
+  quick: ["welcome", "name", "download", "done"],
+  thorough: ["welcome", "computer", "name", "manner", "access", "memory", "download", "done"],
+};
+// Where nothing fits, even a quick start has to ask for a model to use.
+const QUICK_WITHOUT_A_MODEL: Stage[] = ["welcome", "computer", "name", "download", "done"];
 
 const PROMISES: [string, string][] = [
   ["Local", "The model runs in Ollama on this machine. Shadow hosts nothing."],
@@ -72,12 +83,12 @@ function Title({ children, sub }: { children: ReactNode; sub?: ReactNode }) {
   );
 }
 
-function Steps({ index, canGoTo, onGo }: { index: number; canGoTo: (i: number) => boolean; onGo: (i: number) => void }) {
+function Steps({ count, index, canGoTo, onGo }: { count: number; index: number; canGoTo: (i: number) => boolean; onGo: (i: number) => void }) {
   return (
     <div className="mb-10 flex items-center gap-1.5">
-      {STAGES.map((s, i) => (
+      {Array.from({ length: count }, (_, i) => (
         <button
-          key={s}
+          key={i}
           type="button"
           disabled={!canGoTo(i)}
           onClick={() => onGo(i)}
@@ -155,7 +166,7 @@ function TierPicker({ tiers, value, recommended, onChange, onConsider }: {
 /* Someone who doesn't know a model is running can read a hot, loud laptop as
    something wrong with it. Said before the first answer, not after. Freeing
    the processor is only claimed where Cool mode really does it. */
-function Heat({ cool, onCpu, ram, onCool }: { cool: boolean; onCpu: boolean; ram: number; onCool: (on: boolean) => void }) {
+function Heat({ cool, hw, onCool }: { cool: boolean; hw: Hardware; onCool: (on: boolean) => void }) {
   return (
     <div className="mb-7 rounded-xl border border-line">
       <div className="px-4 pb-3 pt-3.5">
@@ -164,18 +175,7 @@ function Heat({ cool, onCpu, ram, onCool }: { cool: boolean; onCpu: boolean; ram
           While it answers, this computer does the work a data centre would. The fans may spin up and it may get warm.
           That's the model running here, and it settles once the answer is done.
         </p>
-        {onCpu && (
-          <p className="mt-2 text-[13px] leading-relaxed text-ink-muted">
-            This computer has no graphics chip Shadow can use, so the model runs on the processor. The first answer
-            in a chat can take a minute or more; replies after that come quicker.
-          </p>
-        )}
-        {ram > 0 && ram <= 8 && (
-          <p className="mt-2 text-[13px] leading-relaxed text-ink-muted">
-            This computer has {ram} GB of memory and Shadow uses about 4 GB while it answers. Close heavy apps and
-            browser tabs for the best speed.
-          </p>
-        )}
+        <Limits hw={hw} />
       </div>
       <div className="flex items-center justify-between gap-4 border-t border-line px-4 py-3">
         <span>
@@ -199,22 +199,78 @@ function Heat({ cool, onCpu, ram, onCool }: { cool: boolean; onCpu: boolean; ram
   );
 }
 
-/* The Customize form picks from the same tiers. A tier that fits but isn't
-   downloaded yet is the point of setup, so it is offered, not greyed out. */
-function setupModels(models: ModelInfo[]): ModelInfo[] {
-  return models
-    .filter((m) => !m.custom)
-    .map((m) => ({ ...m, available: m.fits ?? m.available, reason: m.fits === false ? `Needs ${m.needs}` : undefined }));
+function Start({ title, says, onClick, disabled }: { title: string; says: string; onClick: () => void; disabled: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className="press group flex items-center gap-4 rounded-xl border border-line px-4 py-4 text-left enabled:hover:border-ink-faint enabled:hover:bg-panel/60 disabled:opacity-40"
+    >
+      <span className="min-w-0 flex-1">
+        <span className="block text-[15px] font-medium text-ink">{title}</span>
+        <span className="mt-1 block text-[13px] leading-relaxed text-ink-muted">{says}</span>
+      </span>
+      <ArrowRightIcon className="arrow size-4 shrink-0 text-ink-muted" />
+    </button>
+  );
+}
+
+/* A quick start still says what was picked, before anything is saved. */
+function Picked({ model, local, hw, onMore }: { model: string; local: boolean; hw: Hardware; onMore: () => void }) {
+  const rows: [string, string][] = [
+    ["Model", model],
+    ["Asks first", "Before deleting, sending, or running a command that changes anything."],
+    ...(local ? [["Heat", "The fans may spin up while it answers. That's the model working on this computer."] as [string, string]] : []),
+  ];
+  return (
+    <>
+      <dl className="mt-6 divide-y divide-line rounded-xl border border-line">
+        {rows.map(([label, text]) => (
+          <div key={label} className="flex gap-4 px-4 py-3 text-[13px] leading-relaxed">
+            <dt className="w-20 shrink-0 text-ink-faint">{label}</dt>
+            <dd className="text-ink-muted">{text}</dd>
+          </div>
+        ))}
+      </dl>
+      {local && <Limits hw={hw} />}
+      <button type="button" onClick={onMore} className="mt-3 text-[13px] text-signal underline-offset-2 hover:underline">
+        Choose these myself
+      </button>
+    </>
+  );
+}
+
+function Limits({ hw }: { hw: Hardware }) {
+  const ram = memoryOnTheBox(hw.ram_total_gb ?? 0);
+  return (
+    <>
+      {hw.runs_on_cpu && (
+        <p className="mt-2 text-[13px] leading-relaxed text-ink-muted">
+          This computer has no graphics chip Shadow can use, so the model runs on the processor. The first answer
+          in a chat can take a minute or more; replies after that come quicker.
+        </p>
+      )}
+      {ram > 0 && ram <= 8 && (
+        <p className="mt-2 text-[13px] leading-relaxed text-ink-muted">
+          This computer has {ram} GB of memory and Shadow uses about 4 GB while it answers. Close heavy apps and
+          browser tabs for the best speed.
+        </p>
+      )}
+    </>
+  );
 }
 
 export default function Onboarding({ onFinished }: { onFinished: () => void }) {
   const [report, setReport] = useState<SetupReport | null>(null);
   const [stage, setStage] = useState<Stage>("welcome");
-  const [visited, setVisited] = useState(0);
+  const [way, setWay] = useState<Way | null>(null);
+  const [access, setAccess] = useState<Access>(SUGGESTED);
+  const [skipped, setSkipped] = useState<string[]>([]);
+  const [attempt, setAttempt] = useState(0);
   const [profile, setProfile] = useState<AssistantProfile>(BLANK);
   const [tierId, setTierId] = useState("default");
   const [cool, setCool] = useState(false);
-  const [custom, setCustom] = useState(false);
   const [apiModel, setApiModel] = useState<{ id: string; label: string; host: string } | null>(null);
   const [hovered, setHovered] = useState<PartId | null>(null);
   const [considering, setConsidering] = useState<Tier | null>(null);
@@ -241,9 +297,10 @@ export default function Onboarding({ onFinished }: { onFinished: () => void }) {
   const recommended = report?.recommended_model ?? "default";
   const tier = tiers.find((t) => t.id === tierId) ?? tiers[0];
   const fitsNothing = tiers.length > 0 && tiers.every((t) => !t.fits);
-  const name = profile.name.trim();
-  const display = name || "Shadow";
-  const index = STAGES.indexOf(stage);
+  const display = profile.name.trim() || "Shadow";
+  const path = way === "thorough" ? PATHS.thorough : fitsNothing ? QUICK_WITHOUT_A_MODEL : PATHS.quick;
+  const index = path.indexOf(stage);
+  const set = (patch: Partial<AssistantProfile>) => setProfile((p) => ({ ...p, ...patch }));
 
   const items = useMemo(() => (tier ? makeCallouts(hw, tier, recommended, considering) : []), [hw, tier, recommended, considering]);
 
@@ -259,14 +316,13 @@ export default function Onboarding({ onFinished }: { onFinished: () => void }) {
     [missing, tier]
   );
   const diskFill =
-    stage === "done" ? 1 : stage === "download" && downloads.length ? (pull.index + (pull.fraction ?? 0)) / downloads.length : 0;
+    stage === "done" ? (skipped.length ? 0 : 1) : stage === "download" && downloads.length ? (pull.index + (pull.fraction ?? 0)) / downloads.length : 0;
 
   const go = useCallback((next: Stage) => {
     setStage(next);
     setHovered(null);
     setConsidering(null);
     setError(null);
-    setVisited((v) => Math.max(v, STAGES.indexOf(next)));
   }, []);
 
   useEffect(() => {
@@ -279,13 +335,12 @@ export default function Onboarding({ onFinished }: { onFinished: () => void }) {
      machine that already has both models skips the download step instead of
      showing two bars that finish at once. */
   async function saveAndContinue() {
-    if (!name || saving) return;
+    if (saving) return;
     setSaving(true);
     setError(null);
     try {
-      const model = apiModel?.id ?? (custom ? profile.model : (tier?.id ?? "default"));
-      await updateSettings({ ...profile, name, model, cool_mode: cool });
-      setTierId(model);
+      const model = apiModel?.id ?? tier?.id ?? "default";
+      await updateSettings({ ...profile, tools: toolStates(access, report?.tools ?? []), name: display, model, cool_mode: cool });
       const needed = await getNeededModels(model);
       if (!needed.ollama_up) {
         setError("Ollama isn't answering, so nothing can be downloaded yet. Start Ollama and try again.");
@@ -311,7 +366,6 @@ export default function Onboarding({ onFinished }: { onFinished: () => void }) {
       return;
     }
     setApiModel({ id: m.id, label: m.label, host: m.host });
-    setProfile((p) => ({ ...p, model: m.id }));
     go("name");
   }
 
@@ -324,6 +378,12 @@ export default function Onboarding({ onFinished }: { onFinished: () => void }) {
       setError((e as Error).message);
       setSaving(false);
     }
+  }
+
+  function retry() {
+    setSkipped([]);
+    setAttempt((n) => n + 1);
+    go("download");
   }
 
   const onPullDone = useCallback(() => go("done"), [go]);
@@ -349,7 +409,31 @@ export default function Onboarding({ onFinished }: { onFinished: () => void }) {
 
   // Back is only offered before anything is saved: once the download starts,
   // going back would mean undoing a choice the brain has already acted on.
-  const canGoTo = (i: number) => i < index && index <= 2 && i <= visited;
+  const before = stage !== "download" && stage !== "done";
+  const canGoTo = (i: number) => before && i < index;
+
+  function start(chosen: Way) {
+    setWay(chosen);
+    go(chosen === "thorough" || fitsNothing ? "computer" : "name");
+  }
+
+  /** Moves on, or saves after the last question. */
+  function next() {
+    const following = path[index + 1];
+    if (following === "download") saveAndContinue();
+    else go(following);
+  }
+
+  const moves = (label = "Continue") => (
+    <div className="flex items-center gap-2">
+      <Button onClick={next} disabled={saving} arrow>
+        {saving ? "Saving…" : label}
+      </Button>
+      <Button quiet onClick={() => go(path[index - 1])} disabled={saving}>
+        Back
+      </Button>
+    </div>
+  );
 
   const banner = error && (
     <div className="mt-4 rounded-lg border border-danger/40 bg-danger/5 px-3 py-2.5 text-[13px] leading-relaxed text-ink">{error}</div>
@@ -375,13 +459,13 @@ export default function Onboarding({ onFinished }: { onFinished: () => void }) {
           <div ref={leanRef} className="flex h-full w-full items-center justify-center">
             {tier && (
               <MachineFigure
-                stage={stage}
+                stage={skipped.length ? "name" : stage}
                 callouts={items}
                 name={profile.name}
                 progress={stage === "download" ? pull.fraction : null}
                 diskFill={Math.min(1, Math.max(0, diskFill))}
                 arrivals={stage === "download" ? pull.index : 0}
-                hovered={hovered}
+                hovered={stage === "memory" ? "disk" : hovered}
                 onHover={setHovered}
                 keyPress={keyPress}
                 cool={cool}
@@ -392,30 +476,42 @@ export default function Onboarding({ onFinished }: { onFinished: () => void }) {
 
         <section className="flex items-center px-6 pb-12 pt-4 lg:px-14 lg:py-10">
           <div className="w-full max-w-lg">
-            <Steps index={index} canGoTo={canGoTo} onGo={(i) => go(STAGES[i])} />
+            {stage !== "welcome" && <Steps count={path.length} index={index} canGoTo={canGoTo} onGo={(i) => go(path[i])} />}
 
-            <div key={`${stage}-${custom}`} className="stagger">
+            <div key={stage} className="stagger">
               {stage === "welcome" && (
                 <>
                   <h1 className="font-serif text-[clamp(2rem,3.6vw,3.25rem)] font-normal leading-[1.06] tracking-[-0.02em] text-ink">
-                    <span className="callout block" style={vars({ "--delay": "1500ms" })}>
+                    <span className="callout block" style={vars({ "--delay": "600ms" })}>
                       Your computer.
                     </span>
-                    <span className="callout block" style={vars({ "--delay": "1900ms" })}>
-                      <span className="highlight on-accent" style={vars({ "--delay": "2200ms" })}>
+                    <span className="callout block" style={vars({ "--delay": "850ms" })}>
+                      <span className="highlight on-accent" style={vars({ "--delay": "1100ms" })}>
                         Your assistant.
                       </span>
                       <span className="caret" />
                     </span>
                   </h1>
-                  <p className="callout mb-7 mt-4 max-w-md text-[15px] leading-relaxed text-ink-muted" style={vars({ "--delay": "2500ms" })}>
+                  <p className="callout mb-7 mt-4 max-w-md text-[15px] leading-relaxed text-ink-muted" style={vars({ "--delay": "1250ms" })}>
                     Shadow runs here, on this computer. No account, nothing to sign in to, and nothing goes online unless you ask for it.
                   </p>
-                  <div className="callout" style={vars({ "--delay": "2700ms" })}>
-                    <Button onClick={() => go("computer")} disabled={!report} arrow>
-                      Set up
-                    </Button>
+                  <div className="callout grid gap-3" style={vars({ "--delay": "1400ms" })}>
+                    <Start
+                      title="Quick start"
+                      says={fitsNothing ? "Connect a model, give it a name, and start." : "Give it a name. Shadow picks the rest to suit this computer."}
+                      onClick={() => start("quick")}
+                      disabled={!report}
+                    />
+                    <Start
+                      title="Take me through it"
+                      says="Choose the model, how it talks, what it may do and what it remembers. Every step has a suggestion."
+                      onClick={() => start("thorough")}
+                      disabled={!report}
+                    />
                   </div>
+                  <p className="callout mt-4 text-[13px] text-ink-faint" style={vars({ "--delay": "1550ms" })}>
+                    Everything can be changed later in Settings.
+                  </p>
                   {banner}
                 </>
               )}
@@ -429,6 +525,11 @@ export default function Onboarding({ onFinished }: { onFinished: () => void }) {
                   </Title>
                   <EndpointForm onAdded={apiModelAdded} />
                   {banner}
+                  <div className="mt-5">
+                    <Button quiet onClick={() => go("welcome")}>
+                      Back
+                    </Button>
+                  </div>
                 </>
               )}
 
@@ -447,22 +548,12 @@ export default function Onboarding({ onFinished }: { onFinished: () => void }) {
                   <div className="mb-7">
                     <TierPicker tiers={tiers} value={tier} recommended={recommended} onChange={(t) => setTierId(t.id)} onConsider={considerTier} />
                   </div>
-                  <Heat cool={cool} onCpu={!!hw.runs_on_cpu} ram={memoryOnTheBox(hw.ram_total_gb ?? 0)} onCool={setCool} />
-                  <div>
-                    <Button
-                      onClick={() => {
-                        setProfile((p) => ({ ...p, model: tier.id }));
-                        go("name");
-                      }}
-                      arrow
-                    >
-                      Continue with {tier.label}
-                    </Button>
-                  </div>
+                  <Heat cool={cool} hw={hw} onCool={setCool} />
+                  {moves(`Continue with ${tier.label}`)}
                 </>
               )}
 
-              {stage === "name" && !custom && tier && (
+              {stage === "name" && tier && (
                 <>
                   <Title sub="It uses this name when it talks to you. You can change it later.">What should it be called?</Title>
                   <input
@@ -473,58 +564,61 @@ export default function Onboarding({ onFinished }: { onFinished: () => void }) {
                     aria-label="Name"
                     onChange={(e) => setProfile({ ...profile, name: e.target.value })}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter") saveAndContinue();
+                      if (e.key === "Enter") next();
                       else if (e.key.length === 1) setKeyPress((k) => ({ char: e.key, n: (k?.n ?? 0) + 1 }));
                       else if (e.key === "Backspace") setKeyPress((k) => ({ char: "=", n: (k?.n ?? 0) + 1 }));
                     }}
                     className="w-full border-b border-line bg-transparent pb-2 font-serif text-[2rem] text-ink placeholder:text-ink-faint/50 transition-colors duration-150 focus:border-signal focus:outline-none"
                   />
-                  <p className="mt-5 text-[13px] leading-relaxed text-ink-faint">
-                    Quick start uses <span className="text-ink">{apiModel?.label ?? tier.label}</span>, medium effort, a friendly tone
-                    {cool ? ", Cool mode" : ""}, and asks you before anything that can run a command.
-                  </p>
+                  {way === "quick" && (
+                    <Picked
+                      model={apiModel ? `${apiModel.label}, on ${apiModel.host}` : `${tier.label}. ${tier.blurb}`}
+                      local={!apiModel}
+                      hw={hw}
+                      onMore={() => {
+                        setWay("thorough");
+                        go("computer");
+                      }}
+                    />
+                  )}
                   {banner}
-                  <div className="mt-7 flex items-center gap-2">
-                    <Button onClick={saveAndContinue} disabled={!name || saving} arrow>
-                      {saving ? "Saving…" : "Quick start"}
-                    </Button>
-                    {!apiModel && (
-                      <Button quiet onClick={() => setCustom(true)} disabled={saving}>
-                        Customize
-                      </Button>
-                    )}
-                  </div>
+                  <div className="mt-7">{moves()}</div>
                 </>
               )}
 
-              {stage === "name" && custom && (
+              {stage === "manner" && (
                 <>
-                  <Title sub="The same settings the Settings window has. Everything here can be changed later.">Your assistant</Title>
-                  <AssistantWizard
-                    value={profile}
-                    onChange={setProfile}
-                    models={setupModels(report?.models ?? [])}
-                    tools={report?.tools ?? []}
-                    recommended={recommended}
-                  />
+                  <Title sub="Pick one to see how it would answer.">How should {display} talk?</Title>
+                  <Manner profile={profile} set={set} />
+                  {moves()}
+                </>
+              )}
+
+              {stage === "access" && (
+                <>
+                  <Title sub="When it asks, you see exactly what it wants to do.">What may {display} do?</Title>
+                  <AccessStep access={access} workspace={report?.settings?.workspace ?? "~/shadow_workspace"} onChange={setAccess} />
+                  {moves()}
+                </>
+              )}
+
+              {stage === "memory" && (
+                <>
+                  <Title sub="All of it is kept in files on this computer. You can read, change and delete it in Settings.">
+                    What should it remember?
+                  </Title>
+                  <MemoryStep profile={profile} set={set} />
                   {banner}
-                  <div className="mt-7 flex items-center gap-2">
-                    <Button onClick={saveAndContinue} disabled={!name || saving} arrow>
-                      {saving ? "Saving…" : "Continue"}
-                    </Button>
-                    <Button quiet onClick={() => setCustom(false)} disabled={saving}>
-                      Back to quick start
-                    </Button>
-                  </div>
+                  {moves("Finish")}
                 </>
               )}
 
               {stage === "download" && (
                 <>
-                  <Title sub="One is the model that answers you, the other is the small one that lets it remember things. Both come from Ollama and then stay on this computer.">
+                  <Title sub="The parts that answer, remember and watch videos. They come from Ollama once and then stay on this computer.">
                     Downloading
                   </Title>
-                  <PullProgress models={missing} onDone={onPullDone} onError={setError} onProgress={onPullProgress} />
+                  <PullProgress key={attempt} models={missing} onDone={onPullDone} onError={setError} onProgress={onPullProgress} />
                   <div className="mt-8 min-h-16 border-l-2 border-signal pl-4">
                     <div key={promise} className="promise">
                       <div className="text-sm text-ink">{PROMISES[promise][0]}</div>
@@ -541,8 +635,17 @@ export default function Onboarding({ onFinished }: { onFinished: () => void }) {
                     </p>
                   )}
                   {error && (
-                    <div className="mt-6">
-                      <Button quiet onClick={() => go("done")}>
+                    <div className="mt-6 flex items-center gap-2">
+                      <Button onClick={retry} arrow>
+                        Try again
+                      </Button>
+                      <Button
+                        quiet
+                        onClick={() => {
+                          setSkipped(missing.slice(pull.index));
+                          go("done");
+                        }}
+                      >
                         Skip for now
                       </Button>
                     </div>
@@ -550,7 +653,30 @@ export default function Onboarding({ onFinished }: { onFinished: () => void }) {
                 </>
               )}
 
-              {stage === "done" && (
+              {stage === "done" && skipped.length > 0 && (
+                <>
+                  <Title
+                    sub={
+                      tier && skipped.includes(tier.base)
+                        ? `${tier.label}, the model that answers, isn't downloaded, so ${display} can't reply yet.`
+                        : `${display} can answer, but ${skipped.includes(EMBEDDER.base) ? "it can't remember things" : "it can't watch videos"} until the rest is downloaded.`
+                    }
+                  >
+                    One thing is missing.
+                  </Title>
+                  {banner}
+                  <div className="flex items-center gap-2">
+                    <Button onClick={retry} arrow>
+                      Try the download again
+                    </Button>
+                    <Button quiet onClick={finish} disabled={saving}>
+                      Open Shadow anyway
+                    </Button>
+                  </div>
+                </>
+              )}
+
+              {stage === "done" && !skipped.length && (
                 <>
                   <Title sub="Its chats and memory live in a folder on this computer. You can make up to three assistants, each with its own.">
                     {display} is{" "}

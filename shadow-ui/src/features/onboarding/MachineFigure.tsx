@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { greeting, type Callout, type PartId } from "./machine";
 
-export type Stage = "welcome" | "computer" | "name" | "download" | "done";
+export type Stage = "welcome" | "computer" | "name" | "manner" | "access" | "memory" | "download" | "done";
 
 const C = 0.866;
 const S = 0.5;
@@ -230,7 +230,7 @@ function ScreenContent({ stage, name, progress }: { stage: Stage; name: string; 
       </g>
     );
   }
-  if (stage === "name") {
+  if (stage === "name" || stage === "manner" || stage === "access" || stage === "memory") {
     return (
       <g>
         <rect x={cx - 52} y={34} width={104} height={18} rx={9} fill="none" stroke="var(--figure-line)" strokeOpacity={0.4} />
