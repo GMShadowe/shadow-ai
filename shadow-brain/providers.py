@@ -130,17 +130,22 @@ def _watched_stream(chunks):
 
 
 ROOM_FOR_TWO_GB = 24
+ROOM_BESIDE_STRONGEST_GB = 48
 UNLOAD_WAIT_SECONDS = 60
 _ram_gb: int | None = None
 
 
-def room_for_two() -> bool:
+def room_for_two(model: str = "") -> bool:
+    """The strongest tier takes most of a 32 GB computer by itself."""
     global _ram_gb
     if _ram_gb is None:
         import psutil
         from hardware import memory_on_the_box
         _ram_gb = memory_on_the_box(psutil.virtual_memory().total / 1e9)
-    return _ram_gb >= ROOM_FOR_TWO_GB
+    from config import TIER_ORDER, load_tier_config
+    strongest = load_tier_config(TIER_ORDER[-1])["base_model"]
+    alone = model == strongest or strongest in loaded_chat_models()
+    return _ram_gb >= (ROOM_BESIDE_STRONGEST_GB if alone else ROOM_FOR_TWO_GB)
 
 
 def loaded_chat_models() -> list[str]:
@@ -201,9 +206,9 @@ def _drop_saved_chats() -> None:
 
 
 def _unload_others(model: str) -> None:
-    if room_for_two():
-        return
     try:
+        if room_for_two(model):
+            return
         others = _others(model)
         if others:
             print(f"[model] unloading {', '.join(others)} before {model}: this computer can't hold both")

@@ -50,6 +50,14 @@ def test_a_machine_with_room_keeps_both(monkeypatch):
     assert client.unloaded == []
 
 
+def test_the_strongest_model_has_a_32_gb_computer_to_itself(monkeypatch):
+    client = FakeClient(["qwen3.5:9b"])
+    monkeypatch.setattr(providers, "_ollama_client", client)
+    monkeypatch.setattr(providers, "_ram_gb", 32)
+    providers.ollama_chat("gemma4:26b", [])
+    assert client.unloaded == ["qwen3.5:9b"]
+
+
 def test_greetings_use_the_model_already_loaded(data_dir, monkeypatch):
     import greetings
     client = FakeClient(["qwen3.5:9b", "nomic-embed-text:latest"])
