@@ -7,17 +7,17 @@ from settings import get_settings
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
-# Three tiers, and the ids match the labels the user sees - the old
+# Four tiers, and the ids match the labels the user sees - the old
 # potato/medium/good ids against Efficient/Default/Plus labels were a
 # standing source of confusion.
-TIER_ORDER = ["default", "plus", "primal", "inkling", "gpt-oss"]
+TIER_ORDER = ["default", "plus", "primal", "max"]
 
 # Old ids, so saved profiles and remembered preferences keep working.
 # "potato" was the 2B tier, dropped because its failures were tool-use
 # competence rather than anything a smaller choice of tools could fix
 # (see the tool tree note in CLAUDE.md). Anything pointing at it lands on
 # the new floor, the 4B.
-TIER_ALIASES = {"potato": "default", "medium": "default", "good": "plus"}
+TIER_ALIASES = {"potato": "default", "medium": "default", "good": "plus", "inkling": "max", "gpt-oss": "max"}
 
 # Effort is how hard Shadow thinks. The steps are only where a turn that never
 # finishes is stopped: a money sum ran out one subtraction short at six.
@@ -33,7 +33,7 @@ CARE_TOKENS = 700
 def normalize_tier(name: str | None) -> str | None:
     """A model id as it is today, or None if the name means nothing.
 
-    Besides the three tiers this accepts the user's own models, whose ids
+    Besides the built-in tiers this accepts the user's own models, whose ids
     are prefixed byom: or byok: (see custom.py). They behave like tiers
     everywhere above this file.
     """
@@ -125,7 +125,7 @@ def is_placeholder(name: str | None = None) -> bool:
 
 
 def all_tiers(include_custom: bool = True) -> list[dict]:
-    """The three tiers, then the user's own models, in picker order."""
+    """The built-in tiers, then the user's own models, in picker order."""
     out = [load_tier_config(n) for n in TIER_ORDER]
     if include_custom:
         import custom

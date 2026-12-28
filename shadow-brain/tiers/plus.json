@@ -2,14 +2,12 @@
   "label": "Plus",
   "description": "Better answers, runs warmer.",
   "base_model": "qwen3.5:9b",
-  "requires": {
-    "ram": 16,
-    "graphics": true
-  },
-  "needs": "16 GB of memory and a graphics chip Shadow can use",
+  "needs": "an Apple silicon Mac with 16 GB of memory, or a 6 GB NVIDIA card",
   "vision": true,
-  "download_gb": 7.6,
+  "download_gb": 6.6,
   "good_at": "talking things through, writing, finding and sorting files, terminal commands, short scripts, code snippets, explaining errors and finding documentation",
   "weak_at": "whole apps and programs with many parts",
-  "big_builds": false
+  "big_builds": false,
+  "needs_graphics": true,
+  "active_gb": 5.63
 }

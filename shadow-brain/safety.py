@@ -76,7 +76,7 @@ def too_big(model: str, size_bytes: int | None, hw: dict | None = None) -> str |
     has = f"This computer has {memory_on_the_box(hw['ram_total_gb'])} GB"
     tier = next((t for t in all_tiers(include_custom=False) if _same(t.get("base_model") or "", model)), None)
     if tier:
-        return None if fits(hw, tier.get("requires")) else f"Needs {tier['needs']}. {has}"
+        return None if fits(hw, tier) else f"Needs {tier['needs']}. {has}"
     if not size_bytes:
         return None
     need = size_bytes / 1e9 * GROWTH + CHAT_GB

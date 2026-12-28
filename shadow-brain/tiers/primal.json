@@ -1,20 +1,11 @@
 {
   "label": "Primal",
-  "description": "Strongest of the three, and reads images.",
+  "description": "Stronger answers, and reads images.",
   "base_model": "gemma4:12b",
-  "requires": [
-    {
-      "ram": 22,
-      "graphics": true
-    },
-    {
-      "ram": 16,
-      "nvidia_vram": 12
-    }
-  ],
-  "needs": "22 GB of memory and a graphics chip Shadow can use, or 16 GB with a 12 GB NVIDIA card",
+  "needs": "an Apple silicon Mac with 18 GB of memory, or a 6 GB NVIDIA card",
   "vision": true,
   "adapters": false,
-  "download_gb": 7.6,
-  "download_approx": true
+  "download_gb": 8.0,
+  "needs_graphics": true,
+  "active_gb": 7.38
 }

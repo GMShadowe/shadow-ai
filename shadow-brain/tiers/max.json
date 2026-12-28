@@ -1,0 +1,12 @@
+{
+  "label": "Max",
+  "description": "The strongest. For powerful computers.",
+  "base_model": "gemma4:26b",
+  "needs": "an Apple silicon Mac with 32 GB of memory, or a 16 GB NVIDIA card and 16 GB of memory",
+  "needs_graphics": true,
+  "vision": true,
+  "adapters": false,
+  "strong": true,
+  "download_gb": 18.7,
+  "active_gb": 2.7
+}

@@ -51,7 +51,7 @@ from config import (TIER_ORDER, EFFORT_STEPS, all_tiers, get_workspace, is_place
                     load_tier_config, normalize_tier)
 from settings import SettingsError, get_settings, router_in_use, update_settings
 from tools.state import default_state, offline, tool_state
-from hardware import fits, get_hardware, recommend_tier
+from hardware import DISK_SPARE_GB, expect, get_hardware, no_disk_room, recommend_tier
 from adapters.registry import list_adapters
 from tools import attachments, display, screen, shell, video
 from tools.registry import TOOLS
@@ -366,13 +366,11 @@ def _models(hw: dict) -> list[dict]:
     installed = _installed_models()
     models = []
     for cfg in all_tiers():
-        # The strong tier is a different model per platform, and is only
-        # listed on a computer that can run it.
-        if cfg.get("hidden") and not fits(hw, cfg.get("requires")):
-            continue
         reason = None
         size = (installed or {}).get(cfg["base_model"]) or (installed or {}).get(f"{cfg['base_model']}:latest")
         too_big = None if cfg.get("kind") == "byok" else safety.too_big(cfg["base_model"], size, hw)
+        missing = installed is not None and not _have_model(cfg["base_model"], installed)
+        no_room = no_disk_room(hw, cfg) if missing and not cfg.get("custom") else None
         if cfg.get("kind") == "byok" and offline():
             reason = "Offline mode is on, so nothing may leave this computer."
         elif cfg.get("kind") == "byok":
@@ -384,6 +382,8 @@ def _models(hw: dict) -> list[dict]:
             reason = cfg.get("placeholder_reason") or "No model chosen for this tier yet."
         elif too_big:
             reason = too_big
+        elif no_room:
+            reason = no_room
         elif installed is not None and not _have_model(cfg["base_model"], installed):
             reason = f"Not downloaded. Run: ollama pull {cfg['base_model']}"
         # Deliberately field by field: a BYOK config carries an API key and
@@ -405,9 +405,12 @@ def _models(hw: dict) -> list[dict]:
             "reason": reason,
             # Whether this computer can run it at all, apart from whether it
             # is downloaded yet: setup offers a tier that fits and isn't pulled.
-            "fits": too_big is None,
-            "needs": cfg.get("needs"),
-            "strong": bool(cfg.get("hidden")),
+            # Default stays on offer with a full disk: nothing fitting means "use
+            # an API model", and there the download itself says what to free up.
+            "fits": too_big is None and (no_room is None or cfg["tier"] == "default"),
+            "needs": f"{cfg['download_gb'] + DISK_SPARE_GB:.0f} GB of free disk space" if no_room and not too_big else cfg.get("needs"),
+            "expect": None if cfg.get("custom") or too_big else expect(hw, cfg),
+            "strong": bool(cfg.get("strong")),
             "download_gb": cfg.get("download_gb"),
             "download_approx": bool(cfg.get("download_approx")),
         })
@@ -446,6 +449,7 @@ def _log_turns() -> int:
 
 def _settings_payload() -> dict:
     hardware = get_hardware(get_workspace())
+    installed = _installed_models()
     return {
         "version": VERSION,
         "settings": {**get_settings(), "router": router_in_use()},
@@ -457,7 +461,7 @@ def _settings_payload() -> dict:
         # because rates differ per provider and a wrong number is worse.
         "usage": usage_store.all_summaries(),
         "hardware": hardware,
-        "recommended_model": recommend_tier(hardware),
+        "recommended_model": recommend_tier(hardware, set(installed or ())),
         "cool": cool.report(hardware),
         "tools": _tool_list(),
         "laya_loaded": _laya_loaded(),
@@ -877,6 +881,10 @@ def pull_model(req: PullRequest):
     reason = safety.too_big(name, None)
     if reason:
         raise HTTPException(status_code=400, detail=f"{name} is too big for this computer, so it wasn't downloaded. {reason}.")
+    tier = next((t for t in all_tiers(include_custom=False) if t["base_model"] == name), None)
+    no_room = no_disk_room(get_hardware(get_workspace()), tier) if tier else None
+    if no_room:
+        raise HTTPException(status_code=400, detail=f"{name} wasn't downloaded. {no_room}. Free up some space, then try again.")
 
     def events():
         try:

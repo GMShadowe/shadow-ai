@@ -4,7 +4,6 @@ A compact version goes into every prompt; the full version is a tool."""
 import platform
 import re
 import shutil
-import subprocess
 import threading
 import time
 from datetime import datetime
@@ -14,26 +13,11 @@ import handoff
 import safety
 from assistants import get_profile
 from config import load_tier_config, EFFORT_STEPS, get_workspace
-from hardware import memory_on_the_box
+from hardware import chip, memory_on_the_box
 from settings import get_settings
 from memory import long_term
 from tools.state import UNTRUSTED_TOOLS, offline, tool_state
 from tools.shell import platform_note
-
-_chip: str | None = None
-
-
-def chip() -> str:
-    global _chip
-    if _chip is None:
-        _chip = platform.processor() or platform.machine()
-        if platform.system() == "Darwin":
-            try:
-                _chip = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True,
-                                       timeout=3).stdout.strip() or _chip
-            except (OSError, subprocess.SubprocessError) as e:
-                print(f"[awareness] couldn't read the chip's name: {e}")
-    return _chip
 
 
 def this_computer() -> str:

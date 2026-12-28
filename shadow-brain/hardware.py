@@ -9,6 +9,7 @@ import time
 
 _gpu: dict | None = None
 _gpu_read = False
+_chip: str | None = None
 _low_power: tuple[float, bool | None] = (0.0, None)
 LOW_POWER_TTL = 30
 
@@ -23,6 +24,7 @@ def get_hardware(workspace: str) -> dict:
     info = {
         "os": os_name,
         "machine": platform.machine(),
+        "chip": chip(),
         "cpu_cores": os.cpu_count(),
         "cpu_physical": None,
         "ram_total_gb": None,
@@ -44,7 +46,33 @@ def get_hardware(workspace: str) -> dict:
     disk = shutil.disk_usage(target)
     info["disk_free_gb"] = round(disk.free / 1e9, 1)
     info["disk_total_gb"] = round(disk.total / 1e9, 1)
+    info["models_disk_free_gb"] = _models_disk_free_gb()
     return info
+
+
+def chip() -> str:
+    global _chip
+    if _chip is None:
+        _chip = platform.processor() or platform.machine()
+        if platform.system() == "Darwin":
+            try:
+                _chip = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True,
+                                       timeout=3).stdout.strip() or _chip
+            except (OSError, subprocess.SubprocessError) as e:
+                print(f"[hardware] couldn't read the chip's name: {e}")
+    return _chip
+
+
+def _models_disk_free_gb() -> float | None:
+    """On the disk Ollama keeps its models on, which needn't be the workspace's."""
+    folder = os.path.abspath(os.path.expanduser(os.environ.get("OLLAMA_MODELS") or "~/.ollama/models"))
+    while not os.path.isdir(folder) and folder != os.path.dirname(folder):
+        folder = os.path.dirname(folder)
+    try:
+        return round(shutil.disk_usage(folder).free / 1e9, 1)
+    except OSError as e:
+        print(f"[hardware] couldn't read the free space where Ollama keeps its models: {e}")
+        return None
 
 
 def runs_on_cpu(hw: dict) -> bool:
@@ -116,42 +144,86 @@ def _nvidia_vram(hw: dict) -> int:
     return card.get("vram_gb", 0) if card.get("vendor") == "nvidia" else 0
 
 
-def _platform_ok(hw: dict, wanted: str | None) -> bool:
-    is_mac = (hw.get("os") or "").startswith("macOS")
-    if wanted == "apple-silicon":
-        return is_mac and hw.get("machine") == "arm64"
-    if wanted == "not-mac":
-        return not is_mac
-    return True
+GIB = 2 ** 30 / 1e9
+# A loaded model beside its download, with a 16K chat: the 4B is 3.3 GB on disk and 3.6 loaded, and grows as it is used.
+LOADED, CHAT_GB = 1.1, 0.5
+# How much of a card a model can have; the screen and other programs use the rest.
+CARD_SHARE = 0.9
+# With less of it on the graphics chip than this, a model waits for the processor most of the time.
+MIN_ON_CARD = 0.6
+# Memory the user's own apps need beside a model for it to be suggested.
+LEFT_FOR_APPS_GB = 12
+DISK_SPARE_GB = 5
+# GB a second a model gets through, on the low side: the 4B wrote 39 tokens a second on an M5, which is 103.
+APPLE_PACE = {"Ultra": 560, "Max": 280, "Pro": 140}
+APPLE_BASE_PACE, CARD_PACE, PROCESSOR_PACE = 70, 175, 28
+FULL_PACE_CORES = 6
+QUICK, STEADY = 20, 12
 
 
-def fits(hw: dict, requires: dict | list | None) -> bool:
-    """Whether a tier's "requires" holds here. A list means any one of them."""
-    if not requires:
-        return True
-    if isinstance(requires, list):
-        return any(fits(hw, r) for r in requires)
-    return (memory_on_the_box(hw.get("ram_total_gb")) >= requires.get("ram", 0)
-            and _nvidia_vram(hw) >= requires.get("nvidia_vram", 0)
-            and _platform_ok(hw, requires.get("platform"))
-            and not (requires.get("graphics") and runs_on_cpu(hw)))
+def _memory_for_models(ram: float) -> float:
+    """Half of the first 16 GB and three quarters of the rest: the system and the user's apps don't grow with the machine."""
+    first = min(ram, 16 * GIB)
+    return first * 0.5 + (ram - first) * 0.75
 
 
-def recommend_tier(hw: dict) -> str:
-    """What runs comfortably, not the biggest thing that loads: a 9B on a
-    16 GB laptop works, but warm and slow enough to worry someone who doesn't
-    know a model is running."""
-    from config import all_tiers
-    tiers = {t["tier"]: t for t in all_tiers(include_custom=False)}
-    strong = next((t for t in tiers.values() if t.get("hidden") and fits(hw, t.get("requires"))), None)
-    if strong:
-        return strong["tier"]
-    ram = memory_on_the_box(hw.get("ram_total_gb"))
-    if (ram >= 32 or _nvidia_vram(hw) >= 12) and fits(hw, tiers["primal"].get("requires")):
-        return "primal"
-    if ram >= 24 and fits(hw, tiers["plus"].get("requires")):
-        return "plus"
-    return "default"
+def judge(hw: dict, tier: dict) -> dict:
+    """How a built-in model would run here: whether it fits, tokens a second
+    (a rough guess, only used to compare and to pick a word), and whether it is
+    comfortable enough to suggest."""
+    ram = memory_on_the_box(hw.get("ram_total_gb")) * GIB
+    if not ram:
+        return {"fits": True, "pace": None, "comfortable": False}
+    need = tier["download_gb"] * LOADED + CHAT_GB
+    if runs_on_cpu(hw):
+        # Reading a chat on the processor is so slow that only the smallest model is bearable.
+        on_card, spill, fits_here = 0.0, need, not tier.get("needs_graphics")
+        chip = PROCESSOR_PACE
+    elif hw.get("gpu"):
+        on_card = min(1.0, _nvidia_vram(hw) * GIB * CARD_SHARE / need)
+        spill = need * (1 - on_card)
+        fits_here = on_card >= MIN_ON_CARD or not tier.get("needs_graphics")
+        chip = CARD_PACE
+    else:
+        on_card, spill, fits_here = 1.0, need, True
+        chip = next((pace for name, pace in APPLE_PACE.items() if name in (hw.get("chip") or "")), APPLE_BASE_PACE)
+    processor = PROCESSOR_PACE * min(1.0, (hw.get("cpu_physical") or FULL_PACE_CORES) / FULL_PACE_CORES)
+    pace = 1 / (tier["active_gb"] * (on_card / chip + (1 - on_card) / processor))
+    fits_here = fits_here and spill <= _memory_for_models(ram)
+    return {"fits": fits_here, "pace": pace,
+            "comfortable": fits_here and pace >= STEADY and ram - spill >= LEFT_FOR_APPS_GB}
+
+
+def fits(hw: dict, tier: dict) -> bool:
+    return judge(hw, tier)["fits"]
+
+
+def expect(hw: dict, tier: dict) -> str | None:
+    """What to say about its speed here, or None when it can't be told."""
+    pace = judge(hw, tier)["pace"]
+    if pace is None:
+        return None
+    if runs_on_cpu(hw) or pace < STEADY:
+        return "Answers slowly here."
+    return "Answers quickly here." if pace >= QUICK else "Answers at a steady pace here."
+
+
+def no_disk_room(hw: dict, tier: dict) -> str | None:
+    """Why there is no room to download it, or None."""
+    free = hw.get("models_disk_free_gb")
+    if free is None or free >= tier["download_gb"] + DISK_SPARE_GB:
+        return None
+    return f"Needs {tier['download_gb'] + DISK_SPARE_GB:.0f} GB of free disk space to download. {free:.0f} GB is free"
+
+
+def recommend_tier(hw: dict, installed: set[str] | None = None) -> str:
+    """The strongest model that runs comfortably, not the biggest thing that
+    loads: a 9B on a 16 GB laptop works, but warm and slow enough to worry
+    someone who doesn't know a model is running."""
+    from config import TIER_ORDER, load_tier_config
+    good = [t for t in map(load_tier_config, TIER_ORDER) if judge(hw, t)["comfortable"]
+            and (t["base_model"] in (installed or ()) or not no_disk_room(hw, t))]
+    return good[-1]["tier"] if good else TIER_ORDER[0]
 
 
 def cool_by_default(hw: dict) -> bool:

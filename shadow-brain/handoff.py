@@ -46,8 +46,8 @@ def local_models() -> list[dict]:
     out = []
     for tier in TIER_ORDER:
         cfg = load_tier_config(tier)
-        fit = fits(hw, cfg.get("requires"))
-        if cfg.get("base_model") and (fit or not cfg.get("hidden")):
+        fit = fits(hw, cfg)
+        if cfg.get("base_model"):
             out.append({**cfg, "fits": fit, "installed": None if here is None else cfg["base_model"] in here})
     return out
 
