@@ -2,10 +2,13 @@
 Used for "remember ..." and, when it is on, auto-memory. Kept deliberately strict."""
 
 import json
+import re
+from datetime import date, timedelta
 
 import providers
 import usage
 from config import load_tier_config
+from router.classifier import REMEMBER_RE
 
 PROMPT = """You decide what is worth remembering long-term about the user, from one message.
 
@@ -23,6 +26,22 @@ Shadow"). core is true only for who the user is: their name, where they live,
 what they do or study, and how they want replies written. Everything else is
 false. If nothing is worth remembering, reply with an empty array [].
 Reply with ONLY the JSON array, nothing else."""
+
+
+ASKED_PROMPT = """The user asked their assistant to remember something.
+Write down everything they want kept, as short facts in third person about the
+user, so each one still makes sense on its own months from now. Keep every name,
+number and date they gave, exactly as written.
+
+User message: "{text}"
+
+Reply with a JSON array. Each item is {{"fact": "...", "core": true|false}}. core is
+true only for who the user is: their name, where they live, what they do or
+study, and how they want replies written. Reply with ONLY the JSON array."""
+
+# At least one: allowed to answer [], the 4B did so for every message, a locker code included.
+ASKED_FORMAT = {"type": "array", "minItems": 1, "maxItems": 5, "items": {
+    "type": "object", "properties": {"fact": {"type": "string"}, "core": {"type": "boolean"}}, "required": ["fact", "core"]}}
 
 
 REPLACE_PROMPT = """A new fact about the user was just learned:
@@ -52,7 +71,7 @@ def _fact(item) -> Fact | None:
     return fact
 
 
-def _ask(cfg: dict, prompt: str) -> str:
+def _ask(cfg: dict, prompt: str, fmt: dict | None = None) -> str:
     messages = [{"role": "user", "content": prompt}]
     if cfg.get("kind") == "byok":
         from model import _record
@@ -64,14 +83,50 @@ def _ask(cfg: dict, prompt: str) -> str:
             if chunk.usage is not None:
                 _record(cfg, chunk.usage)
         return text
-    resp = providers.ollama_chat(cfg["base_model"], messages, temperature=0)
+    resp = providers.ollama_chat(cfg["base_model"], messages, temperature=0, **({"fmt": fmt} if fmt else {}))
     return resp.message.content or ""
 
 
 def extract_facts(user_text: str, tier: str | None = None) -> list[Fact]:
+    return _extract(PROMPT.format(text=user_text[:800]), tier)
+
+
+MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*"
+DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+DAY_RE = re.compile(rf"(?<!last )(?<!every )\b(?:(today|tonight|tomorrow)|({'|'.join(DAYS)})|the (\d{{1,2}})(?:st|nd|rd|th)\b"
+                    rf"(?! (?:of )?{MONTH}\b))\b", re.I)
+
+
+def _with_dates(text: str, today: date) -> str:
+    """"the 5th" said on 28 December is 5 January; the 4B wrote 5 December."""
+    def dated(m: re.Match) -> str:
+        near, weekday, number = m[1], m[2], m[3]
+        # A month named just before ("january the 5th") already says which one.
+        if number and re.search(rf"\b{MONTH} $", text[:m.start()], re.I):
+            return m[0]
+        ahead = range(1 if (near or "").lower() == "tomorrow" else 0, 63)
+        for day in (today + timedelta(days=n) for n in ahead):
+            if near or weekday and DAYS[day.weekday()] == weekday.lower() or number and day.day == int(number):
+                return f"{'' if weekday or number else 'on '}{day.strftime('%A')} {day.day} {day.strftime('%B %Y')}"
+        return m[0]
+    return DAY_RE.sub(dated, text)
+
+
+def asked_facts(user_text: str, tier: str | None = None) -> list[Fact]:
+    """They said "remember", so what is worth keeping is already decided: judged as
+    durable facts, "my exam is on the 5th" was thrown away and nobody was told."""
+    words = REMEMBER_RE.sub("", user_text).strip(" ,:.-")
+    # "remember this?" and "remember when we met?" ask something; there is nothing in them to keep.
+    if words.endswith("?") or len(words.split()) < 2:
+        return []
+    prompt = ASKED_PROMPT.format(text=_with_dates(user_text[:800], date.today()))
+    return _extract(prompt, tier, ASKED_FORMAT) or [Fact(f"The user asked to remember: {words}")]
+
+
+def _extract(prompt: str, tier: str | None, fmt: dict | None = None) -> list[Fact]:
     try:
         cfg = load_tier_config(tier)
-        content = _ask(cfg, PROMPT.format(text=user_text[:800])).strip()
+        content = _ask(cfg, prompt, fmt).strip()
     except Exception as e:
         print(f"[memory] fact extraction failed: {type(e).__name__}: {e}")
         return []

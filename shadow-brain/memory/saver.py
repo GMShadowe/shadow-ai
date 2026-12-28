@@ -3,8 +3,10 @@
 Extraction is a whole extra model call. Run before the reply's "done", it
 kept the chat busy for it; run between two messages, it also pushed the
 conversation out of Ollama's cache, so the next message was read from the
-start. So a "remember…" is saved straight after the reply, and auto-memory
-waits until the chat has been quiet for a while.
+start. So a "remember…" is saved once the reply is written, and auto-memory
+waits until the chat has been quiet for a while. The reply to a "remember…"
+does wait for it, and says what was kept: a save that failed in silence looked
+exactly like one that worked.
 """
 
 import threading
@@ -91,16 +93,17 @@ def _save(fact: str, source: str, tier: str | None, aid: str) -> bool:
     return False
 
 
-def _save_asked(text: str, tier: str | None, aid: str) -> None:
+def _save_asked(text: str, tier: str | None, aid: str) -> list[str]:
+    """What is now remembered because of this message, which the reply shows."""
     try:
-        facts = extract.extract_facts(text, tier)
-        if facts:
-            saved = [_save(f, "asked", tier, aid) for f in facts]
-            print(f"[memory] remember matched, saved {sum(saved)} of {len(facts)} facts")
-        else:
-            print("[memory] remember matched, but no fact could be extracted, so nothing was saved")
+        facts = extract.asked_facts(text, tier)
+        # A near-duplicate isn't added again, but it is remembered.
+        kept = [str(f) for f in facts if _save(f, "asked", tier, aid) or long_term.known(f, aid)]
+        print(f"[memory] remember matched, {len(kept)} of {len(facts)} facts kept")
+        return kept
     except Exception as e:
         print(f"[memory] save failed: {e}")
+        return []
 
 
 def _save_auto(batch: list[tuple[str, str | None, str]]) -> None:
