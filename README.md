@@ -19,6 +19,8 @@ Built by [shadow](https://github.com/GMShadowe).
 `laya-fine-tune/` (training scratch space for the router) is not part of
 this release yet.
 
+On Windows, follow [WINDOWS.md](WINDOWS.md), or point your coding agent at it.
+
 ## The desktop app
 
 ```bash
