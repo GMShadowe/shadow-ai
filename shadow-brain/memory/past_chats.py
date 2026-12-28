@@ -2,14 +2,19 @@
 
 A new chat only knew the last two chats, so a friend talked about for an hour
 was a stranger the next day. What the user said is searched, not a summary: it
-is exact, needs no model call to prepare, and can't go out of date. Measured on
-122 real messages: the right chat scored 0.64-0.82, unrelated ones 0.47-0.60,
-and "yo" matched every greeting, which is why short messages aren't searched.
+is exact, needs no model call to prepare, and can't go out of date. A rare word
+both share adds to the score. Measured on 115 real messages: by meaning alone the
+right ones (0.55-0.81) ran into unrelated ones (0.47-0.58); with the words, most
+right ones are 0.65-0.98 and unrelated ones 0.47-0.65. "yo" matched every
+greeting, which is why short messages aren't searched.
 Embeddings are kept in chats.db and go with their message. Turning off
 profile.recent_chats turns this off and deletes them.
 """
 
+import math
+import re
 import threading
+from collections import Counter
 
 import numpy as np
 import ollama
@@ -20,8 +25,10 @@ from memory import recent
 from memory.long_term import EMBED_MODEL, _pack, _similarities
 from selection import MARK
 
-MIN_SCORE = 0.62
+MIN_SCORE = 0.65
 ASKED_MIN_SCORE = 0.55   # the model asked for it by name, so a weaker match is worth showing
+WORD_BONUS = 0.02
+RARE = 0.06              # a word in more of the messages than this says nothing
 MIN_WORDS = 4
 MIN_QUERY_WORDS = 3
 MAX_CHATS = 3
@@ -101,6 +108,7 @@ def search(query: str, aid: str, cid: str | None = None, previous: str | None = 
         return []
     asked = [query] + ([f"{_own_words(previous)}\n{query}"] if previous else [])
     scores = np.max([_similarities(vec, [r["vec"] for r in rows]) for vec in _embed(asked, "search_query")], axis=0)
+    scores = scores + WORD_BONUS * _shared_words(query, [r["content"] for r in rows])
     found: dict[str, dict] = {}
     seen = {_same(query)}
     for i in np.argsort(-scores):
@@ -112,14 +120,25 @@ def search(query: str, aid: str, cid: str | None = None, previous: str | None = 
             continue
         seen.add(_same(row["content"]))
         found.setdefault(row["cid"], {"title": row["title"], "date": row["created_at"][:10], "score": float(scores[i]),
-                                      "said": _around(row["cid"], row["seq"], aid)})
-    return sorted(found.values(), key=lambda f: f["date"])
+                                      "match": _own_words(row["content"])[:300], "said": _around(row["cid"], row["seq"], aid)})
+    return list(found.values())
+
+
+def _words(text: str) -> set[str]:
+    return {re.sub(r"(?:ing|ed|s)$", "", w) for w in re.findall(r"\w+", _own_words(text).lower())}
+
+
+def _shared_words(query: str, contents: list[str]) -> np.ndarray:
+    said = [_words(c) for c in contents]
+    often = Counter(w for words in said for w in words)
+    asked = {w for w in _words(query) if often[w] <= max(1, len(said) * RARE)}
+    return np.array([sum(math.log(1 + len(said) / often[w]) for w in asked & words) for words in said])
 
 
 def _around(cid: str, seq: int, aid: str) -> list[str]:
     with storage._db(aid) as conn:
-        before = conn.execute("SELECT content FROM messages WHERE conversation_id = ? AND role = 'user' AND seq <= ? "
-                              "ORDER BY seq DESC LIMIT ?", (cid, seq, AROUND + 1)).fetchall()
+        before = conn.execute("SELECT content FROM messages WHERE conversation_id = ? AND role = 'user' AND seq < ? "
+                              "ORDER BY seq DESC LIMIT ?", (cid, seq, AROUND)).fetchall()
         after = conn.execute("SELECT content FROM messages WHERE conversation_id = ? AND role = 'user' AND seq > ? "
                              "ORDER BY seq LIMIT ?", (cid, seq, AROUND)).fetchall()
     return [text[:200] for r in [*reversed(before), *after] if (text := _own_words(r["content"]))]
@@ -130,11 +149,12 @@ def _same(text: str) -> str:
 
 
 def lines(found: list[dict]) -> str:
-    return "\n".join(f"- {f['date']}, chat \"{f['title']}\". The user said: {' / '.join(f['said'])}" for f in found)
+    return "\n".join(f"- On {f['date']} the user said: \"{f['match']}\"" +
+                     (f" (around it: {' / '.join(f['said'])})" if f["said"] else "") for f in found)
 
 
 def prompt_block(found: list[dict]) -> str:
     if not found:
         return ""
-    return ("From earlier chats with the user, the parts closest to this message, oldest first. Use them only if this message is "
+    return ("From earlier chats with the user, what they said that is closest to this message, closest first. Use them only if this message is "
             "about the same thing; what the user says now wins:\n" + lines(found))

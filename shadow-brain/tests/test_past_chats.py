@@ -41,7 +41,8 @@ def titles(query, cid=None, **more):
 
 def test_the_right_chat_is_found_with_what_was_said_around_it(chats):
     found = past_chats.search("when was my friends birthday", active_id())
-    assert len(found) == 1 and found[0]["said"] == ["i forgot my best friends birthday", "we talked on the phone for an hour"]
+    assert len(found) == 1 and found[0]["match"] == "i forgot my best friends birthday"
+    assert found[0]["said"] == ["we talked on the phone for an hour"]
     assert "made up reply" not in past_chats.lines(found)
 
 
@@ -106,3 +107,9 @@ def test_a_new_chat_is_told_and_a_model_that_sends_out_is_not(chats, monkeypatch
     local = {"aid": active_id(), "chat": None}
     assert "best friends birthday" in call_tool("search_memory", {**asked, SESSION_KEY: local})
     assert "best friends birthday" not in call_tool("search_memory", {**asked, SESSION_KEY: {**local, "sends_out": True}})
+
+
+def test_a_rare_word_they_share_counts():
+    said = ["rahul didnt eat"] + [f"i want to eat number {i}" for i in range(40)]
+    scores = past_chats._shared_words("did rahul eat", said)
+    assert scores[0] > 0 and not scores[1:].any()

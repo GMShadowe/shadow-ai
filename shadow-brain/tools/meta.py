@@ -27,4 +27,4 @@ def search_memory(query: str, session=None) -> str:
         return f"Nothing remembered about \"{query}\", and no earlier chat about it. Say you don't know rather than guessing."
     return "\n\n".join(part for part in (
         "Remembered about the user:\n" + "\n".join(f"- {m}" for m in found) if found else "",
-        "From earlier chats, oldest first:\n" + past_chats.lines(chats) if chats else "") if part)
+        "From earlier chats, closest first:\n" + past_chats.lines(chats) if chats else "") if part)
