@@ -350,7 +350,7 @@ def storage(log_path: str) -> list[dict]:
          "detail": f"{long_term.count()} remembered fact(s), stored as embeddings."},
         {"id": "recent", "label": "Your last chats", "path": recent._path(aid),
          "bytes": _size(recent._path(aid)),
-         "detail": f"{len(recent.load(aid))} short summary(ies), so a new chat knows what you were doing."},
+         "detail": f"{len(recent.load(aid))} short summary(ies). A new chat is told about the last two."},
         {"id": "review", "label": "Quiz questions to go over", "path": review.path(aid),
          "bytes": _size(review.path(aid)),
          "detail": "The ones you got wrong. Deleted with the chat they came from."},

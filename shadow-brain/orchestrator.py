@@ -15,7 +15,7 @@ from adapters.registry import get_adapter
 from newspaper import paper as newspaper
 from tools.plan import PLAN_MODE_TOOLS, checklist, unfinished
 from memory.short_term import ShortTermMemory
-from memory import chat_notes, long_term, recent, saver
+from memory import chat_notes, long_term, recent, saver, past_chats
 from tools.registry import SESSION_KEY, call_tool, get_schemas
 from tools.web import AUTO_READ_TRIES, failed_page, readable_urls
 from config import load_tier_config, max_steps, EFFORT_STEPS, THINK_TOKENS, CARE_TOKENS, default_effort, get_workspace
@@ -68,6 +68,7 @@ FORMAT_RULE = (
     "Use headings only in a long answer with distinct parts. A one-line answer stays one plain sentence."
 )
 
+PLACE = "The user's location, the weather and the"
 BACKGROUND_RULE = (
     "The user's location, the weather and the things you remember about them are background. "
     "Use them when the message is about them; otherwise leave them out, including in greetings and small talk. "
@@ -336,6 +337,9 @@ def _core_memories(aid: str | None) -> list[str]:
         return []
 
 
+SAVE_SECONDS = 30
+SAVING_NOTE = ("The user is asking you to remember something. Shadow saves it itself once you have replied, and shows under your "
+               "reply exactly what was kept. Answer in a sentence, and don't say it is saved.")
 ANONYMOUS_NOTE = ("This is an anonymous chat. You know nothing about the user: not their name, where they are, "
                   "what you remember about them or what you talked about before, and nothing in this chat is saved. "
                   "Don't guess any of it. If they ask you to remember something, say that an anonymous chat can't, "
@@ -350,7 +354,9 @@ def stable_prompt(tier=None, profile=None, recent_chats: list[dict] | None = Non
     prompt = (
         f"{identity(tier, p)}\n\n"
         f"{TONES.get(p['tone'], '')} {LENGTHS.get(p['response_length'], '')}\n\n"
-        f"{RULES}\n\n{BACKGROUND_RULE}"
+        f"{RULES}\n\n"
+        # Named with no location set, the weather was made up: "it's Friday in the Netherlands".
+        f"{BACKGROUND_RULE if p.get('location') else BACKGROUND_RULE.replace(PLACE, 'The')}"
     )
     # Offline mode needs naming: otherwise the model tells the user to turn a
     # tool back on, when the real switch is Settings - Privacy.
@@ -536,9 +542,9 @@ def carried_adapters(routed: list[dict], sticky: list[dict], tools_used: list[di
     return names
 
 
-# Ordinary memories are searched only when a message points at the user or the
-# past. Searching every message dragged stored facts into answers that had
-# nothing to do with them; what always matters is core and already in the prompt.
+# These messages point at the user or the past, so even a loosely related memory
+# is worth showing. Any other message only gets one that is clearly about it:
+# loose matches on everything put the weather and chai in every greeting.
 RECALL_RE = re.compile(
     r"\b(?:remember(?:ed)?|recall|(?:you|u) know (?:me|my|what|who|where|that i)|"
     r"(?:i|i've|ive) (?:told|said|mentioned)|told you|last time|earlier|"
@@ -569,6 +575,14 @@ def _has_memories(aid: str) -> bool:
         return False
 
 
+def _has_other_chats(aid: str, cid: str | None) -> bool:
+    try:
+        return past_chats.others(aid, cid)
+    except Exception as e:
+        print(f"[past chats] couldn't look for other chats: {e}")
+        return False
+
+
 def _loaded(model: str) -> bool:
     try:
         return providers.is_loaded(model)
@@ -577,16 +591,25 @@ def _loaded(model: str) -> bool:
         return True
 
 
-_BACKGROUND = ThreadPoolExecutor(max_workers=2, thread_name_prefix="turn")
+_BACKGROUND = ThreadPoolExecutor(max_workers=3, thread_name_prefix="turn")
 
 
 def recall(text: str, aid: str) -> list[str]:
-    if not wants_memories(text):
+    asks = wants_memories(text)
+    if not asks and len(text.split()) < past_chats.MIN_QUERY_WORDS:
         return []
     try:
-        return long_term.search(text, aid=aid)
+        return long_term.search(text, aid=aid, least=long_term.MIN_SCORE if asks else long_term.CLEARLY_ABOUT)
     except Exception as e:
         print(f"[memory] search failed: {e}")
+        return []
+
+
+def from_past_chats(text: str, aid: str, cid: str | None, previous: str | None) -> list[dict]:
+    try:
+        return past_chats.search(text, aid, cid, previous)
+    except Exception as e:
+        print(f"[past chats] search failed: {type(e).__name__}: {e}")
         return []
 
 
@@ -704,6 +727,9 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     # The memory search waits on an Ollama embedding, routing on Laya; neither
     # needs the other, so they run side by side.
     recalled = _BACKGROUND.submit(lambda: [] if anonymous else recall(user_input, aid))
+    # What was said on this computer stays on it, like mail and notes.
+    earlier_chats = _BACKGROUND.submit(lambda: [] if anonymous or tier_cfg.get("kind") == "byok" else
+                                       from_past_chats(user_input, aid, memory.session.get("chat"), previous))
     decision = classify_detailed(user_input, previous, bool(images))
     # What someone shares about their life is not a search or a coding job, whatever the router guessed (#5).
     low = talk.sounds_low(user_input)
@@ -825,7 +851,8 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
             and tool_state("about_me", profile) != "off"):
         allowed.append("about_me")
     if (not no_tools_reason and not anonymous and "search_memory" not in allowed
-            and tool_state("search_memory", profile) != "off" and _has_memories(aid)):
+            and tool_state("search_memory", profile) != "off"
+            and (_has_memories(aid) or tier_cfg.get("kind") != "byok" and _has_other_chats(aid, memory.session.get("chat")))):
         allowed.append("search_memory")
     # Questions about people ("who are my friends?") rarely route to it, so
     # like search_memory it is offered once someone is saved.
@@ -836,6 +863,8 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     # Tools that keep per-chat state find the assistant this turn is pinned to here.
     memory.session["aid"] = aid
     memory.session["asked"] = user_input
+    saving = is_remember(user_input) and not anonymous
+    kept = None
     memory.session["sends_out"] = tier_cfg.get("kind") == "byok"
     tools_used: list[dict] = []
     # The researcher runs before anything else, so Shadow's own request is
@@ -948,6 +977,12 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     memories = recalled.result()
     if memories:
         turn_note += "\n\nThings you remember about the user:\n" + "\n".join(f"- {m}" for m in memories)
+    already_said = earlier_chats.result()
+    before = past_chats.prompt_block(already_said)
+    if before:
+        turn_note += "\n\n" + before
+    if saving:
+        turn_note += "\n\n" + SAVING_NOTE
 
     # Research mode: for full questions, search the user's own words first so the
     # model can't bias the query. Skipped when web_search needs approval, and when
@@ -955,7 +990,9 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
     wants_research = any(a["name"] == "research" for a in adapters) and "web_search" in allowed
     # A picture request is its own lookup; searching the text first only adds a wait.
     auto_search = (wants_research and "web_search" not in ask and not images
-                   and "show_images" not in display and not studied)
+                   and "show_images" not in display and not studied
+                   # They told Shadow this themselves: "how much was that restaurant bill" is not a web search.
+                   and not (already_said and "explicit" not in decision["method"]))
     leans = previous is not None and talk.leans_on_chat(user_input)
     # A few words in the middle of a chat are about the chat, unless they say to search.
     leans = leans or previous is not None and "explicit" not in decision["method"] and (
@@ -1099,8 +1136,12 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
         log_turn(user_input, route_label, decision, reply, len(images),
                  skill["name"] if skill else None)
         recent.later(memory.session.get("chat"), aid, tier)
-        if is_remember(user_input):
-            saver.remember(user_input, tier, aid)
+        if saving:
+            yield {"type": "status", "text": "Saving that"}
+            try:
+                kept = saver.remember(user_input, tier, aid).result(timeout=SAVE_SECONDS)
+            except TimeoutError:
+                print("[memory] still saving after the reply was sent")
         elif name := talk.introduces(user_input):
             saver.name(name, tier, aid)
         elif profile.get("auto_memory"):
@@ -1116,6 +1157,7 @@ def stream_turn(user_input: str, memory: ShortTermMemory,
            "router": decision, "model": tier_cfg["label"], "effort": effort,
            "skill": skill["name"] if skill else None, "usage": spend, "voice": voice,
            "timing": timing.summary(), "steps": steps, "cool": cooling, "plan_mode": plan_first,
+           "remembered": kept,
            "handoff": offered if offered and (offered["to"] or offered["reason"] == "big") else None}
 
 

@@ -56,7 +56,7 @@ from adapters.registry import list_adapters
 from tools import attachments, display, screen, shell, video
 from tools.registry import TOOLS
 
-from memory import chat_notes, long_term, recent, saver
+from memory import chat_notes, long_term, past_chats, recent, saver
 
 VERSION = "0.1.0"
 MAX_IMAGES = 4
@@ -87,6 +87,7 @@ TOOL_GROUPS = {
 async def lifespan(app):
     startup()
     stop = threading.Event()
+    threading.Thread(target=past_chats.index_quietly, args=(assistants.active_id(),), name="past-chats", daemon=True).start()
     watcher = threading.Thread(target=routines.watch, args=(_routine_turn, stop), name="routines", daemon=True)
     watcher.start()
     yield
@@ -635,6 +636,8 @@ def _save_reply(cid: str, event: dict, aid: str) -> None:
                                       "timing", "steps", "cool")}
     if event.get("plan_mode"):
         meta["plan_mode"] = True
+    if event.get("remembered") is not None:
+        meta["remembered"] = event["remembered"]
     if event.get("handoff"):
         meta["handoff"] = event["handoff"]
     if event.get("voice"):
@@ -1238,6 +1241,7 @@ def activate_assistant(aid: str):
     # the new active assistant with no further plumbing.
     storage.init()
     long_term.init()
+    threading.Thread(target=past_chats.index_quietly, args=(aid,), name="past-chats", daemon=True).start()
     profile = assistants.get_profile(aid)
     print(f"[assistants] active assistant is now {aid} ({profile['name']})")
     return {"assistant": profile}

@@ -64,6 +64,10 @@ def init() -> None:
                 conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
                 seq INTEGER NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS message_vectors (
+                message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+                vec BLOB NOT NULL
+            );
         """)
 
 
@@ -321,6 +325,7 @@ def update_message(mid: str, content: str | None = None, meta_patch: dict | None
         else:
             conn.execute("UPDATE messages SET content = ?, meta = ? WHERE id = ?",
                          (content, json.dumps(meta), mid))
+            conn.execute("DELETE FROM message_vectors WHERE message_id = ?", (mid,))
         conn.execute("UPDATE conversations SET updated_at = ? WHERE id = ?", (_now(), row["conversation_id"]))
     return True
 

@@ -277,6 +277,9 @@ def turn_facts(effort: str | None = None, allowed: list[str] | None = None,
     except Exception as e:
         print(f"[memory] couldn't count memories: {e}")
 
+    if "search_memory" in (allowed or []):
+        lines.append("Earlier chats with the user aren't lost: search_memory looks through them. Never say you can't see past chats.")
+
     if effort:
         lines.append(f"Effort is set to {effort}. Take the tool steps the job needs, and answer once it is done.")
     return "\n".join(lines)

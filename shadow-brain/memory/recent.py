@@ -23,7 +23,6 @@ import storage
 from config import load_tier_config
 
 KEEP = 2                 # chats a new chat is told about
-STORED = KEEP + 1        # one more, so the current chat's own summary can be left out
 QUIET_SECONDS = 45
 MIN_USER_WORDS = 8
 MAX_TRANSCRIPT = 6000
@@ -67,7 +66,7 @@ def _save(aid: str, items: list[dict]) -> None:
     path = _path(aid)
     tmp = path + ".tmp"
     with open(tmp, "w") as f:
-        json.dump(items[:STORED], f, indent=2)
+        json.dump(items, f, indent=2)
     os.replace(tmp, path)
 
 
@@ -107,6 +106,8 @@ def forget(aid: str) -> None:
         os.remove(_path(aid))
     except FileNotFoundError:
         pass
+    from memory import past_chats
+    past_chats.forget(aid)
 
 
 def forget_chat(aid: str, cid: str) -> None:
@@ -137,7 +138,8 @@ def later(cid: str | None, aid: str, tier: str | None, quiet: float | None = Non
 
 
 def _quiet(cid: str, aid: str, tier: str | None) -> None:
-    from memory import chat_notes
+    from memory import chat_notes, past_chats
+    past_chats.index_quietly(aid)
     summarise(cid, aid, tier)
     chat_notes.write(cid, aid, tier)
 

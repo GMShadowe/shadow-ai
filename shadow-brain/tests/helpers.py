@@ -73,9 +73,12 @@ def quiet_turn(monkeypatch, *steps, facts=None):
     monkeypatch.setattr(model, "_chat_stream", fake)
     import providers
     monkeypatch.setattr(providers, "is_loaded", lambda name: True)
-    monkeypatch.setattr(long_term, "search", lambda q, k=5, aid=None: [])
+    monkeypatch.setattr(long_term, "search", lambda q, k=5, aid=None, least=0: [])
     monkeypatch.setattr(long_term, "add", lambda text, source="user", aid=None, core=False: saved.append((text, source)) or True)
     monkeypatch.setattr(extract, "extract_facts", lambda text, tier=None: list(facts or []))
+    monkeypatch.setattr(extract, "asked_facts", lambda text, tier=None: list(facts or []))
+    from memory import past_chats
+    monkeypatch.setattr(past_chats, "_embed", lambda texts, kind: [[1.0, 0.0] if kind == "search_document" else [0.0, 1.0] for _ in texts])
     return fake, saved
 
 
