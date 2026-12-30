@@ -31,16 +31,23 @@ async function freshInstall(page: Page, network = { down: false }) {
     const event = network.down ? { type: "error", message: "The connection dropped." } : { type: "done" };
     return route.fulfill({ status: 200, contentType: "text/event-stream", body: `data: ${JSON.stringify(event)}\n\n` });
   });
+  const routines: Record<string, unknown>[] = [];
+  await page.route("**/api/routines", (route) => {
+    if (route.request().method() === "POST") routines.push({ ...route.request().postDataJSON(), id: "r1" });
+    return route.fulfill(json({ routines: routines.slice(-1), max: 10 }));
+  });
+  await page.route("**/api/assistants", (route) => route.fulfill(json({ active: "default", assistants: [{ id: "default", name: "Shadow" }] })));
+  await page.route("**/api/people", (route) => route.fulfill(json({ people: [] })));
   await page.goto("/");
-  return saved;
+  return { saved, routines };
 }
 
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: true });
 
 test("a quick start is a name and the download, and says what was picked", async ({ page }) => {
-  const saved = await freshInstall(page);
-  await button(page, /Quick start/).click();
-  await expect(page.getByText("Before deleting, sending, or running a command")).toBeVisible();
+  const { saved } = await freshInstall(page);
+  await button(page, "Quick start").click();
+  await expect(page.getByText("It asks before deleting, sending, or running a")).toBeVisible();
   await button(page, "Continue").click();
   await expect(page.getByRole("heading", { name: "Shadow is yours." })).toBeVisible();
   expect(saved[0]).toMatchObject({ name: "Shadow", model: "default", tone: "friendly" });
@@ -48,44 +55,79 @@ test("a quick start is a name and the download, and says what was picked", async
   await expect(page.getByPlaceholder(/Message/)).toBeVisible();
 });
 
-test("the thorough setup saves what was chosen at each step, and going back keeps it", async ({ page }) => {
-  const saved = await freshInstall(page);
-  await button(page, /Take me through it/).click();
-  await page.getByRole("radio", { name: /Plus/ }).click();
-  await button(page, "Continue with Plus").click();
+test("the thorough setup saves its five answers, and going back keeps them", async ({ page }) => {
+  const { saved } = await freshInstall(page);
+  await button(page, "Take me through it").click();
   await page.getByRole("textbox", { name: "Name" }).fill("Nova");
   await button(page, "Continue").click();
 
-  await page.getByRole("radio", { name: "Dry" }).click();
+  await page.getByRole("radio", { name: "Primal" }).hover();
+  await expect(page.getByText("Doesn't fit this computer.")).toBeVisible();
+  await page.getByRole("radio", { name: "Plus" }).click();
+  await button(page, "Continue").click();
+
+  await page.getByRole("radio", { name: "Dry" }).hover();
   await expect(page.getByText("Sleep. Skim the main points")).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Friendly" })).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("radio", { name: "Dry" }).click();
   await button(page, "Continue").click();
 
   await page.getByRole("radiogroup").nth(2).getByRole("radio", { name: "Off" }).click();
-  await expect(page.getByText("Never searches or opens pages.")).toBeVisible();
   await button(page, "Back").click();
   await expect(page.getByRole("radio", { name: "Dry" })).toHaveAttribute("aria-checked", "true");
   await button(page, "Continue").click();
   await button(page, "Continue").click();
 
-  await page.getByRole("switch", { name: "Notice things on its own" }).click();
-  await button(page, "Finish").click();
+  await page.getByRole("switch", { name: "What it notices" }).click();
+  await button(page, "Continue").click();
+  await button(page, "Skip").click();
   await expect(page.getByRole("heading", { name: "Nova is yours." })).toBeVisible();
   expect(saved[0]).toMatchObject({ name: "Nova", model: "plus", tone: "dry", auto_memory: true, tools: { web_search: "off", write_file: "on", run_command: "ask" } });
 });
 
+async function toTheCards(page: Page) {
+  const brain = await freshInstall(page);
+  await button(page, "Take me through it").click();
+  for (let i = 0; i < 5; i++) await button(page, "Continue").click();
+  await expect(page.getByRole("heading", { name: "What Shadow can do" })).toBeVisible();
+  return brain;
+}
+
+test("a card turns over into its setting, saves it, and shows it when turned back", async ({ page }) => {
+  const { saved } = await toTheCards(page);
+  await button(page, /Your city/).click();
+  await page.getByPlaceholder("Ahmedabad").fill("Pune");
+  await button(page, "Save").click();
+  await expect.poll(() => saved.at(-1)).toEqual({ location: "Pune" });
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(button(page, /Your city.*Pune/)).toBeFocused();
+  await expect(button(page, "Continue")).toBeVisible();
+});
+
+test("the newspaper card makes a daily routine", async ({ page }) => {
+  const { routines } = await toTheCards(page);
+  await button(page, /The Daily 4B/).click();
+  await page.getByLabel("Time").fill("06:30");
+  expect(routines).toHaveLength(0);
+  await page.getByRole("switch", { name: "Make it every day" }).click();
+  await expect.poll(() => routines.at(-1)).toMatchObject({ newspaper: true, time: "06:30", enabled: true, aid: "default" });
+});
+
 test("a quick start can turn into the thorough one", async ({ page }) => {
   await freshInstall(page);
-  await button(page, /Quick start/).click();
+  await button(page, "Quick start").click();
   await page.getByRole("textbox", { name: "Name" }).fill("Nova");
   await button(page, "Choose these myself").click();
-  await button(page, /Continue with/).click();
   await expect(page.getByRole("textbox", { name: "Name" })).toHaveValue("Nova");
+  await button(page, "Continue").click();
+  await expect(page.getByRole("radio", { name: "Default" })).toBeVisible();
 });
 
 test("a failed download can be tried again, now or after skipping it", async ({ page }) => {
   const network = { down: true };
   await freshInstall(page, network);
-  await button(page, /Quick start/).click();
+  await button(page, "Quick start").click();
   await button(page, "Continue").click();
   await expect(page.getByText("The connection dropped.")).toBeVisible();
   await button(page, "Skip for now").click();

@@ -1,9 +1,10 @@
-import type { ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { Segmented, Toggle } from "@/features/settings/controls";
 import { LENGTHS, TONES, type AssistantProfile } from "./AssistantWizard";
 import { areas, type Access, type Choice } from "./access";
+import { formatBytes, machineLine, memoryOnTheBox, type Hardware, type Tier } from "./machine";
 
-/* The steps only the thorough setup has. Each asks about one thing, in the
+/* The questions of the thorough setup. Each asks about one thing, in the
    words of someone who hasn't used Shadow yet. */
 
 const CHOICES: { id: Choice; label: string }[] = [
@@ -13,62 +14,162 @@ const CHOICES: { id: Choice; label: string }[] = [
 ];
 
 /* Written by hand to show the difference, and said to be examples. */
-const SAMPLES: Record<string, string> = {
-  friendly: "Do a quick skim tonight and get some sleep. You'll remember more rested than after three more tired hours.",
-  professional: "Sleep is the better choice. Review the main points for 30 minutes, then rest: recall depends on it.",
-  casual: "honestly, sleep. skim your notes once, then bed. 2am you won't remember any of it anyway",
-  dry: "Sleep. Skim the main points for 30 minutes first.",
+const SAMPLES: Record<string, Record<string, string>> = {
+  friendly: {
+    short: "Get some sleep! You'll remember more tomorrow.",
+    balanced: "Do a quick skim tonight, then get some sleep. You'll remember more rested than after three more tired hours.",
+    detailed:
+      "Do a quick skim tonight, then get some sleep. Sleep is when your brain files away what you studied, so three more tired hours can cost you more than they add. Set an alarm half an hour early and go over the hard parts with fresh eyes. You've got this.",
+  },
+  professional: {
+    short: "Sleep is the better choice. Recall depends on it.",
+    balanced: "Sleep is the better choice. Review the main points for 30 minutes, then rest, because recall depends on it.",
+    detailed:
+      "Sleep is the better choice. Review the main points for 30 minutes, then rest, because memory is consolidated during sleep. In the morning, spend 20 minutes on the topics you found most difficult. Avoid starting new material at this stage.",
+  },
+  casual: {
+    short: "sleep. you'll thank yourself tomorrow",
+    balanced: "honestly, sleep. skim your notes once, then bed. 2am you won't remember any of it anyway",
+    detailed:
+      "honestly, sleep. skim your notes once, then bed. 2am you won't remember any of it anyway, and tired you makes silly mistakes on stuff you already know. get up a bit early, go over the two or three things that scare you, eat something, go",
+  },
+  dry: {
+    short: "Sleep.",
+    balanced: "Sleep. Skim the main points for 30 minutes first.",
+    detailed: "Sleep. Skim the main points for 30 minutes first. In the morning, redo the hardest topic. Don't start anything new.",
+  },
 };
-
-const field =
-  "w-full rounded-lg border border-line bg-panel-alt px-3 py-2 text-base text-ink transition-colors duration-150 " +
-  "placeholder:text-ink-faint focus:border-signal focus:outline-none sm:text-sm";
 
 interface StepProps {
   profile: AssistantProfile;
   set: (patch: Partial<AssistantProfile>) => void;
 }
 
-function Item({ label, says, control }: { label: string; says: ReactNode; control: ReactNode }) {
+/* Choices as large words. Pointing at one shows what it means before it is
+   picked, through onPeek. */
+function Words({ label, options, value, onChange, onPeek }: {
+  label: string;
+  options: readonly { id: string; label: string; disabled?: boolean }[];
+  value: string;
+  onChange: (id: string) => void;
+  onPeek: (id: string | null) => void;
+}) {
   return (
-    <div className="px-4 py-3">
-      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2">
-        <span className="text-sm text-ink">{label}</span>
-        {control}
-      </div>
-      <p className="mt-1 text-[13px] leading-relaxed text-ink-muted">{says}</p>
+    <div role="radiogroup" aria-label={label} className="flex flex-wrap items-baseline justify-center gap-x-9 gap-y-2" onPointerLeave={() => onPeek(null)}>
+      {options.map((o) => (
+        <button
+          key={o.id}
+          type="button"
+          role="radio"
+          aria-checked={o.id === value}
+          aria-disabled={o.disabled}
+          onClick={() => !o.disabled && onChange(o.id)}
+          onPointerEnter={() => onPeek(o.id)}
+          onFocus={() => onPeek(o.id)}
+          onBlur={() => onPeek(null)}
+          className={`press border-b-2 pb-1 font-serif text-[clamp(1.9rem,3.6vw,3rem)] leading-[1.15] tracking-[-0.02em] ${
+            o.id === value ? "border-signal text-ink" : `border-transparent text-ink-faint ${o.disabled ? "cursor-not-allowed opacity-50" : "hover:text-ink"}`
+          }`}
+        >
+          {o.label}
+        </button>
+      ))}
     </div>
   );
 }
 
-const list = "mb-7 divide-y divide-line rounded-xl border border-line";
-
-export function Manner({ profile, set }: StepProps) {
+function Item({ label, says, control }: { label: string; says: ReactNode; control: ReactNode }) {
   return (
-    <div className="mb-7 space-y-6">
-      <div>
-        <Segmented options={TONES} value={profile.tone} onChange={(tone) => set({ tone })} />
-        <div className="mt-3 min-h-28 rounded-xl border border-line px-4 py-3.5">
-          <p className="text-[12px] text-ink-faint">For example: should I study more or sleep before my exam?</p>
-          <p key={profile.tone} className="mt-1.5 animate-fade text-[14px] leading-relaxed text-ink">
-            {SAMPLES[profile.tone]}
-          </p>
+    <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3 py-4">
+      <div className="min-w-0 flex-1 basis-72">
+        <div className="font-serif text-[1.75rem] leading-tight tracking-[-0.02em] text-ink">{label}</div>
+        <p className="mt-1 text-[14px] leading-relaxed text-ink-muted">{says}</p>
+      </div>
+      {control}
+    </div>
+  );
+}
+
+const list = "mx-auto w-full max-w-2xl divide-y divide-line text-left";
+
+export function Limits({ hw }: { hw: Hardware }) {
+  const ram = memoryOnTheBox(hw.ram_total_gb ?? 0);
+  return (
+    <>
+      {hw.runs_on_cpu && (
+        <p className="mt-2">
+          This computer has no graphics chip Shadow can use, so the model runs on the processor. The first answer in a
+          chat can take a minute or more; replies after that come quicker.
+        </p>
+      )}
+      {ram > 0 && ram <= 8 && (
+        <p className="mt-2">
+          This computer has {ram} GB of memory and Shadow uses about 4 GB while it answers. Close heavy apps and browser
+          tabs for the best speed.
+        </p>
+      )}
+    </>
+  );
+}
+
+export function ModelStep({ tiers, tier, recommended, hw, cool, onPick, onCool }: {
+  tiers: Tier[];
+  tier: Tier;
+  recommended: string;
+  hw: Hardware;
+  cool: boolean;
+  onPick: (id: string) => void;
+  onCool: (on: boolean) => void;
+}) {
+  const [peek, setPeek] = useState<string | null>(null);
+  const shown = tiers.find((t) => t.id === peek) ?? tier;
+  return (
+    <div>
+      <p className="mb-8 font-mono text-[12px] text-ink-faint">{machineLine(hw)}</p>
+      <Words label="Model" options={tiers.map((t) => ({ id: t.id, label: t.label, disabled: !t.fits }))} value={tier.id} onChange={onPick} onPeek={setPeek} />
+      <div key={shown.id} className="mx-auto mt-5 min-h-20 max-w-lg animate-fade text-[15px] leading-relaxed text-ink-muted">
+        {shown.fits ? shown.blurb : `Doesn't fit this computer. It needs ${shown.needs}.`}
+        <div className="mt-1 font-mono text-[12px] text-ink-faint">
+          {shown.base} · {formatBytes(shown.bytes, shown.approx)}
+          {shown.id === recommended && " · suggested for this computer"}
         </div>
       </div>
-      <div>
-        <div className="mb-2 text-sm text-ink">How long should answers be?</div>
-        <Segmented options={LENGTHS} value={profile.response_length} onChange={(response_length) => set({ response_length })} />
-      </div>
-      <label className="block">
-        <span className="text-sm text-ink">Anything it should always know?</span>
-        <textarea
-          className={`${field} mt-2 min-h-20 resize-y leading-relaxed`}
-          value={profile.custom_instructions}
-          maxLength={1000}
-          placeholder="I'm in my second year of college. Explain maths with examples."
-          onChange={(e) => set({ custom_instructions: e.target.value })}
+      <div className={`${list} mt-6 border-t border-line`}>
+        <Item
+          label="Cool mode"
+          says={
+            <>
+              The fans may spin up while it answers. That's the model working here, and it settles after. Cool mode does
+              less at once, so it's quieter and a little slower.
+              <Limits hw={hw} />
+            </>
+          }
+          control={<Toggle label="Cool mode" checked={cool} onChange={onCool} />}
         />
-      </label>
+      </div>
+    </div>
+  );
+}
+
+export function Manner({ profile, set }: StepProps) {
+  const [peek, setPeek] = useState<string | null>(null);
+  const tone = peek ?? profile.tone;
+  const sample = SAMPLES[tone][profile.response_length];
+  return (
+    <div>
+      <Words label="Tone" options={TONES} value={profile.tone} onChange={(id) => set({ tone: id })} onPeek={setPeek} />
+      <div className="mx-auto mt-9 flex min-h-60 max-w-xl flex-col gap-3 text-left text-[15px] leading-relaxed">
+        <p className="self-end rounded-2xl bg-bubble px-4 py-2 text-bubble-ink">Should I study more or sleep before my exam?</p>
+        <p key={sample} aria-live="polite" className="text-[17px] text-ink">
+          {sample.split(" ").map((word, i) => (
+            <span key={i} className="word" style={{ "--i": i } as CSSProperties}>
+              {word}{" "}
+            </span>
+          ))}
+        </p>
+        <p className="text-[12px] text-ink-faint">An example, written in advance.</p>
+      </div>
+      <Segmented options={LENGTHS} value={profile.response_length} onChange={(response_length) => set({ response_length })} />
     </div>
   );
 }
@@ -98,27 +199,23 @@ export function MemoryStep({ profile, set }: StepProps) {
   return (
     <div className={list}>
       <Item
-        label="Notice things on its own"
-        says="Saves lasting facts from your chats without being asked. Either way, starting a message with “remember” always saves it."
-        control={<Toggle label="Notice things on its own" checked={profile.auto_memory} onChange={(auto_memory) => set({ auto_memory })} />}
+        label="What it notices"
+        says={
+          profile.auto_memory
+            ? "Saves lasting facts from your chats on its own, like your college or your sister's name."
+            : "Saves a fact only when you start a message with “remember”."
+        }
+        control={<Toggle label="What it notices" checked={profile.auto_memory} onChange={(auto_memory) => set({ auto_memory })} />}
       />
       <Item
-        label="Look back at earlier chats"
-        says="Uses what you said in other chats when it fits the question."
-        control={
-          <Toggle label="Look back at earlier chats" checked={profile.recent_chats !== false} onChange={(recent_chats) => set({ recent_chats })} />
+        label="Earlier chats"
+        says={
+          profile.recent_chats !== false
+            ? "Uses what you said in other chats when it fits the question."
+            : "Every chat starts fresh, knowing nothing about the others."
         }
+        control={<Toggle label="Earlier chats" checked={profile.recent_chats !== false} onChange={(recent_chats) => set({ recent_chats })} />}
       />
-      <label className="block px-4 py-3.5">
-        <span className="text-sm text-ink">Your city, for the weather and local news</span>
-        <input
-          className={`${field} mt-2`}
-          value={profile.location}
-          maxLength={80}
-          placeholder="Optional"
-          onChange={(e) => set({ location: e.target.value })}
-        />
-      </label>
     </div>
   );
 }

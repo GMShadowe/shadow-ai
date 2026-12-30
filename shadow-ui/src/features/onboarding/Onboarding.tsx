@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import type { ModelInfo } from "@/types";
 
 import { getNeededModels, getSettings, testCustomModel, updateSettings } from "@/lib/api";
@@ -6,11 +6,11 @@ import type { Json } from "@/lib/api/client";
 import EndpointForm from "@/features/settings/EndpointForm";
 import { ArrowRightIcon, LogoMark } from "@/components/icons";
 import { BLANK, type AssistantProfile, type ToolInfo } from "./AssistantWizard";
-import { AccessStep, Manner, MemoryStep } from "./SetupSteps";
+import { AccessStep, Limits, Manner, MemoryStep, ModelStep } from "./SetupSteps";
 import { SUGGESTED, toolStates, type Access } from "./access";
-import MachineFigure, { type KeyPress, type Stage } from "./MachineFigure";
+import Extras from "./Extras";
 import PullProgress from "./PullProgress";
-import { EMBEDDER, VIDEO_MODEL, builtInTiers, callouts as makeCallouts, formatBytes, memoryOnTheBox, type Hardware, type PartId, type Tier } from "./machine";
+import { EMBEDDER, VIDEO_MODEL, builtInTiers, memoryOnTheBox, type Hardware } from "./machine";
 import "./onboarding.css";
 
 interface SetupReport {
@@ -22,37 +22,26 @@ interface SetupReport {
   cool?: { on: boolean; default: boolean };
 }
 
-/* First run. It asks first: a quick start is a name and the download, with
-   what Shadow picked shown beside it; the thorough one goes through the model,
-   how it talks, what it may do and what it remembers, one topic at a time.
+/* First run, one thing at a time in the middle of the window. It asks first:
+   a quick start is a name and the download; the thorough one is five
+   questions, then cards for everything else, which can be skipped.
 
    It sets up the assistant that already exists rather than creating one: the
    brain makes a 'default' assistant the first time anything asks for one, so
    creating here would leave an unused "Shadow" beside the one the user named.
    PUT /settings writes to whichever assistant is active, which on first run
-   is that one.
+   is that one. */
 
-   Every motion in the drawing follows something real: the parts carry this
-   machine's scan, the keys press as the name is typed, the download path
-   fills with Ollama's own byte counts. */
-
+type Stage = "welcome" | "name" | "model" | "manner" | "access" | "memory" | "extras" | "download" | "done";
 type Way = "quick" | "thorough";
 
 const PATHS: Record<Way, Stage[]> = {
   quick: ["welcome", "name", "download", "done"],
-  thorough: ["welcome", "computer", "name", "manner", "access", "memory", "download", "done"],
+  thorough: ["welcome", "name", "model", "manner", "access", "memory", "extras", "download", "done"],
 };
 // Where nothing fits, even a quick start has to ask for a model to use.
-const QUICK_WITHOUT_A_MODEL: Stage[] = ["welcome", "computer", "name", "download", "done"];
-
-const PROMISES: [string, string][] = [
-  ["Local", "The model runs in Ollama on this machine. Shadow hosts nothing."],
-  ["Yours", "Chats and memory are files in a folder you can read, move or delete."],
-  ["Honest", "Anything that can leave this computer is listed in Settings, with a switch to block all of it."],
-];
-
-const vars = (v: Record<string, string | number>) => v as CSSProperties;
-const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const QUICK_WITHOUT_A_MODEL: Stage[] = ["welcome", "model", "name", "download", "done"];
+const QUESTIONS: Stage[] = ["name", "model", "manner", "access", "memory"];
 
 function Button({ children, onClick, disabled, quiet, arrow }: { children: ReactNode; onClick: () => void; disabled?: boolean; quiet?: boolean; arrow?: boolean }) {
   return (
@@ -74,190 +63,10 @@ function Button({ children, onClick, disabled, quiet, arrow }: { children: React
 
 function Title({ children, sub }: { children: ReactNode; sub?: ReactNode }) {
   return (
-    <>
-      <h1 className="font-serif text-[clamp(2rem,3.6vw,3.25rem)] font-normal leading-[1.06] tracking-[-0.02em] text-balance text-ink">
-        {children}
-      </h1>
-      {sub && <p className="mb-7 mt-4 max-w-md text-[15px] leading-relaxed text-ink-muted">{sub}</p>}
-    </>
-  );
-}
-
-function Steps({ count, index, canGoTo, onGo }: { count: number; index: number; canGoTo: (i: number) => boolean; onGo: (i: number) => void }) {
-  return (
-    <div className="mb-10 flex items-center gap-1.5">
-      {Array.from({ length: count }, (_, i) => (
-        <button
-          key={i}
-          type="button"
-          disabled={!canGoTo(i)}
-          onClick={() => onGo(i)}
-          aria-label={`Back to step ${i + 1}`}
-          className={`step-seg h-0.5 flex-1 rounded-full enabled:cursor-pointer disabled:cursor-default ${i <= index ? "bg-signal" : "bg-line"}`}
-        />
-      ))}
+    <div className="mb-9">
+      <h1 className="font-serif text-[clamp(2.25rem,5vw,4rem)] font-normal leading-[1.05] tracking-[-0.02em] text-balance text-ink">{children}</h1>
+      {sub && <p className="mx-auto mt-4 max-w-lg text-[16px] leading-relaxed text-ink-muted">{sub}</p>}
     </div>
-  );
-}
-
-function CalloutList({ items, hovered, onHover }: { items: ReturnType<typeof makeCallouts>; hovered: PartId | null; onHover: (id: PartId | null) => void }) {
-  return (
-    <ul className="divide-y divide-line rounded-xl border border-line">
-      {items.map((c, i) => (
-        <li
-          key={c.id}
-          onPointerEnter={() => onHover(c.id)}
-          onPointerLeave={() => onHover(null)}
-          className={`callout flex items-baseline justify-between gap-4 px-4 py-2.5 transition-colors duration-150 ${hovered === c.id ? "bg-panel-alt" : ""}`}
-          style={vars({ "--delay": `${300 + i * 140}ms` })}
-        >
-          <span className="font-mono text-[12.5px] text-ink">{c.label}</span>
-          <span className="text-right text-xs text-ink-faint">{c.detail}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function TierPicker({ tiers, value, recommended, onChange, onConsider }: {
-  tiers: Tier[];
-  value: Tier;
-  recommended: string;
-  onChange: (t: Tier) => void;
-  onConsider: (t: Tier | null) => void;
-}) {
-  return (
-    <div
-      className={`grid gap-px overflow-hidden rounded-xl border border-line bg-line ${tiers.length === 4 ? "grid-cols-2" : "grid-cols-1 sm:grid-cols-3"}`}
-      role="radiogroup"
-      aria-label="Model"
-    >
-      {tiers.map((t) => {
-        const picked = t.id === value.id;
-        return (
-          <button
-            key={t.id}
-            type="button"
-            role="radio"
-            aria-checked={picked}
-            disabled={!t.fits}
-            onClick={() => onChange(t)}
-            onPointerEnter={() => onConsider(t)}
-            onPointerLeave={() => onConsider(null)}
-            onFocus={() => onConsider(t)}
-            onBlur={() => onConsider(null)}
-            className={`tier relative flex flex-col px-3.5 py-3 text-left disabled:opacity-40 ${picked ? "bg-panel" : "bg-bg enabled:hover:bg-panel/60"} ${t.strong ? "tier-strong" : ""}`}
-          >
-            <div className="flex items-center gap-1.5 text-sm text-ink">
-              {t.label}
-              {picked && <span className="size-1.5 animate-pop rounded-full bg-signal" />}
-              {t.id === recommended && <span className="ml-auto font-mono text-[10px] text-ink-faint">suggested</span>}
-            </div>
-            <div className="mt-0.5 font-mono text-[11px] text-ink-faint">{t.base}</div>
-            <div className="mt-1 text-[11px] leading-snug text-ink-faint">{t.fits ? t.blurb : `Needs ${t.needs}`}</div>
-            {picked && <span className="absolute inset-x-0 bottom-0 h-0.5 animate-fade bg-signal" />}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-/* Someone who doesn't know a model is running can read a hot, loud laptop as
-   something wrong with it. Said before the first answer, not after. Freeing
-   the processor is only claimed where Cool mode really does it. */
-function Heat({ cool, hw, onCool }: { cool: boolean; hw: Hardware; onCool: (on: boolean) => void }) {
-  return (
-    <div className="mb-7 rounded-xl border border-line">
-      <div className="px-4 pb-3 pt-3.5">
-        <div className="text-sm text-ink">What to expect</div>
-        <p className="mt-1 text-[13px] leading-relaxed text-ink-muted">
-          While it answers, this computer does the work a data centre would. The fans may spin up and it may get warm.
-          That's the model running here, and it settles once the answer is done.
-        </p>
-        <Limits hw={hw} />
-      </div>
-      <div className="flex items-center justify-between gap-4 border-t border-line px-4 py-3">
-        <span>
-          <span className="block text-sm text-ink">Cool mode</span>
-          <span className="mt-0.5 block text-[12px] leading-snug text-ink-faint">
-            Does less at once, so it runs quieter and cooler. Answers take a little longer.
-          </span>
-        </span>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={cool}
-          aria-label="Cool mode"
-          onClick={() => onCool(!cool)}
-          className={`switch relative h-6 w-10 shrink-0 rounded-full border ${cool ? "border-signal bg-signal" : "border-ink-faint/40 bg-panel-alt"}`}
-        >
-          <span className={`switch-knob absolute left-px top-px size-5 rounded-full ${cool ? "translate-x-4 bg-bubble-ink" : "bg-ink-muted"}`} />
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function Start({ title, says, onClick, disabled }: { title: string; says: string; onClick: () => void; disabled: boolean }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className="press group flex items-center gap-4 rounded-xl border border-line px-4 py-4 text-left enabled:hover:border-ink-faint enabled:hover:bg-panel/60 disabled:opacity-40"
-    >
-      <span className="min-w-0 flex-1">
-        <span className="block text-[15px] font-medium text-ink">{title}</span>
-        <span className="mt-1 block text-[13px] leading-relaxed text-ink-muted">{says}</span>
-      </span>
-      <ArrowRightIcon className="arrow size-4 shrink-0 text-ink-muted" />
-    </button>
-  );
-}
-
-/* A quick start still says what was picked, before anything is saved. */
-function Picked({ model, local, hw, onMore }: { model: string; local: boolean; hw: Hardware; onMore: () => void }) {
-  const rows: [string, string][] = [
-    ["Model", model],
-    ["Asks first", "Before deleting, sending, or running a command that changes anything."],
-    ...(local ? [["Heat", "The fans may spin up while it answers. That's the model working on this computer."] as [string, string]] : []),
-  ];
-  return (
-    <>
-      <dl className="mt-6 divide-y divide-line rounded-xl border border-line">
-        {rows.map(([label, text]) => (
-          <div key={label} className="flex gap-4 px-4 py-3 text-[13px] leading-relaxed">
-            <dt className="w-20 shrink-0 text-ink-faint">{label}</dt>
-            <dd className="text-ink-muted">{text}</dd>
-          </div>
-        ))}
-      </dl>
-      {local && <Limits hw={hw} />}
-      <button type="button" onClick={onMore} className="mt-3 text-[13px] text-signal underline-offset-2 hover:underline">
-        Choose these myself
-      </button>
-    </>
-  );
-}
-
-function Limits({ hw }: { hw: Hardware }) {
-  const ram = memoryOnTheBox(hw.ram_total_gb ?? 0);
-  return (
-    <>
-      {hw.runs_on_cpu && (
-        <p className="mt-2 text-[13px] leading-relaxed text-ink-muted">
-          This computer has no graphics chip Shadow can use, so the model runs on the processor. The first answer
-          in a chat can take a minute or more; replies after that come quicker.
-        </p>
-      )}
-      {ram > 0 && ram <= 8 && (
-        <p className="mt-2 text-[13px] leading-relaxed text-ink-muted">
-          This computer has {ram} GB of memory and Shadow uses about 4 GB while it answers. Close heavy apps and
-          browser tabs for the best speed.
-        </p>
-      )}
-    </>
   );
 }
 
@@ -268,19 +77,15 @@ export default function Onboarding({ onFinished }: { onFinished: () => void }) {
   const [access, setAccess] = useState<Access>(SUGGESTED);
   const [skipped, setSkipped] = useState<string[]>([]);
   const [attempt, setAttempt] = useState(0);
+  const [openedACard, setOpenedACard] = useState(false);
   const [profile, setProfile] = useState<AssistantProfile>(BLANK);
   const [tierId, setTierId] = useState("default");
   const [cool, setCool] = useState(false);
   const [apiModel, setApiModel] = useState<{ id: string; label: string; host: string } | null>(null);
-  const [hovered, setHovered] = useState<PartId | null>(null);
-  const [considering, setConsidering] = useState<Tier | null>(null);
-  const [keyPress, setKeyPress] = useState<KeyPress | null>(null);
   const [missing, setMissing] = useState<string[]>([]);
   const [pull, setPull] = useState<{ index: number; fraction: number | null }>({ index: 0, fraction: null });
-  const [promise, setPromise] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const leanRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     getSettings()
@@ -300,60 +105,48 @@ export default function Onboarding({ onFinished }: { onFinished: () => void }) {
   const display = profile.name.trim() || "Shadow";
   const path = way === "thorough" ? PATHS.thorough : fitsNothing ? QUICK_WITHOUT_A_MODEL : PATHS.quick;
   const index = path.indexOf(stage);
+  const model = apiModel?.id ?? tier?.id ?? "default";
   const set = (patch: Partial<AssistantProfile>) => setProfile((p) => ({ ...p, ...patch }));
 
-  const items = useMemo(() => (tier ? makeCallouts(hw, tier, recommended, considering) : []), [hw, tier, recommended, considering]);
-
-  const downloads = useMemo(
-    () =>
-      missing.map((base) =>
-        base === EMBEDDER.base
-          ? EMBEDDER
-          : base === VIDEO_MODEL.base
-            ? VIDEO_MODEL
-            : { label: tier?.label ?? base, base, bytes: tier?.bytes ?? 0, approx: tier?.approx ?? true }
-      ),
-    [missing, tier]
-  );
-  const diskFill =
-    stage === "done" ? (skipped.length ? 0 : 1) : stage === "download" && downloads.length ? (pull.index + (pull.fraction ?? 0)) / downloads.length : 0;
+  // The whole download as one number, each part counted by its size.
+  const sizes = missing.map((base) => [EMBEDDER, VIDEO_MODEL].find((m) => m.base === base)?.bytes ?? tier?.bytes ?? 0);
+  const total = sizes.reduce((a, b) => a + b, 0);
+  const got = sizes.slice(0, pull.index).reduce((a, b) => a + b, 0) + (sizes[pull.index] ?? 0) * (pull.fraction ?? 0);
+  const percent = total ? Math.floor((got / total) * 100) : 0;
 
   const go = useCallback((next: Stage) => {
     setStage(next);
-    setHovered(null);
-    setConsidering(null);
     setError(null);
   }, []);
 
-  useEffect(() => {
-    if (stage !== "download") return;
-    const id = window.setInterval(() => setPromise((p) => (p + 1) % PROMISES.length), 3200);
-    return () => window.clearInterval(id);
-  }, [stage]);
-
-  /* Save the profile, then find out what still has to be downloaded. A
-     machine that already has both models skips the download step instead of
-     showing two bars that finish at once. */
-  async function saveAndContinue() {
-    if (saving) return;
+  /** Runs something that saves, showing why if it couldn't. */
+  async function whileSaving(work: () => Promise<void>) {
+    if (saving) return false;
     setSaving(true);
     setError(null);
     try {
-      const model = apiModel?.id ?? tier?.id ?? "default";
-      await updateSettings({ ...profile, tools: toolStates(access, report?.tools ?? []), name: display, model, cool_mode: cool });
-      const needed = await getNeededModels(model);
-      if (!needed.ollama_up) {
-        setError("Ollama isn't answering, so nothing can be downloaded yet. Start Ollama and try again.");
-        return;
-      }
-      setMissing(needed.missing);
-      setPull({ index: 0, fraction: null });
-      go(needed.missing.length ? "download" : "done");
+      await work();
+      return true;
     } catch (e) {
       setError((e as Error).message);
+      return false;
     } finally {
       setSaving(false);
     }
+  }
+
+  const saveProfile = async () => {
+    await updateSettings({ ...profile, tools: toolStates(access, report?.tools ?? []), name: display, model, cool_mode: cool });
+  };
+
+  /* A computer that already has the models skips the download step instead of
+     showing bars that finish at once. */
+  async function findMissing() {
+    const needed = await getNeededModels(model);
+    if (!needed.ollama_up) throw new Error("Ollama isn't answering, so nothing can be downloaded yet. Start Ollama and try again.");
+    setMissing(needed.missing);
+    setPull({ index: 0, fraction: null });
+    go(needed.missing.length ? "download" : "done");
   }
 
   /* Under 8 GB nothing of Shadow's own fits, so setup goes on with the
@@ -366,7 +159,7 @@ export default function Onboarding({ onFinished }: { onFinished: () => void }) {
       return;
     }
     setApiModel({ id: m.id, label: m.label, host: m.host });
-    go("name");
+    go(path[index + 1]);
   }
 
   async function finish() {
@@ -389,327 +182,236 @@ export default function Onboarding({ onFinished }: { onFinished: () => void }) {
   const onPullDone = useCallback(() => go("done"), [go]);
   const onPullProgress = useCallback((i: number, fraction: number | null) => setPull({ index: i, fraction }), []);
 
-  function lean(e: PointerEvent<HTMLElement>) {
-    const el = leanRef.current;
-    if (!el || reduced() || e.pointerType !== "mouse") return;
-    const box = e.currentTarget.getBoundingClientRect();
-    el.style.setProperty("--px", (((e.clientX - box.left) / box.width - 0.5) * 2).toFixed(3));
-    el.style.setProperty("--py", (((e.clientY - box.top) / box.height - 0.5) * 2).toFixed(3));
-  }
-
-  function settle() {
-    leanRef.current?.style.setProperty("--px", "0");
-    leanRef.current?.style.setProperty("--py", "0");
-  }
-
-  function considerTier(t: Tier | null) {
-    setConsidering(t);
-    setHovered(t ? "memory" : null);
-  }
-
-  // Back is only offered before anything is saved: once the download starts,
-  // going back would mean undoing a choice the brain has already acted on.
-  const before = stage !== "download" && stage !== "done";
-  const canGoTo = (i: number) => before && i < index;
-
   function start(chosen: Way) {
     setWay(chosen);
-    go(chosen === "thorough" || fitsNothing ? "computer" : "name");
+    go(chosen === "quick" && fitsNothing ? "model" : "name");
   }
 
-  /** Moves on, or saves after the last question. */
+  /** Moves on, saving after the last question and before the download. */
   function next() {
     const following = path[index + 1];
-    if (following === "download") saveAndContinue();
-    else go(following);
+    if (following === "extras") {
+      whileSaving(async () => {
+        await saveProfile();
+        go("extras");
+      });
+    } else if (following === "download") {
+      whileSaving(async () => {
+        if (stage !== "extras") await saveProfile();
+        await findMissing();
+      });
+    } else go(following);
   }
 
   const moves = (label = "Continue") => (
-    <div className="flex items-center gap-2">
-      <Button onClick={next} disabled={saving} arrow>
-        {saving ? "Saving…" : label}
-      </Button>
+    <div className="mt-9 flex items-center justify-center gap-2">
       <Button quiet onClick={() => go(path[index - 1])} disabled={saving}>
         Back
+      </Button>
+      <Button onClick={next} disabled={saving} arrow>
+        {saving ? "Saving…" : label}
       </Button>
     </div>
   );
 
   const banner = error && (
-    <div className="mt-4 rounded-lg border border-danger/40 bg-danger/5 px-3 py-2.5 text-[13px] leading-relaxed text-ink">{error}</div>
+    <div role="alert" className="mx-auto mt-5 max-w-lg rounded-lg border border-danger/40 bg-danger/5 px-3 py-2.5 text-[13px] leading-relaxed text-ink">{error}</div>
   );
 
+  const question = way === "thorough" ? QUESTIONS.indexOf(stage) + 1 : 0;
+
   return (
-    <div className="onb flex h-full flex-col overflow-y-auto overscroll-contain bg-bg">
-      <header className="flex items-center gap-2.5 px-6 py-4 lg:px-10">
-        <LogoMark className="size-5 text-ink" />
-        <span className="text-sm font-medium text-ink">Shadow</span>
-      </header>
+    <div className="onb h-full bg-bg" style={{ "--p": index / (path.length - 1) } as CSSProperties}>
+      <div className="onb-light" />
+      <main className="flex h-full flex-col overflow-y-auto overscroll-contain px-6 py-10">
+        <div key={stage} className="stagger m-auto w-full max-w-5xl text-center">
+          {question > 0 && <p className="mb-5 font-mono text-[12px] text-ink-faint">{question} of {QUESTIONS.length}</p>}
 
-      <main className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
-        <section
-          onPointerMove={lean}
-          onPointerLeave={settle}
-          className="relative isolate z-10 flex min-h-[44vh] items-center justify-center px-4 lg:min-h-0"
-        >
-          <div className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
-            <div className="glow-field absolute left-1/2 top-1/2 size-[70%] -translate-x-1/2 -translate-y-1/2" />
-            <div className="dot-field absolute inset-0" />
-          </div>
-          <div ref={leanRef} className="flex h-full w-full items-center justify-center">
-            {tier && (
-              <MachineFigure
-                stage={skipped.length ? "name" : stage}
-                callouts={items}
-                name={profile.name}
-                progress={stage === "download" ? pull.fraction : null}
-                diskFill={Math.min(1, Math.max(0, diskFill))}
-                arrivals={stage === "download" ? pull.index : 0}
-                hovered={stage === "memory" ? "disk" : hovered}
-                onHover={setHovered}
-                keyPress={keyPress}
-                cool={cool}
+          {stage === "welcome" && (
+            <>
+              <LogoMark className="mx-auto mb-9 size-16 text-ink" />
+              <h1 className="font-serif text-[clamp(2.75rem,7vw,5.75rem)] font-normal leading-[1.04] tracking-[-0.02em] text-ink">
+                Your computer.
+                <br />
+                Your assistant.
+              </h1>
+              <p className="mt-6 text-[17px] text-ink-muted">No account. Nothing goes online unless you ask for it.</p>
+              <div className="mt-9 flex flex-wrap justify-center gap-2">
+                <Button onClick={() => start("quick")} disabled={!report} arrow>
+                  Quick start
+                </Button>
+                <Button quiet onClick={() => start("thorough")} disabled={!report}>
+                  Take me through it
+                </Button>
+              </div>
+              {banner}
+            </>
+          )}
+
+          {stage === "name" && (
+            <>
+              <p className="text-[17px] text-ink-muted">What should it be called?</p>
+              <input
+                autoFocus
+                value={profile.name}
+                maxLength={40}
+                placeholder="Shadow"
+                aria-label="Name"
+                onChange={(e) => set({ name: e.target.value })}
+                onKeyDown={(e) => e.key === "Enter" && next()}
+                className="my-4 w-full bg-transparent text-center font-serif text-[clamp(2.75rem,7vw,5.75rem)] leading-[1.15] tracking-[-0.02em] text-ink caret-signal placeholder:text-ink-faint/50 focus:outline-none"
               />
-            )}
-          </div>
-        </section>
-
-        <section className="flex items-center px-6 pb-12 pt-4 lg:px-14 lg:py-10">
-          <div className="w-full max-w-lg">
-            {stage !== "welcome" && <Steps count={path.length} index={index} canGoTo={canGoTo} onGo={(i) => go(path[i])} />}
-
-            <div key={stage} className="stagger">
-              {stage === "welcome" && (
-                <>
-                  <h1 className="font-serif text-[clamp(2rem,3.6vw,3.25rem)] font-normal leading-[1.06] tracking-[-0.02em] text-ink">
-                    <span className="callout block" style={vars({ "--delay": "600ms" })}>
-                      Your computer.
-                    </span>
-                    <span className="callout block" style={vars({ "--delay": "850ms" })}>
-                      <span className="highlight on-accent" style={vars({ "--delay": "1100ms" })}>
-                        Your assistant.
-                      </span>
-                      <span className="caret" />
-                    </span>
-                  </h1>
-                  <p className="callout mb-7 mt-4 max-w-md text-[15px] leading-relaxed text-ink-muted" style={vars({ "--delay": "1250ms" })}>
-                    Shadow runs here, on this computer. No account, nothing to sign in to, and nothing goes online unless you ask for it.
-                  </p>
-                  <div className="callout grid gap-3" style={vars({ "--delay": "1400ms" })}>
-                    <Start
-                      title="Quick start"
-                      says={fitsNothing ? "Connect a model, give it a name, and start." : "Give it a name. Shadow picks the rest to suit this computer."}
-                      onClick={() => start("quick")}
-                      disabled={!report}
-                    />
-                    <Start
-                      title="Take me through it"
-                      says="Choose the model, how it talks, what it may do and what it remembers. Every step has a suggestion."
-                      onClick={() => start("thorough")}
-                      disabled={!report}
-                    />
-                  </div>
-                  <p className="callout mt-4 text-[13px] text-ink-faint" style={vars({ "--delay": "1550ms" })}>
-                    Everything can be changed later in Settings.
-                  </p>
-                  {banner}
-                </>
+              {way === "quick" && !fitsNothing && tier && (
+                <div className="mx-auto max-w-lg text-[14px] leading-relaxed text-ink-muted">
+                  Shadow picked the {tier.label} model for this computer. It asks before deleting, sending, or running a
+                  command that changes anything. The fans may spin up while it answers.
+                  <Limits hw={hw} />
+                  <button type="button" onClick={() => setWay("thorough")} className="mt-2 text-signal underline-offset-2 hover:underline">
+                    Choose these myself
+                  </button>
+                </div>
               )}
+              {banner}
+              {moves()}
+            </>
+          )}
 
-              {stage === "computer" && fitsNothing && (
-                <>
-                  <Title
-                    sub={`Shadow's own models need 8 GB of memory and this computer has ${memoryOnTheBox(hw.ram_total_gb ?? 0)} GB. It can still work here through a model you reach with an API key.`}
-                  >
-                    Shadow's models don't fit here.
-                  </Title>
-                  <EndpointForm onAdded={apiModelAdded} />
-                  {banner}
-                  <div className="mt-5">
-                    <Button quiet onClick={() => go("welcome")}>
-                      Back
-                    </Button>
-                  </div>
-                </>
-              )}
+          {stage === "model" && fitsNothing && (
+            <>
+              <Title
+                sub={`Shadow's own models need 8 GB of memory and this computer has ${memoryOnTheBox(hw.ram_total_gb ?? 0)} GB. It can still work here through a model you reach with an API key.`}
+              >
+                Shadow's models don't fit here.
+              </Title>
+              <div className="mx-auto max-w-lg text-left">
+                <EndpointForm onAdded={apiModelAdded} />
+              </div>
+              {banner}
+              <div className="mt-6">
+                <Button quiet onClick={() => go(path[index - 1])}>
+                  Back
+                </Button>
+              </div>
+            </>
+          )}
 
-              {stage === "computer" && tier && !fitsNothing && (
-                <>
-                  <Title sub="Shadow looked at this machine and suggests a model it runs comfortably. Point at a part to see what it's for, or at a model to see if it fits.">
-                    {tier.id === recommended ? "This computer runs" : "You picked"}{" "}
-                    <span key={tier.id} className="inline-block animate-pop">
-                      {tier.label}
-                    </span>
-                    .
-                  </Title>
-                  <div className="mb-5 lg:hidden">
-                    <CalloutList items={items} hovered={hovered} onHover={setHovered} />
-                  </div>
-                  <div className="mb-7">
-                    <TierPicker tiers={tiers} value={tier} recommended={recommended} onChange={(t) => setTierId(t.id)} onConsider={considerTier} />
-                  </div>
-                  <Heat cool={cool} hw={hw} onCool={setCool} />
-                  {moves(`Continue with ${tier.label}`)}
-                </>
-              )}
+          {stage === "model" && tier && !fitsNothing && (
+            <>
+              <Title>Which model should it run?</Title>
+              <ModelStep tiers={tiers} tier={tier} recommended={recommended} hw={hw} cool={cool} onPick={setTierId} onCool={setCool} />
+              {moves()}
+            </>
+          )}
 
-              {stage === "name" && tier && (
-                <>
-                  <Title sub="It uses this name when it talks to you. You can change it later.">What should it be called?</Title>
-                  <input
-                    autoFocus
-                    value={profile.name}
-                    maxLength={40}
-                    placeholder="Shadow"
-                    aria-label="Name"
-                    onChange={(e) => setProfile({ ...profile, name: e.target.value })}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") next();
-                      else if (e.key.length === 1) setKeyPress((k) => ({ char: e.key, n: (k?.n ?? 0) + 1 }));
-                      else if (e.key === "Backspace") setKeyPress((k) => ({ char: "=", n: (k?.n ?? 0) + 1 }));
+          {stage === "manner" && (
+            <>
+              <Title>How should {display} talk?</Title>
+              <Manner profile={profile} set={set} />
+              {moves()}
+            </>
+          )}
+
+          {stage === "access" && (
+            <>
+              <Title sub="When it asks, you see exactly what it wants to do.">What may {display} do?</Title>
+              <AccessStep access={access} workspace={report?.settings?.workspace ?? "~/shadow_workspace"} onChange={setAccess} />
+              {moves()}
+            </>
+          )}
+
+          {stage === "memory" && (
+            <>
+              <Title sub="It's all kept in files on this computer. You can read, change and delete it in Settings.">What should it remember?</Title>
+              <MemoryStep profile={profile} set={set} />
+              {banner}
+              {moves()}
+            </>
+          )}
+
+          {stage === "extras" && (
+            <>
+              <Title sub="Press a card to set it up, or skip them all. They're in Settings too.">What {display} can do</Title>
+              <Extras
+                profile={profile}
+                onOpen={() => setOpenedACard(true)}
+                mac={!!hw.os?.startsWith("macOS")}
+                save={(patch) =>
+                  whileSaving(async () => {
+                    await updateSettings(patch);
+                    set(patch);
+                  })
+                }
+              />
+              {banner}
+              {moves(openedACard ? "Continue" : "Skip")}
+            </>
+          )}
+
+          {stage === "download" && (
+            <>
+              <h1 aria-label={`Downloading, ${percent}%`} className="font-serif text-[clamp(4rem,12vw,9rem)] leading-none tracking-[-0.03em] tabular-nums text-ink">
+                {percent}%
+              </h1>
+              <p className="mx-auto mb-10 mt-5 max-w-lg text-[16px] leading-relaxed text-ink-muted">
+                Downloading the parts that answer, remember and watch videos. They come from Ollama once and then stay on this computer.
+              </p>
+              <div className="mx-auto max-w-lg text-left">
+                <PullProgress key={attempt} models={missing} onDone={onPullDone} onError={setError} onProgress={onPullProgress} />
+              </div>
+              {error && (
+                <div className="mt-8 flex items-center justify-center gap-2">
+                  <Button
+                    quiet
+                    onClick={() => {
+                      setSkipped(missing.slice(pull.index));
+                      go("done");
                     }}
-                    className="w-full border-b border-line bg-transparent pb-2 font-serif text-[2rem] text-ink placeholder:text-ink-faint/50 transition-colors duration-150 focus:border-signal focus:outline-none"
-                  />
-                  {way === "quick" && (
-                    <Picked
-                      model={apiModel ? `${apiModel.label}, on ${apiModel.host}` : `${tier.label}. ${tier.blurb}`}
-                      local={!apiModel}
-                      hw={hw}
-                      onMore={() => {
-                        setWay("thorough");
-                        go("computer");
-                      }}
-                    />
-                  )}
-                  {banner}
-                  <div className="mt-7">{moves()}</div>
-                </>
-              )}
-
-              {stage === "manner" && (
-                <>
-                  <Title sub="Pick one to see how it would answer.">How should {display} talk?</Title>
-                  <Manner profile={profile} set={set} />
-                  {moves()}
-                </>
-              )}
-
-              {stage === "access" && (
-                <>
-                  <Title sub="When it asks, you see exactly what it wants to do.">What may {display} do?</Title>
-                  <AccessStep access={access} workspace={report?.settings?.workspace ?? "~/shadow_workspace"} onChange={setAccess} />
-                  {moves()}
-                </>
-              )}
-
-              {stage === "memory" && (
-                <>
-                  <Title sub="All of it is kept in files on this computer. You can read, change and delete it in Settings.">
-                    What should it remember?
-                  </Title>
-                  <MemoryStep profile={profile} set={set} />
-                  {banner}
-                  {moves("Finish")}
-                </>
-              )}
-
-              {stage === "download" && (
-                <>
-                  <Title sub="The parts that answer, remember and watch videos. They come from Ollama once and then stay on this computer.">
-                    Downloading
-                  </Title>
-                  <PullProgress key={attempt} models={missing} onDone={onPullDone} onError={setError} onProgress={onPullProgress} />
-                  <div className="mt-8 min-h-16 border-l-2 border-signal pl-4">
-                    <div key={promise} className="promise">
-                      <div className="text-sm text-ink">{PROMISES[promise][0]}</div>
-                      <div className="mt-0.5 text-[13px] leading-relaxed text-ink-muted">{PROMISES[promise][1]}</div>
-                    </div>
-                  </div>
-                  {downloads.length > 0 && (
-                    <p className="mt-6 font-mono text-[11px] text-ink-faint">
-                      {formatBytes(
-                        downloads.reduce((n, d) => n + d.bytes, 0),
-                        downloads.some((d) => d.approx)
-                      )}{" "}
-                      in all
-                    </p>
-                  )}
-                  {error && (
-                    <div className="mt-6 flex items-center gap-2">
-                      <Button onClick={retry} arrow>
-                        Try again
-                      </Button>
-                      <Button
-                        quiet
-                        onClick={() => {
-                          setSkipped(missing.slice(pull.index));
-                          go("done");
-                        }}
-                      >
-                        Skip for now
-                      </Button>
-                    </div>
-                  )}
-                </>
-              )}
-
-              {stage === "done" && skipped.length > 0 && (
-                <>
-                  <Title
-                    sub={
-                      tier && skipped.includes(tier.base)
-                        ? `${tier.label}, the model that answers, isn't downloaded, so ${display} can't reply yet.`
-                        : `${display} can answer, but ${skipped.includes(EMBEDDER.base) ? "it can't remember things" : "it can't watch videos"} until the rest is downloaded.`
-                    }
                   >
-                    One thing is missing.
-                  </Title>
-                  {banner}
-                  <div className="flex items-center gap-2">
-                    <Button onClick={retry} arrow>
-                      Try the download again
-                    </Button>
-                    <Button quiet onClick={finish} disabled={saving}>
-                      Open Shadow anyway
-                    </Button>
-                  </div>
-                </>
+                    Skip for now
+                  </Button>
+                  <Button onClick={retry} arrow>
+                    Try again
+                  </Button>
+                </div>
               )}
+            </>
+          )}
 
-              {stage === "done" && !skipped.length && (
-                <>
-                  <Title sub="Its chats and memory live in a folder on this computer. You can make up to three assistants, each with its own.">
-                    {display} is{" "}
-                    <span className="highlight on-accent" style={vars({ "--delay": "450ms" })}>
-                      yours.
-                    </span>
-                  </Title>
-                  <div className="mb-7 flex items-center gap-3 rounded-xl border border-line px-4 py-3">
-                    <span
-                      className="grid size-9 shrink-0 animate-pop place-items-center rounded-full bg-signal font-medium text-bubble-ink"
-                      style={{ animationDelay: "500ms" }}
-                    >
-                      {display.slice(0, 1).toUpperCase()}
-                    </span>
-                    <div className="min-w-0">
-                      <div className="truncate text-sm text-ink">{display}</div>
-                      <div className="font-mono text-[11px] text-ink-faint">
-                        {apiModel ? `${apiModel.label} · ${apiModel.host}` : `${tier?.label ?? tierId} · ${tier?.base ?? ""}`} ·{" "}
-                        {profile.effort} effort{cool ? " · cool mode" : ""}
-                      </div>
-                    </div>
-                  </div>
-                  {banner}
-                  <div>
-                    <Button onClick={finish} disabled={saving} arrow>
-                      Start chatting
-                    </Button>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-        </section>
+          {stage === "done" && skipped.length > 0 && (
+            <>
+              <Title
+                sub={
+                  tier && skipped.includes(tier.base)
+                    ? `${tier.label}, the model that answers, isn't downloaded, so ${display} can't reply yet.`
+                    : `${display} can answer, but ${skipped.includes(EMBEDDER.base) ? "it can't remember things" : "it can't watch videos"} until the rest is downloaded.`
+                }
+              >
+                One thing is missing.
+              </Title>
+              {banner}
+              <div className="flex items-center justify-center gap-2">
+                <Button quiet onClick={finish} disabled={saving}>
+                  Open Shadow anyway
+                </Button>
+                <Button onClick={retry} arrow>
+                  Try the download again
+                </Button>
+              </div>
+            </>
+          )}
+
+          {stage === "done" && !skipped.length && (
+            <>
+              <LogoMark className="mx-auto mb-9 size-16 text-ink" />
+              <h1 className="font-serif text-[clamp(2.75rem,7vw,5.75rem)] font-normal leading-[1.04] tracking-[-0.02em] text-balance text-ink">{display} is yours.</h1>
+              <p className="mb-9 mt-6 text-[17px] text-ink-muted">Its chats and memory live in a folder on this computer.</p>
+              {banner}
+              <Button onClick={finish} disabled={saving} arrow>
+                Start chatting
+              </Button>
+            </>
+          )}
+        </div>
       </main>
     </div>
   );

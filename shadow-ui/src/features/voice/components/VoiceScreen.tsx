@@ -1,3 +1,4 @@
+import { PREF } from "@/lib/prefs";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeftIcon, CloseIcon, HistoryIcon, MicIcon, SpeakerIcon, SpeakerOffIcon, StopIcon } from "@/components/icons";
 import VoiceStatus from "./VoiceStatus";
@@ -27,7 +28,7 @@ import { Speaker, fillerFor, takeSentences } from "../lib/speaker";
    the text arriving and the audio still playing after it has. Only replies
    that start while this screen is open are spoken, never older ones. */
 
-const SPEAK_KEY = "shadow.voice.speak";
+const SPEAK_KEY = PREF.speak;
 
 type VoiceState = "idle" | "listening" | "thinking" | "transcribing" | "speaking";
 

@@ -250,10 +250,10 @@ they sit in the message, they don't float above it. A card that couldn't
 be fetched becomes a plain styled link; it never shows an empty frame.
 
 ## Progress
-Two shapes, both phosphor, neither invented per screen:
-- **Steps** (onboarding): a row of flat segments, `bg-phosphor` up to and
-  including the current step, `bg-line` after. No numbers, no labels - the
-  dots say where you are without asking to be read.
+Two shapes, neither invented per screen:
+- **Steps** (onboarding): a blurred blue light under the page that rises with
+  each answer, and "2 of 5" in small mono above the question. One question a
+  screen, in the middle, in large serif; choices are large words too.
 - **A download**: a 1px bar, `bg-phosphor` filling left to right over
   `transition-[width]`. Real percentage when there's a byte count to show
   one; while there isn't (resolving a manifest, waiting on the first chunk)
