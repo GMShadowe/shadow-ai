@@ -208,7 +208,7 @@ export default function NewspaperScreen({ chatId, name, onExit }: { chatId: stri
   const lastLine = String(making?.tail ?? "").split("\n").filter(Boolean).pop();
 
   return (
-    <div className="animate-fade relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
+    <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
       <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-line bg-bg/90 px-5 py-2.5 backdrop-blur">
         <button
           type="button"

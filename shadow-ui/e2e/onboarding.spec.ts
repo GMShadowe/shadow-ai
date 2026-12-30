@@ -145,3 +145,27 @@ test("a failed download can be tried again, now or after skipping it", async ({ 
   await button(page, "Try again").click();
   await expect(page.getByRole("heading", { name: "Shadow is yours." })).toBeVisible();
 });
+
+test("moving between screens leaves nothing behind, out of setup and in the app", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await freshInstall(page);
+  const settled = () => expect(page.locator("html")).not.toHaveAttribute("data-move");
+  await button(page, "Quick start").click();
+  await button(page, "Continue").click();
+  await button(page, "Start chatting").click();
+  await expect(page.getByPlaceholder(/Message/)).toBeVisible();
+  await settled();
+  await button(page, "Newspaper").click();
+  await expect(page.getByPlaceholder(/Message/)).toHaveCount(0);
+  await button(page, "Voice mode").click();
+  await page.keyboard.press("Escape");
+  await settled();
+  await button(page, "Newspaper").click();
+  await expect(page.getByPlaceholder(/Message/)).toHaveCount(0);
+  await settled();
+  await page.keyboard.press("Escape");
+  await expect(page.getByPlaceholder(/Message/)).toBeVisible();
+  await settled();
+  expect(errors).toEqual([]);
+});

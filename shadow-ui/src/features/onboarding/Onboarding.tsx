@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import type { ModelInfo } from "@/types";
+import { move } from "@/lib/move";
 
 import { getNeededModels, getSettings, testCustomModel, updateSettings } from "@/lib/api";
 import type { Json } from "@/lib/api/client";
@@ -114,9 +115,11 @@ export default function Onboarding({ onFinished }: { onFinished: () => void }) {
   const got = sizes.slice(0, pull.index).reduce((a, b) => a + b, 0) + (sizes[pull.index] ?? 0) * (pull.fraction ?? 0);
   const percent = total ? Math.floor((got / total) * 100) : 0;
 
-  const go = useCallback((next: Stage) => {
-    setStage(next);
-    setError(null);
+  const go = useCallback((next: Stage, way: "next" | "back" = "next") => {
+    move(way, () => {
+      setStage(next);
+      setError(null);
+    });
   }, []);
 
   /** Runs something that saves, showing why if it couldn't. */
@@ -205,7 +208,7 @@ export default function Onboarding({ onFinished }: { onFinished: () => void }) {
 
   const moves = (label = "Continue") => (
     <div className="mt-9 flex items-center justify-center gap-2">
-      <Button quiet onClick={() => go(path[index - 1])} disabled={saving}>
+      <Button quiet onClick={() => go(path[index - 1], "back")} disabled={saving}>
         Back
       </Button>
       <Button onClick={next} disabled={saving} arrow>
@@ -223,13 +226,13 @@ export default function Onboarding({ onFinished }: { onFinished: () => void }) {
   return (
     <div className="onb h-full bg-bg" style={{ "--p": index / (path.length - 1) } as CSSProperties}>
       <div className="onb-light" />
-      <main className="flex h-full flex-col overflow-y-auto overscroll-contain px-6 py-10">
-        <div key={stage} className="stagger m-auto w-full max-w-5xl text-center">
+      <main key={stage} className="onb-step flex h-full flex-col overflow-y-auto overscroll-contain px-6 py-10">
+        <div className="stagger m-auto w-full max-w-5xl text-center">
           {question > 0 && <p className="mb-5 font-mono text-[12px] text-ink-faint">{question} of {QUESTIONS.length}</p>}
 
           {stage === "welcome" && (
             <>
-              <LogoMark className="mx-auto mb-9 size-16 text-ink" />
+              <LogoMark className="onb-mark mx-auto mb-9 size-16 text-ink" />
               <h1 className="font-serif text-[clamp(2.75rem,7vw,5.75rem)] font-normal leading-[1.04] tracking-[-0.02em] text-ink">
                 Your computer.
                 <br />
@@ -288,7 +291,7 @@ export default function Onboarding({ onFinished }: { onFinished: () => void }) {
               </div>
               {banner}
               <div className="mt-6">
-                <Button quiet onClick={() => go(path[index - 1])}>
+                <Button quiet onClick={() => go(path[index - 1], "back")}>
                   Back
                 </Button>
               </div>
@@ -402,7 +405,7 @@ export default function Onboarding({ onFinished }: { onFinished: () => void }) {
 
           {stage === "done" && !skipped.length && (
             <>
-              <LogoMark className="mx-auto mb-9 size-16 text-ink" />
+              <LogoMark className="onb-mark mx-auto mb-9 size-16 text-ink" />
               <h1 className="font-serif text-[clamp(2.75rem,7vw,5.75rem)] font-normal leading-[1.04] tracking-[-0.02em] text-balance text-ink">{display} is yours.</h1>
               <p className="mb-9 mt-6 text-[17px] text-ink-muted">Its chats and memory live in a folder on this computer.</p>
               {banner}

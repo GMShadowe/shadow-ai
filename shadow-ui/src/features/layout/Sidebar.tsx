@@ -425,7 +425,7 @@ export default function Sidebar({
         onBlur={(e) => {
           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) schedule(false);
         }}
-        className="sidebar absolute inset-y-0 left-0 flex flex-col bg-sidebar"
+        className="app-sidebar sidebar absolute inset-y-0 left-0 flex flex-col bg-sidebar"
       >
         <div className="flex h-[52px] shrink-0 items-center px-2">
           {/* The logo goes home: "/", a fresh chat. */}
@@ -440,7 +440,7 @@ export default function Sidebar({
             className="group flex h-9 min-w-10 items-center overflow-hidden rounded-control pr-1.5 text-[17px] font-semibold text-ink transition-colors duration-100 hover:bg-ink/[0.06]"
           >
             <span className="grid h-9 w-10 shrink-0 place-items-center">
-              <LogoMark width={21} height={21} className="transition-transform duration-300 ease-smooth group-hover:rotate-[20deg]" />
+              <LogoMark width={21} height={21} className="home-mark transition-transform duration-300 ease-smooth group-hover:rotate-[20deg]" />
             </span>
             <span className={`sidebar-label truncate ${expanded ? "" : "is-hidden"}`}>{assistantName}</span>
           </a>

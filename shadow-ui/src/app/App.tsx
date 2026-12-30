@@ -3,6 +3,7 @@ import { withSelection } from "@/lib/selection";
 import { splitFiles } from "@/lib/files";
 import { splitVideos } from "@/lib/videos";
 import { answerPermission, searchChats } from "@/lib/api";
+import { move, type Move } from "@/lib/move";
 import { loadPref, PREF, savePref } from "@/lib/prefs";
 import { useExit } from "@/hooks/useExit";
 import { useHotkey } from "@/hooks/useHotkey";
@@ -25,11 +26,14 @@ import { useSkills } from "./hooks/useSkills";
 
 // Screens that aren't on the first paint load on demand, so the chat opens
 // without waiting for the settings window or voice mode to download.
-const Dashboard = lazy(() => import("@/features/onboarding/Dashboard"));
+const loadDashboard = () => import("@/features/onboarding/Dashboard");
+const loadNewspaper = () => import("@/features/newspaper/NewspaperScreen");
+const loadVoice = () => import("@/features/voice/components/VoiceScreen");
+const Dashboard = lazy(loadDashboard);
 const Onboarding = lazy(() => import("@/features/onboarding/Onboarding"));
 const SettingsModal = lazy(() => import("@/features/settings/SettingsModal"));
-const NewspaperScreen = lazy(() => import("@/features/newspaper/NewspaperScreen"));
-const VoiceScreen = lazy(() => import("@/features/voice/components/VoiceScreen"));
+const NewspaperScreen = lazy(loadNewspaper);
+const VoiceScreen = lazy(loadVoice);
 
 // Tier ids the brain no longer uses. A remembered preference shouldn't send
 // the UI looking for a model that was renamed or dropped.
@@ -176,20 +180,43 @@ export default function App() {
     reloadGreetings();
   }
 
-  function startAnonymous() {
-    chats.startAnonymous();
-    if (small()) setSidebarOpen(false);
-    setVoiceOpen(false);
-    setPaperOpen(false);
-    requestAnimationFrame(() => composerRef.current?.focus());
+  /* Back to the chat, from voice mode or the newspaper if one of them is open.
+     Between two chats nothing moves: the list has its own fade. */
+  function toChat(change: () => void) {
+    const back: Move | null = voiceOpen ? "voice-out" : paperOpen ? "paper-out" : null;
+    const all = () => {
+      change();
+      setVoiceOpen(false);
+      setPaperOpen(false);
+    };
+    if (back) move(back, all);
+    else all();
   }
 
-  function startNew() {
-    chats.startNew();
-    if (small()) setSidebarOpen(false);
-    setVoiceOpen(false);
-    setPaperOpen(false);
-    requestAnimationFrame(() => composerRef.current?.focus());
+  function startWith(create: () => void) {
+    toChat(() => {
+      create();
+      if (small()) setSidebarOpen(false);
+      requestAnimationFrame(() => composerRef.current?.focus());
+    });
+  }
+  const startAnonymous = () => startWith(chats.startAnonymous);
+  const startNew = () => startWith(chats.startNew);
+
+  function openChat(id: string) {
+    toChat(() => {
+      chats.select(id).then((running) => {
+        if (running) runner.watch(id);
+      });
+    });
+  }
+
+  function openPaper() {
+    if (paperOpen && !voiceOpen) return;
+    move(voiceOpen ? "voice-out" : "paper", () => {
+      setVoiceOpen(false);
+      setPaperOpen(true);
+    }, loadNewspaper);
   }
 
   /* The logo: the address goes back to "/" (dropping ?voice and the like)
@@ -200,8 +227,11 @@ export default function App() {
   }
 
   function openVoice() {
-    setVoiceOpen(true);
-    chats.update(active.id, (c) => (c.voice ? c : { ...c, voice: true }));
+    if (voiceOpen) return;
+    move("voice", () => {
+      setVoiceOpen(true);
+      chats.update(active.id, (c) => (c.voice ? c : { ...c, voice: true }));
+    }, loadVoice);
   }
 
   // Mounted from the first open on, so its closing animation can play.
@@ -236,10 +266,12 @@ export default function App() {
     return (
       <Suspense fallback={null}>
         <Onboarding
-          onFinished={async () => {
-            await brain.refresh();
-            handleAssistantSwitched();
-          }}
+          onFinished={() =>
+            move("enter", async () => {
+              await brain.refresh();
+              handleAssistantSwitched();
+            })
+          }
         />
       </Suspense>
     );
@@ -249,11 +281,13 @@ export default function App() {
     return (
       <Suspense fallback={null}>
         <Dashboard
-          onClose={() => setAssistantsOpen(false)}
-          onHome={() => {
-            setAssistantsOpen(false);
-            goHome();
-          }}
+          onClose={() => move("in", () => setAssistantsOpen(false))}
+          onHome={() =>
+            move("in", () => {
+              setAssistantsOpen(false);
+              goHome();
+            })
+          }
           onSwitched={handleAssistantSwitched}
           onEdited={adoptAssistantDefaults}
         />
@@ -283,15 +317,11 @@ export default function App() {
           onSearch={() => toggleHistory(false)}
           onVoice={openVoice}
           paperOpen={paperOpen}
-          onNewspaper={() => setPaperOpen(true)}
-          onAssistants={() => setAssistantsOpen(true)}
+          onNewspaper={openPaper}
+          onAssistants={() => move("out", () => setAssistantsOpen(true), loadDashboard)}
           onSettings={openSettings}
           onSelect={(id) => {
-            setVoiceOpen(false);
-            setPaperOpen(false);
-            chats.select(id).then((running) => {
-              if (running) runner.watch(id);
-            });
+            openChat(id);
             if (small()) setSidebarOpen(false);
           }}
           onRename={chats.rename}
@@ -301,10 +331,10 @@ export default function App() {
 
         {/* The workspace: a panel with a hairline, floating clear of the
             window's edges, beside the rail and sidebar. */}
-        <main ref={workspaceRef} className="relative my-2 mr-2 flex min-w-0 flex-1 flex-col overflow-clip rounded-2xl border border-line bg-bg">
+        <main ref={workspaceRef} className="workspace relative my-2 mr-2 flex min-w-0 flex-1 flex-col overflow-clip rounded-2xl border border-line bg-bg">
           {paperOpen && !voiceOpen ? (
             <Suspense fallback={null}>
-              <NewspaperScreen chatId={active.id} name={assistantName} onExit={() => setPaperOpen(false)} />
+              <NewspaperScreen chatId={active.id} name={assistantName} onExit={() => move("paper-out", () => setPaperOpen(false))} />
             </Suspense>
           ) : voiceOpen ? (
             <Suspense fallback={null}>
@@ -313,7 +343,7 @@ export default function App() {
                 streaming={runner.pendingId === active.id}
                 onSend={(text: string) => runner.send(text, [], null, true)}
                 onStop={runner.stop}
-                onExit={() => setVoiceOpen(false)}
+                onExit={() => move("voice-out", () => setVoiceOpen(false))}
               />
             </Suspense>
           ) : (
@@ -370,7 +400,7 @@ export default function App() {
                   </div>
 
                   <div className={`dock relative shrink-0 ${isEmpty ? "pb-[30vh]" : "pb-3"}`}>
-                    {!isEmpty && <TaskTray key={active.id} chatId={active.id} busy={runner.pendingId === active.id} onOpenPaper={() => setPaperOpen(true)} />}
+                    {!isEmpty && <TaskTray key={active.id} chatId={active.id} busy={runner.pendingId === active.id} onOpenPaper={openPaper} />}
                     <Composer
                       ref={composerRef}
                       onSend={(text, images, skill, first, videos, files) => {
@@ -467,13 +497,7 @@ export default function App() {
           onClose={closeHistory}
           conversations={listed}
           activeId={active.id}
-          onSelect={(id) => {
-            setVoiceOpen(false);
-            setPaperOpen(false);
-            chats.select(id).then((running) => {
-              if (running) runner.watch(id);
-            });
-          }}
+          onSelect={openChat}
           onNew={startNew}
           onRename={chats.rename}
           onDelete={chats.remove}

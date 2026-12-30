@@ -64,7 +64,7 @@ function Shell({
   children: ReactNode;
 }) {
   return (
-    <div className="animate-fade flex h-full flex-col overflow-y-auto overscroll-contain bg-bg">
+    <div className="flex h-full flex-col overflow-y-auto overscroll-contain bg-bg">
       <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center justify-between bg-bg/80 px-6 backdrop-blur-md">
         <a
           href="/"

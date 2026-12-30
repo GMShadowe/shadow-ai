@@ -132,6 +132,13 @@ controls are 10px; blocks are rounded-2xl; the prompt bar is 20px. Pills
   at once. Toggles fill from the knob's side and land with a 1px overshoot;
   sliding thumbs lean toward where they're going (`useStretch`); a save that
   went through swaps Save for a tick for 1.2s (`useDone`).
+- Whole screens change through `move()` (`src/lib/move.ts`, the browser's view
+  transitions), styled in `src/styles/moves.css`: voice mode rises, the
+  newspaper slides in from the right, the assistants page steps back from the
+  window, and each leaves the way it came. The old screen goes in 160-180ms,
+  the new one takes 280ms. Leaving setup is the one long one (about 900ms, once
+  ever): the mark flies to its place in the sidebar, the light sinks and the
+  app rises. A screen moved this way has no entrance fade of its own.
 - Reduced motion: movement goes, opacity stays.
 
 The vocabulary is `animate-rise`, `animate-fade`, `animate-pop` and their

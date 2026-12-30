@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "./fonts.css";
 @import "./effects.css";
+@import "./moves.css";
 @import "./markdown.css";
 
 /* Defaults only: the real values are set per theme by src/theme/appearance.ts
