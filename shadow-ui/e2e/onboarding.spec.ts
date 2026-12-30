@@ -105,6 +105,13 @@ test("a card turns over into its setting, saves it, and shows it when turned bac
   await expect(button(page, "Continue")).toBeVisible();
 });
 
+test("a card closed while it is still turning goes back", async ({ page }) => {
+  await toTheCards(page);
+  await button(page, /People/).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
 test("the newspaper card makes a daily routine", async ({ page }) => {
   const { routines } = await toTheCards(page);
   await button(page, /The Daily 4B/).click();

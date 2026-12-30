@@ -148,6 +148,8 @@ const TURN = { duration: 560, easing: "cubic-bezier(0.23, 1, 0.32, 1)", fill: "b
 function Turned({ card, number, from, onClosed }: { card: Card; number: number; from: HTMLElement; onClosed: () => void }) {
   const flip = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);
+  const turning = useRef<Animation | null>(null);
+  const closing = useRef(false);
   const [landed, setLanded] = useState(false);
 
   function turn(back: boolean) {
@@ -161,6 +163,7 @@ function Turned({ card, number, from, onClosed }: { card: Card; number: number; 
 
   useLayoutEffect(() => {
     const animation = turn(false);
+    turning.current = animation;
     animation.onfinish = () => {
       // Its last frame is let go, so the panel follows the grid if the window changes size.
       animation.cancel();
@@ -172,9 +175,13 @@ function Turned({ card, number, from, onClosed }: { card: Card; number: number; 
   }, []);
 
   function leave() {
-    if (!landed) return;
-    setLanded(false);
-    turn(true).onfinish = onClosed;
+    if (closing.current) return;
+    closing.current = true;
+    if (landed) {
+      setLanded(false);
+      turning.current = turn(true);
+    } else turning.current!.reverse();
+    turning.current!.onfinish = onClosed;
   }
 
   // On the window: saving disables the button that had focus, and a key pressed then reaches nothing in here.
