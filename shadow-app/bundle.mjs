@@ -74,7 +74,10 @@ function diskImage() {
   run("cp", ["-Rc", path.join(bundle, "macos/Shadow.app"), folder]);
   fs.symlinkSync("/Applications", path.join(folder, "Applications"));
   const image = path.join(bundle, `Shadow-${version}-mac.dmg`);
-  run("hdiutil", ["create", "-volname", "Shadow", "-srcfolder", folder, "-ov", "-format", "ULMO", image]);
+  // Packed beside the last one, then swapped in: overwriting an image that is still open in Finder hangs.
+  const fresh = path.join(build, "fresh.dmg");
+  run("hdiutil", ["create", "-volname", "Shadow", "-srcfolder", folder, "-ov", "-format", "ULMO", fresh]);
+  fs.renameSync(fresh, image);
   fs.rmSync(folder, { recursive: true });
   console.log(`\nReady: ${image}`);
 }
