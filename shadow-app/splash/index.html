@@ -11,6 +11,7 @@
       h1 { margin: 0 0 8px; font-size: 20px; font-weight: 500; }
       p { margin: 0; color: #c9c0b3; }
       a { display: inline-block; margin-top: 20px; padding: 8px 18px; border-radius: 10px; background: #6f8fe8; color: #1b1915; text-decoration: none; font-weight: 500; }
+      a.quiet { margin-left: 8px; background: none; color: inherit; box-shadow: inset 0 0 0 1px #5a534a; }
       #detail { user-select: text; overflow-wrap: anywhere; }
       section { display: none; }
       [data-state="starting"] #starting, [data-state="ollama"] #ollama, [data-state="failed"] #failed { display: block; }
@@ -33,8 +34,10 @@
         <a href="https://ollama.com/download">Get Ollama</a>
       </section>
       <section id="failed">
-        <h1>Shadow couldn't start</h1>
+        <h1>Shadow ran into a problem</h1>
         <p id="detail"></p>
+        <a href="shadow-app://again">Try again</a>
+        <a class="quiet" href="shadow-app://log">Show the log</a>
       </section>
     </main>
     <script>

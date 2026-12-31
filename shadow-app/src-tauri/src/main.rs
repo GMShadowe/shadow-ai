@@ -4,7 +4,8 @@ mod brain;
 
 use std::path::{Path, PathBuf};
 use std::process::Child;
-use std::sync::Mutex;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -18,6 +19,9 @@ use tauri_plugin_opener::OpenerExt;
 /// The page's own, so nothing flashes white while it loads.
 const BACKGROUND: Color = Color(0x29, 0x25, 0x21, 0xff);
 const SLOWEST_START: Duration = Duration::from_secs(180);
+/// A brain that keeps crashing is only started again this often, or it would go on forever.
+const MOST_RESTARTS: usize = 3;
+const RESTARTS_WITHIN: Duration = Duration::from_secs(300);
 
 #[derive(Default)]
 struct Shadow {
@@ -28,9 +32,15 @@ struct Shadow {
     /// A selection sent over before the page was ready.
     asked: Option<String>,
     quitting: bool,
+    /// The start screen is showing what went wrong, with its buttons.
+    failed: bool,
 }
 
 type Shared = Mutex<Shadow>;
+
+fn shared(app: &AppHandle) -> MutexGuard<'_, Shadow> {
+    app.state::<Shared>().inner().lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 fn main() {
     let app = tauri::Builder::default()
@@ -46,12 +56,7 @@ fn main() {
                     ask_about(&handle, id);
                 }
             });
-            let handle = app.handle().clone();
-            thread::spawn(move || {
-                if let Err(reason) = run(&handle) {
-                    fail(&handle, &reason);
-                }
-            });
+            begin(app.handle());
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -73,6 +78,16 @@ fn main() {
     });
 }
 
+fn begin(app: &AppHandle) {
+    let app = app.clone();
+    thread::spawn(move || {
+        let result = catch_unwind(AssertUnwindSafe(|| run(&app))).unwrap_or_else(|_| Err("The app itself had a problem.".into()));
+        if let Err(reason) = result {
+            fail(&app, &reason);
+        }
+    });
+}
+
 fn open_window(app: &AppHandle) -> tauri::Result<()> {
     let (links, popups) = (app.clone(), app.clone());
     WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
@@ -84,7 +99,11 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
         // Tauri would otherwise take a dropped file before the page sees it.
         .disable_drag_drop_handler()
         .on_navigation(move |url| {
-            let ours = is_ours(url, links.state::<Shared>().lock().unwrap().page.as_ref());
+            if url.scheme() == "shadow-app" {
+                pressed(&links, url.host_str().unwrap_or_default());
+                return false;
+            }
+            let ours = is_ours(url, shared(&links).page.as_ref());
             if !ours {
                 open_outside(&links, url);
             }
@@ -106,54 +125,102 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Starts everything and then watches the brain until the app quits.
+/// The start screen's buttons. A page can hold any link, so they only work while that screen shows a failure.
+fn pressed(app: &AppHandle, button: &str) {
+    if !shared(app).failed {
+        return;
+    }
+    match button {
+        "again" => {
+            shared(app).failed = false;
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.eval("show('starting')");
+            }
+            begin(app);
+        }
+        "log" => {
+            let shown = places(app).map_err(|e| e.to_string()).and_then(|p| app.opener().reveal_item_in_dir(p.log).map_err(|e| e.to_string()));
+            if let Err(e) = shown {
+                eprintln!("[shadow] couldn't show the log: {e}");
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Starts everything and then watches the brain until the app quits, starting it again if it crashes.
 fn run(app: &AppHandle) -> Result<(), String> {
     let window = app.get_webview_window("main").ok_or("Its window didn't open.")?;
     let splash = window.url().map_err(|e| e.to_string())?;
     wait_for_ollama(app, &window);
 
     let places = places(app).map_err(|e| e.to_string())?;
-    let port = brain::free_port().ok_or("Every port Shadow uses is taken by another program. Restart the computer and try again.")?;
-    let child = brain::start(&places, port).map_err(|e| format!("Its brain didn't start: {e}"))?;
+    let mut port = brain::free_port().ok_or(NO_PORT)?;
+    start_brain(app, &places, port)?;
+    let token = brain::token(&places).map_err(|e| format!("Its access token couldn't be read: {e}"))?;
+    open_page(app, &window, port, token.clone())?;
+
+    let mut crashes: Vec<Instant> = Vec::new();
+    loop {
+        while !has_stopped(app) {
+            thread::sleep(Duration::from_secs(1));
+        }
+        if quitting(app) {
+            return Ok(());
+        }
+        crashes.retain(|at| at.elapsed() < RESTARTS_WITHIN);
+        crashes.push(Instant::now());
+        let again = if crashes.len() > MOST_RESTARTS {
+            Err("Its brain keeps stopping. Your saved chats are safe.".into())
+        } else {
+            // On the same port the page carries on where it was, with whatever was being typed.
+            let same = brain::is_free(port);
+            port = if same { port } else { brain::free_port().ok_or(NO_PORT)? };
+            start_brain(app, &places, port).and_then(|()| if same { Ok(()) } else { open_page(app, &window, port, token.clone()) })
+        };
+        if let Err(reason) = again {
+            shared(app).page = None;
+            window.navigate(splash).map_err(|e| e.to_string())?;
+            return Err(reason);
+        }
+    }
+}
+
+const NO_PORT: &str = "Every port Shadow uses is taken by another program. Restart the computer and try again.";
+
+/// Returns once the brain answers, or once the app is quitting.
+fn start_brain(app: &AppHandle, places: &brain::Places, port: u16) -> Result<(), String> {
+    let child = brain::start(places, port).map_err(|e| format!("Its brain didn't start: {e}"))?;
     if !keep(app, |shadow| &mut shadow.brain, brain::stop, child) {
         return Ok(());
     }
-    let log = format!("What went wrong is in {}", places.log.display());
-
     let started = Instant::now();
     while !brain::is_up(port) {
         if has_stopped(app) {
-            return if quitting(app) { Ok(()) } else { Err(format!("Its brain stopped while starting. {log}")) };
+            return if quitting(app) { Ok(()) } else { Err("Its brain stopped while starting.".into()) };
         }
         if started.elapsed() > SLOWEST_START {
-            return Err(format!("Its brain took too long to answer. {log}"));
+            return Err("Its brain took too long to answer.".into());
         }
         thread::sleep(Duration::from_millis(200));
     }
+    Ok(())
+}
 
-    let token = brain::token(&places).map_err(|e| format!("Its access token couldn't be read: {e}"))?;
-    let page: Url = format!("http://127.0.0.1:{port}/").parse().expect("a plain address");
-    // Not Strict: WebKit holds a Strict cookie back when the splash screen, another site to it, opens the page.
-    let cookie = Cookie::build(("shadow_token", token)).domain("127.0.0.1").path("/").http_only(true).same_site(SameSite::Lax);
-    window
-        .set_cookie(cookie.build())
-        .map_err(|e| e.to_string())?;
-    let first = {
-        let state = app.state::<Shared>();
-        let mut shadow = state.lock().unwrap();
-        shadow.page = Some(page.clone());
-        shadow.asked.take().map_or(page.clone(), |id| asking(&page, &id))
-    };
-    window.navigate(first).map_err(|e| e.to_string())?;
-
-    while !has_stopped(app) {
-        thread::sleep(Duration::from_secs(1));
-    }
+fn open_page(app: &AppHandle, window: &WebviewWindow, port: u16, token: String) -> Result<(), String> {
     if quitting(app) {
         return Ok(());
     }
-    window.navigate(splash).map_err(|e| e.to_string())?;
-    Err(format!("Its brain stopped working. Your chats are safe: quit Shadow and open it again. {log}"))
+    let page: Url = format!("http://127.0.0.1:{port}/").parse().expect("a plain address");
+    // Not Strict: WebKit holds a Strict cookie back when the splash screen, another site to it, opens the page.
+    let cookie = Cookie::build(("shadow_token", token)).domain("127.0.0.1").path("/").http_only(true).same_site(SameSite::Lax);
+    window.set_cookie(cookie.build()).map_err(|e| e.to_string())?;
+    let first = {
+        let mut shadow = shared(app);
+        shadow.page = Some(page.clone());
+        shadow.asked.take().map_or(page.clone(), |id| asking(&page, &id))
+    };
+    window.navigate(first).map_err(|e| e.to_string())
 }
 
 fn wait_for_ollama(app: &AppHandle, window: &WebviewWindow) {
@@ -178,8 +245,7 @@ fn wait_for_ollama(app: &AppHandle, window: &WebviewWindow) {
 
 /// Holds on to a program that was started, or stops it if the app quit in the meantime.
 fn keep(app: &AppHandle, place: fn(&mut Shadow) -> &mut Option<Child>, stop: fn(Child), child: Child) -> bool {
-    let state = app.state::<Shared>();
-    let mut shadow = state.lock().unwrap();
+    let mut shadow = shared(app);
     if shadow.quitting {
         drop(shadow);
         stop(child);
@@ -193,19 +259,20 @@ fn keep(app: &AppHandle, place: fn(&mut Shadow) -> &mut Option<Child>, stop: fn(
 }
 
 fn has_stopped(app: &AppHandle) -> bool {
-    let state = app.state::<Shared>();
-    let mut shadow = state.lock().unwrap();
-    shadow.brain.as_mut().is_none_or(|brain| !matches!(brain.try_wait(), Ok(None)))
+    shared(app).brain.as_mut().is_none_or(|brain| !matches!(brain.try_wait(), Ok(None)))
 }
 
 fn quitting(app: &AppHandle) -> bool {
-    app.state::<Shared>().lock().unwrap().quitting
+    shared(app).quitting
 }
 
 fn quit(app: &AppHandle) {
+    // Saving and letting go of the model can take a few seconds, and a window that stays up looks frozen.
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.hide();
+    }
     let (brain, ollama) = {
-        let state = app.state::<Shared>();
-        let mut shadow = state.lock().unwrap();
+        let mut shadow = shared(app);
         shadow.quitting = true;
         (shadow.brain.take(), shadow.ollama.take())
     };
@@ -218,8 +285,12 @@ fn fail(app: &AppHandle, reason: &str) {
     eprintln!("[shadow] {reason}");
     let Some(window) = app.get_webview_window("main") else { return };
     let words = serde_json::Value::from(reason);
+    shared(app).failed = true;
     // The page may still be loading, and showing the same words twice changes nothing.
     for _ in 0..10 {
+        if !shared(app).failed {
+            return; // already trying again
+        }
         let _ = window.eval(format!("show('failed', {words})"));
         thread::sleep(Duration::from_millis(200));
     }
@@ -251,8 +322,7 @@ fn places(app: &AppHandle) -> tauri::Result<brain::Places> {
 
 fn ask_about(app: &AppHandle, id: String) {
     show(app);
-    let state = app.state::<Shared>();
-    let mut shadow = state.lock().unwrap();
+    let mut shadow = shared(app);
     let Some(page) = shadow.page.clone() else {
         shadow.asked = Some(id);
         return;

@@ -25,7 +25,11 @@ fn address(port: u16) -> SocketAddr {
 }
 
 pub fn free_port() -> Option<u16> {
-    PORTS.into_iter().find(|port| TcpListener::bind(address(*port)).is_ok())
+    PORTS.into_iter().find(|port| is_free(*port))
+}
+
+pub fn is_free(port: u16) -> bool {
+    TcpListener::bind(address(port)).is_ok()
 }
 
 pub fn start(places: &Places, port: u16) -> io::Result<Child> {
@@ -33,6 +37,8 @@ pub fn start(places: &Places, port: u16) -> io::Result<Child> {
     if let Some(folder) = places.log.parent() {
         fs::create_dir_all(folder)?;
     }
+    // The run that crashed is the one worth reading, and by then the next has started.
+    let _ = fs::rename(&places.log, places.log.with_extension("log.old"));
     let log = File::create(&places.log)?;
     let mut command = Command::new(&places.python);
     command
@@ -40,6 +46,7 @@ pub fn start(places: &Places, port: u16) -> io::Result<Child> {
         .current_dir(&places.brain)
         .env("SHADOW_DATA", &places.data)
         .env("SHADOW_UI", &places.ui)
+        .env("SHADOW_LOG", &places.log)
         .env("SHADOW_PORT", port.to_string())
         .env("SHADOW_UI_URL", "in.co.shdw.shadow://open")
         .env("PATH", search_path(&places.python))
