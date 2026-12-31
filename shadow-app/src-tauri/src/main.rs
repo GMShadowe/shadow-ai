@@ -176,7 +176,12 @@ fn run(app: &AppHandle) -> Result<(), String> {
             // On the same port the page carries on where it was, with whatever was being typed.
             let same = brain::is_free(port);
             port = if same { port } else { brain::free_port().ok_or(NO_PORT)? };
-            start_brain(app, &places, port).and_then(|()| if same { Ok(()) } else { open_page(app, &window, port, token.clone()) })
+            match start_brain(app, &places, port) {
+                Ok(()) if same => Ok(()),
+                Ok(()) => open_page(app, &window, port, token.clone()),
+                Err(_) if has_stopped(app) => continue, // one more crash, counted above
+                Err(reason) => Err(reason),
+            }
         };
         if let Err(reason) = again {
             shared(app).page = None;
