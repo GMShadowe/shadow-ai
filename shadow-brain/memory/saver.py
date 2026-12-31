@@ -67,9 +67,9 @@ def flush() -> Future:
     return _worker.submit(_save_auto, batch)
 
 
-def settle() -> None:
+def settle(timeout: float | None = None) -> None:
     """Returns once everything already handed to the worker has run."""
-    _worker.submit(lambda: None).result()
+    _worker.submit(lambda: None).result(timeout)
 
 
 def waiting() -> int:

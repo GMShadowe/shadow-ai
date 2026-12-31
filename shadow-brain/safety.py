@@ -289,15 +289,10 @@ def _watch() -> None:
             print(f"[safety] the watch had a problem and carries on: {type(e).__name__}: {e}")
 
 
-def stop(why: str) -> None:
-    """Cuts off every model request, then has Ollama let go of the models."""
-    global _stopped
+def cut() -> None:
+    """Ends every model request that is running. Ollama gives up on a load or a reply when its connection closes."""
     import socket
-
-    import providers
-    print(f"[safety] critical {why}: stopping the model")
     with _lock:
-        _stopped = (time.monotonic(), why)
         sockets = list(_sockets)
         _sockets.clear()
     for sock in sockets:
@@ -305,6 +300,17 @@ def stop(why: str) -> None:
             sock.shutdown(socket.SHUT_RDWR)
         except OSError:
             pass  # already closed
+
+
+def stop(why: str) -> None:
+    """Cuts off every model request, then has Ollama let go of the models."""
+    global _stopped
+
+    import providers
+    print(f"[safety] critical {why}: stopping the model")
+    with _lock:
+        _stopped = (time.monotonic(), why)
+    cut()
     for name in providers.loaded_chat_models():
         print(f"[safety] unloading {name}")
         providers.ollama_client().generate(model=name, keep_alive=0)

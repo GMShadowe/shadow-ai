@@ -169,6 +169,30 @@ def _others(model: str) -> list[str]:
     return [m for m in loaded_chat_models() if m not in (model, f"{model}:latest")]
 
 
+# What this run of Shadow loaded, which quitting gives back.
+_used: set[str] = set()
+_closing = False
+
+
+def let_go() -> None:
+    """For quitting: Ollama is a program of its own and would hold the model's gigabytes for up to half an hour more."""
+    global _closing
+    _closing = True
+    safety.cut()
+    if not _used or not safety.ollama_is_here():
+        return
+    import ollama
+    from memory.long_term import EMBED_MODEL
+    try:
+        client = ollama.Client(timeout=2)
+        for loaded in client.ps().models:
+            if any(safety._same(loaded.model, used) for used in (*_used, EMBED_MODEL)):
+                client.generate(model=loaded.model, keep_alive=0)
+                print(f"[model] unloaded {loaded.model}")
+    except Exception as e:
+        print(f"[model] couldn't unload the model, Ollama will by itself later: {type(e).__name__}: {e}")
+
+
 def make_room(model: str) -> None:
     """Below 24 GB only one chat model is held at a time. Ollama sizes memory
     by Metal's budget, not the machine's, so it loaded the 9B and the 4B
@@ -176,6 +200,9 @@ def make_room(model: str) -> None:
     assistant's greetings) and swapped it into a five-minute freeze.
 
     Raises safety.Unsafe for a model this computer can't hold."""
+    if _closing:
+        raise safety.Unsafe("Shadow is closing, so it didn't start the model.")
+    _used.add(model)
     safety.check_fits(ollama_client(), model)
     _drop_saved_chats()
     _unload_others(model)

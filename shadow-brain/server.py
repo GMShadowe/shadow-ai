@@ -1722,6 +1722,28 @@ def _save_stopped(cid: str, text: str, images: list[str], partial: _Partial,
         print(f"[chat] couldn't save the stopped reply: {e}")
 
 
+def stop_turns() -> None:
+    """For quitting: every running turn ends now and saves what it wrote."""
+    with _sessions_lock:
+        running = list(_stops.values())
+    for stop, partial in running:
+        stop.set()
+        for pid in partial.waiting_permissions():
+            permissions.resolve(pid, "deny")
+    if running:
+        safety.cut()
+
+
+def turns_ended(within: float) -> bool:
+    deadline = time.monotonic() + within
+    while time.monotonic() < deadline:
+        with _sessions_lock:
+            if not _stops:
+                return True
+        time.sleep(0.05)
+    return False
+
+
 def _forget_turn(cid: str, claim: object, stop: threading.Event) -> None:
     with _sessions_lock:
         if _stops.get(cid, (None,))[0] is stop:
@@ -1798,8 +1820,10 @@ def _stream_turn_response(cid: str, text: str, memory: ShortTermMemory, model, e
                 if stop.is_set() and not finished:
                     break
         except Exception as e:
-            finished = True
-            yield _sse(_turn_error(cid, e, model, aid))
+            # Stopping cuts the model off, which is no failure to report.
+            if not stop.is_set():
+                finished = True
+                yield _sse(_turn_error(cid, e, model, aid))
         finally:
             # Reached by Stop, and also when the browser simply went away:
             # the generator is closed then, and lands here the same way.
