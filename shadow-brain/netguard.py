@@ -91,7 +91,7 @@ def _next(status: int, method: str, body):
 
 def request(method: str, url: str, *, headers: dict | None = None, body: bytes | None = None,
             max_bytes: int, timeout: float | httpx.Timeout = 15.0,
-            stop_at: bytes | None = None) -> Response:
+            stop_at: bytes | None = None, follow: bool = True) -> Response:
     with httpx.Client(timeout=timeout, follow_redirects=False, trust_env=False) as client:
         for _ in range(MAX_REDIRECTS + 1):
             scheme, host, port, ip = check(url)
@@ -101,7 +101,7 @@ def request(method: str, url: str, *, headers: dict | None = None, body: bytes |
             resp = client.send(req, stream=True)
             try:
                 location = resp.headers.get("location")
-                if resp.status_code in REDIRECTS and location:
+                if follow and resp.status_code in REDIRECTS and location:
                     url = urljoin(url, location)
                     method, body = _next(resp.status_code, method, body)
                     continue

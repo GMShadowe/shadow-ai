@@ -9,6 +9,7 @@ import os
 
 import custom
 import feedback
+import feedback_send
 import preview
 import routines
 import usage
@@ -200,6 +201,15 @@ def outbound(log_path: str) -> list[dict]:
                  "file list. Sends no conversation."),
         "active": not off,
         "reason": "Offline mode is on" if off else "Only when a skill is added from a link",
+        "state": None,
+    })
+
+    rows.append({
+        "id": "feedback", "label": "feedback", "host": feedback_send.HOST,
+        "what": ("Sends what you write in Send feedback to the people who make Shadow, and this computer's details "
+                 "or Shadow's log only if you tick them. The form shows all of it first."),
+        "active": not off,
+        "reason": "Offline mode is on" if off else "Only when you press Send",
         "state": None,
     })
 

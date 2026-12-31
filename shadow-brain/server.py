@@ -20,7 +20,7 @@ from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 import assistants
 import auth
@@ -38,6 +38,7 @@ import providers
 import export
 import preview
 import feedback
+import feedback_send
 import privacy
 import review
 import routines
@@ -1884,6 +1885,33 @@ def chat_edit(req: RerunRequest):
                                      aid, claim)
 
     return _claimed(cid, setup)
+
+
+@app.get("/feedback/details")
+def feedback_details():
+    """What someone may choose to add to their feedback, for them to read before anything is sent."""
+    return feedback_send.details(VERSION)
+
+
+@app.post("/feedback/send")
+def feedback_send_now(body: feedback_send.Feedback):
+    try:
+        feedback_send.send(body)
+    except feedback_send.NotSent as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    return {"ok": True}
+
+
+class WindowError(BaseModel):
+    message: str = Field(max_length=2000)
+    where: str = Field(default="", max_length=6000)
+
+
+@app.post("/window-error")
+def window_error(body: WindowError):
+    """The window's own errors, kept in the same log as the brain's."""
+    print(f"[window] {body.message}\n{body.where}".rstrip())
+    return {"ok": True}
 
 
 @app.post("/feedback")
