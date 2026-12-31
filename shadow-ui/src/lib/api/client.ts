@@ -18,6 +18,24 @@ export class ApiError extends Error {
   }
 }
 
+/** The brain stopped, or never answered. The browser's own words for it are "Load failed". */
+export class Unreachable extends ApiError {
+  constructor() {
+    super("Shadow's brain stopped answering. It usually starts again by itself in a few seconds. If it doesn't, quit Shadow and open it again.");
+    this.name = "Unreachable";
+  }
+}
+
+const lost = (e: unknown) => ((e as Error).name === "AbortError" ? e : new Unreachable());
+
+export async function reach(address: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(address, init);
+  } catch (e) {
+    throw lost(e);
+  }
+}
+
 export const url = (path: string) => `${API_BASE}${path}`;
 export const enc = encodeURIComponent;
 
@@ -29,7 +47,7 @@ async function readJson<T>(res: Response, fallback: string): Promise<T> {
 
 /** GET (or any method without a body) and parse the JSON reply. */
 export async function request<T = Json>(path: string, fallback: string, init?: RequestInit): Promise<T> {
-  return readJson<T>(await fetch(url(path), init), fallback);
+  return readJson<T>(await reach(url(path), init), fallback);
 }
 
 /** Send a JSON body and parse the JSON reply. */
@@ -59,7 +77,9 @@ export async function readEvents<E>(res: Response, onEvent: (event: E) => void):
   let buffer = "";
 
   while (true) {
-    const { value, done } = await reader.read();
+    const { value, done } = await reader.read().catch((e) => {
+      throw lost(e);
+    });
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
 
@@ -79,5 +99,5 @@ export async function stream<E>(
   onEvent: (event: E) => void,
   signal?: AbortSignal,
 ): Promise<void> {
-  return readEvents(await fetch(url(path), jsonInit("POST", body, signal)), onEvent);
+  return readEvents(await reach(url(path), jsonInit("POST", body, signal)), onEvent);
 }

@@ -180,7 +180,7 @@ export default function TopBar({
                 ? "The brain is running but rejected this request. Quit Shadow and open it again."
                 : import.meta.env.DEV
                   ? "Nothing is answering on 127.0.0.1:8765. Start the brain with: uvicorn server:app --host 127.0.0.1 --port 8765"
-                  : "Shadow's brain has stopped. Quit Shadow and open it again."
+                  : "Shadow's brain has stopped. It starts again by itself in a few seconds. If it doesn't, quit Shadow and open it again."
             }
             className="animate-fade mr-1 rounded-pill border border-danger/40 bg-danger/10 px-2.5 py-1 text-[12px] text-danger"
           >

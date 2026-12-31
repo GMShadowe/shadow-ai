@@ -628,6 +628,16 @@ export function ChatIcon(props: IconProps) {
   );
 }
 
+export function FeedbackIcon(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M12 4.5c4.4 0 8 3 8 6.8s-3.6 6.7-8 6.7c-1 0-1.9-.1-2.8-.4L5 19.5l1.3-3.6C5 14.6 4 13 4 11.3 4 7.5 7.6 4.5 12 4.5z" />
+      <path d="M12 8.3v3.2" />
+      <path d="M12 14.4h.01" />
+    </svg>
+  );
+}
+
 export function CodeIcon(props: IconProps) {
   return (
     <svg {...base} {...props}>

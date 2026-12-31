@@ -1,12 +1,12 @@
 import type { Status } from "@/types";
-import { ApiError, enc, request, send, url } from "./client";
+import { ApiError, enc, reach, request, send, url } from "./client";
 
 export const getStatus = () => request<Status>("/status", "Brain is not responding");
 
 /* Answers without a token, so "the brain isn't running" can be told apart
    from "the brain is running and rejected us". */
 export async function getHealth() {
-  const res = await fetch(url("/health"));
+  const res = await reach(url("/health"));
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(data.detail || `Health check failed (${res.status})`, res.status);
   return data;
@@ -15,6 +15,24 @@ export async function getHealth() {
 export const getSettings = () => request("/settings", "Couldn't load settings");
 export const updateSettings = (patch: Record<string, unknown>) =>
   send("PUT", "/settings", patch, "Couldn't save settings");
+
+/* The one thing here that leaves the computer: the brain passes it on to the people who make Shadow. */
+export interface Feedback {
+  kind: "problem" | "idea" | "other";
+  message: string;
+  computer?: FeedbackDetails["computer"];
+  log?: string;
+}
+export interface FeedbackDetails {
+  host: string;
+  offline: boolean;
+  computer: { shadow: string; system: string; chip: string; memory_gb: number | null; model: string };
+  log: string | null;
+}
+export const getFeedbackDetails = () => request<FeedbackDetails>("/feedback/details", "Couldn't get this computer's details");
+export const sendFeedback = (feedback: Feedback) => send("POST", "/feedback/send", feedback, "This wasn't sent. Try again.");
+export const logWindowError = (message: string, where: string) =>
+  send("POST", "/window-error", { message, where }, "Couldn't log that error");
 
 export const getPrivacy = () => request("/privacy", "Couldn't load the privacy report");
 export const clearChats = () => request("/data/chats", "Couldn't delete the chats", { method: "DELETE" });
@@ -53,7 +71,7 @@ export const fileDownloadUrl = (path: string) => url(`/files/download?path=${enc
 
 /* Voice mode: audio in, text out, all on this computer. */
 export async function transcribe(wav: BodyInit) {
-  const res = await fetch(url("/stt"), { method: "POST", headers: { "Content-Type": "audio/wav" }, body: wav });
+  const res = await reach(url("/stt"), { method: "POST", headers: { "Content-Type": "audio/wav" }, body: wav });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(data.detail || "Couldn't transcribe that audio", res.status);
   return data;
@@ -63,7 +81,7 @@ export const getSttStatus = () => request("/stt/status", "Couldn't check the spe
 
 /* Voice mode: text in, audio out, spoken by a local piper voice. */
 export async function speak(text: string, signal?: AbortSignal) {
-  const res = await fetch(url("/tts"), {
+  const res = await reach(url("/tts"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ text }),

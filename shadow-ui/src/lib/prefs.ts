@@ -22,4 +22,5 @@ export const PREF = {
   model: "shadow.model",
   effort: "shadow.effort",
   speak: "shadow.voice.speak",
+  feedback: "shadow.feedback.draft",
 } as const;

@@ -6,6 +6,7 @@ import {
   ComposeIcon,
   DotsIcon,
   DownloadIcon,
+  FeedbackIcon,
   GearIcon,
   LogoMark,
   MicIcon,
@@ -306,6 +307,7 @@ interface SidebarProps {
   onSearch: () => void;
   onVoice: () => void;
   onAssistants: () => void;
+  onFeedback: () => void;
   onSettings: (section?: string) => void;
   onSelect: (id: string) => void;
   onRename: (id: string, title: string) => void;
@@ -334,6 +336,7 @@ export default function Sidebar({
   onSearch,
   onVoice,
   onAssistants,
+  onFeedback,
   onSettings,
   onSelect,
   onRename,
@@ -503,6 +506,10 @@ export default function Sidebar({
               </section>
             ))
           )}
+        </div>
+
+        <div className="shrink-0 px-2 pt-1">
+          <NavRow icon={FeedbackIcon} label="Send feedback" onClick={done(onFeedback)} expanded={expanded} />
         </div>
 
         {/* Who is answering, and on what: the profile row opens the profile menu. */}

@@ -31,7 +31,10 @@ export function fromServer(m: ServerMessage): Message {
 export function keepKeys(shown: Message[] | null, fresh: Message[]): Message[] {
   return fresh.map((m, i) => {
     const old = shown?.[i];
-    return old && old.role === m.role ? { ...m, key: old.key ?? old.id } : m;
+    if (!old || old.role !== m.role) return m;
+    // The brain keeps a failure's words, not the button that fixes it.
+    const error = old.content === m.content ? old.error : undefined;
+    return { ...m, key: old.key ?? old.id, ...(error && { error }) };
   });
 }
 

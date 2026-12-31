@@ -15,6 +15,8 @@ import { Composer, type ComposerHandle } from "@/features/composer";
 import TaskTray from "@/features/tasks/TaskTray";
 import RunPicker from "@/features/composer/RunPicker";
 import { HomeHero, ReviewCard, SelectionCard, Suggestions, suggestionsFor, type Suggestion } from "@/features/home";
+import ErrorBoundary from "@/features/feedback/ErrorBoundary";
+import FeedbackDialog from "@/features/feedback/FeedbackDialog";
 import { HistoryPanel, Inspector, Sidebar, TopBar } from "@/features/layout";
 import PreviewProvider from "@/features/markdown/PreviewProvider";
 import { useBrain } from "./hooks/useBrain";
@@ -68,6 +70,7 @@ export default function App() {
   const [settings, setSettings] = useState<{ open: boolean; section?: string }>({ open: false });
   const [voiceOpen, setVoiceOpen] = useState(voiceRequested);
   const [paperOpen, setPaperOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   // The dashboard takes the whole window: it is about every assistant, so
   // it shouldn't sit inside one of them.
   const [assistantsOpen, setAssistantsOpen] = useState(false);
@@ -240,6 +243,7 @@ export default function App() {
     setSettingsLoaded(true);
     setSettings({ open: true, section });
   }, []);
+  const closeFeedback = useCallback(() => setFeedbackOpen(false), []);
   const closeHistory = useCallback(() => setHistory((h) => ({ ...h, open: false })), []);
   const toggleHistory = (instant: boolean) => setHistory((h) => ({ open: !h.open, instant }));
 
@@ -319,6 +323,7 @@ export default function App() {
           paperOpen={paperOpen}
           onNewspaper={openPaper}
           onAssistants={() => move("out", () => setAssistantsOpen(true), loadDashboard)}
+          onFeedback={() => setFeedbackOpen(true)}
           onSettings={openSettings}
           onSelect={(id) => {
             openChat(id);
@@ -332,6 +337,7 @@ export default function App() {
         {/* The workspace: a panel with a hairline, floating clear of the
             window's edges, beside the rail and sidebar. */}
         <main ref={workspaceRef} className="workspace relative my-2 mr-2 flex min-w-0 flex-1 flex-col overflow-clip rounded-2xl border border-line bg-bg">
+          <ErrorBoundary watch={`${voiceOpen} ${paperOpen} ${active.id}`}>
           {paperOpen && !voiceOpen ? (
             <Suspense fallback={null}>
               <NewspaperScreen chatId={active.id} name={assistantName} onExit={() => move("paper-out", () => setPaperOpen(false))} />
@@ -489,7 +495,10 @@ export default function App() {
               )}
             </div>
           )}
+          </ErrorBoundary>
         </main>
+
+        {feedbackOpen && <FeedbackDialog onClose={closeFeedback} />}
 
         <HistoryPanel
           open={history.open}

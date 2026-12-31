@@ -6,6 +6,7 @@ import {
   regenerateReply,
   stopChat,
   streamMessage,
+  Unreachable,
   warmRouter,
   type RunOptions,
 } from "@/lib/api";
@@ -71,7 +72,7 @@ export function useChatRunner({ active, options, setActiveId, setConversations, 
           ...m,
           role: "error",
           content: err.message,
-          error: err instanceof TurnError ? err.shadow : null,
+          error: err instanceof TurnError ? err.shadow : err instanceof Unreachable ? { kind: "unreachable", action: "retry" } : null,
           streaming: false,
         }));
       }

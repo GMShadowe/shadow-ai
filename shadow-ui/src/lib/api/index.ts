@@ -1,4 +1,4 @@
-export { API_BASE, ApiError } from "./client";
+export { API_BASE, ApiError, Unreachable } from "./client";
 export * from "./assistants";
 export * from "./chat";
 export * from "./conversations";

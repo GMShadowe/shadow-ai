@@ -3,6 +3,7 @@ import { ArrowDownIcon } from "@/components/icons";
 import { useExit } from "@/hooks/useExit";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
 import type { FeedbackReason, Message as MessageT, Rating } from "@/types";
+import ErrorBoundary from "@/features/feedback/ErrorBoundary";
 import Message from "./Message";
 
 /* Vertical rhythm follows the conversation: a reply belongs to the question
@@ -164,6 +165,16 @@ interface MessageListProps {
   anonymous?: boolean;
 }
 
+/* One message that can't be drawn mustn't take the rest of the chat with it. */
+function BrokenMessage({ text }: { text: string }) {
+  return (
+    <div className="space-y-1.5">
+      <p className="text-xs text-ink-muted">Shadow couldn't draw this message properly, so here is its plain text.</p>
+      <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-ink">{text}</p>
+    </div>
+  );
+}
+
 export default function MessageList({
   messages,
   empty,
@@ -301,12 +312,13 @@ export default function MessageList({
             data-excerpt={m.role === "user" ? m.content.replace(/\s+/g, " ").slice(0, 80) : undefined}
             className={gapFor(messages[i - 1], m)}
           >
+            <ErrorBoundary watch={m} instead={<BrokenMessage text={m.content} />}>
             <Message
               message={m}
               onPermission={onPermission}
               reasons={reasons}
               busy={busy}
-              canRegenerate={!anonymous && settled && m.id === lastAssistant?.id && m.id === tail?.id}
+              canRegenerate={!anonymous && settled && m.id === tail?.id && (m.role === "error" || m.id === lastAssistant?.id)}
               canEdit={!anonymous && settled && m.id === lastUser?.id}
               unsaved={anonymous}
               latest={settled && m.id === tail?.id}
@@ -317,6 +329,7 @@ export default function MessageList({
               onOpenSettings={onOpenSettings}
               onAsk={onAsk}
             />
+            </ErrorBoundary>
           </div>
         ))}
       </div>
