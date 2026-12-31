@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { fakeBrain } from "./brain";
+import { fakeBrain } from "./brain.ts";
 
 async function openFeedback(page: Page) {
   await page.goto("/");
