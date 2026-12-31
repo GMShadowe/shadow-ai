@@ -135,6 +135,17 @@ def explain(exc: Exception, model: str | None = None, tier: str | None = None) -
             "action": "retry",
         }
 
+    # A fault in Shadow's own code, whose bare text ("'content'") reads like nonsense.
+    if isinstance(exc, (LookupError, TypeError, AttributeError, NameError, AssertionError)) or not text.strip():
+        said = f"{name}: {text}" if text.strip() else name
+        return {
+            "kind": "broken",
+            "message": (f"Something in Shadow itself broke while answering ({said}). Try again. "
+                        "If it keeps happening, Send feedback in the sidebar tells us about it."),
+            "detail": said,
+            "action": "retry",
+        }
+
     # Unrecognised. Pass it through unchanged rather than inventing a cause -
     # a wrong explanation is worse than a raw one.
     return {"kind": "unknown", "message": text, "detail": text, "action": "retry"}

@@ -10,6 +10,7 @@ import uuid
 import platform
 import threading
 import time
+import traceback
 import weakref
 from contextlib import asynccontextmanager
 
@@ -148,6 +149,13 @@ def _declared_length(request: Request) -> int:
 async def damaged_file(request: Request, exc: Exception):
     print(f"[settings] {exc}")
     return JSONResponse({"detail": str(exc)}, status_code=500)
+
+
+# The error itself is printed by the server, with where it happened.
+@app.exception_handler(Exception)
+async def broken(request: Request, exc: Exception):
+    said = f"{type(exc).__name__}: {exc}".strip(": ")
+    return JSONResponse({"detail": f"Something in Shadow itself broke ({said}). Try again."}, status_code=500)
 
 
 # There is deliberately no CORS middleware. The UI reaches the brain through
@@ -1640,8 +1648,9 @@ def _turn_error(cid: str, exc: Exception, model: str | None, aid: str) -> dict:
     except (ValueError, OSError, assistants.AssistantError, SettingsError):
         tier, base = None, None
     event = errors.event(exc, model=base, tier=tier)
-    if event["kind"] != "unknown":
-        print(f"[chat] {event['kind']}: {event.get('detail') or event['message']}")
+    print(f"[chat] {event['kind']}: {event.get('detail') or event['message']}")
+    if event["kind"] in ("unknown", "broken"):
+        traceback.print_exception(exc)
     if not _anonymous(cid):
         storage.add_message(cid, "error", event["message"], aid=aid)
     return event

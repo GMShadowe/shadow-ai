@@ -2,8 +2,12 @@ import io
 import os
 import subprocess
 import sys
+import threading
+
+import pytest
 
 import auth
+import safety
 
 HOST = "127.0.0.1:8765"
 
@@ -64,16 +68,79 @@ def test_the_brain_serves_the_page_and_keeps_its_data_where_the_app_says(tmp_pat
     assert done.stdout.strip().endswith("fine"), done.stderr
 
 
-def test_the_brain_stops_when_the_app_goes_away(monkeypatch):
-    import desktop
+class Stdin:
+    buffer = io.BytesIO(b"")
 
-    class Stdin:
-        buffer = io.BytesIO(b"")
+
+def test_the_brain_stops_its_replies_when_the_app_goes_away(client, monkeypatch):
+    import desktop
+    import server as brain
 
     class Server:
-        should_exit = False
+        should_exit, started = False, True
 
+    stop = threading.Event()
+    monkeypatch.setitem(brain._stops, "a chat", (stop, brain._Partial()))
     monkeypatch.setattr(sys, "stdin", Stdin)
     server = Server()
     desktop.stop_with_the_app(server)
-    assert server.should_exit
+    assert server.should_exit and stop.is_set()
+
+
+def test_a_reply_cut_off_by_quitting_is_kept_and_is_no_error(client, monkeypatch):
+    import server as brain
+
+    def turn(*args, **kwargs):
+        yield {"type": "token", "text": "Half an"}
+        brain.stop_turns()
+        raise ConnectionError("the model was cut off")
+
+    monkeypatch.setattr(brain, "stream_turn", turn)
+    client.post("/chat/stream", json={"conversation_id": "c", "message": "hi"})
+    last = client.get("/conversations/c").json()["messages"][-1]
+    assert (last["role"], last["content"]) == ("assistant", "Half an")
+    assert brain.turns_ended(1)
+
+
+def test_quitting_gives_back_only_the_models_shadow_loaded(monkeypatch):
+    import ollama
+
+    import providers
+
+    class Model:
+        def __init__(self, model):
+            self.model = model
+
+    unloaded = []
+
+    class Client:
+        def __init__(self, timeout):
+            pass
+
+        def ps(self):
+            return type("Listing", (), {"models": [Model("qwen3.5:4b"), Model("someone-elses:7b")]})
+
+        def generate(self, model, keep_alive):
+            unloaded.append((model, keep_alive))
+
+    monkeypatch.setattr(ollama, "Client", Client)
+    monkeypatch.setattr(providers, "_closing", False)
+    monkeypatch.setattr(providers, "_used", {"qwen3.5:4b"})
+    providers.let_go()
+    assert unloaded == [("qwen3.5:4b", 0)]
+    with pytest.raises(safety.Unsafe):
+        providers.make_room("qwen3.5:4b")
+
+
+def test_a_fault_in_shadow_is_said_in_words(client, monkeypatch):
+    import errors
+    import server as brain
+    assert "itself broke" in errors.explain(KeyError("content"))["message"]
+    assert errors.explain(RuntimeError("the disk is full"))["message"] == "the disk is full"
+    assert errors.explain(RuntimeError())["message"]
+
+    from fastapi.testclient import TestClient
+    monkeypatch.setattr(brain.long_term, "all_memories", lambda: {}["x"])
+    calm = TestClient(brain.app, base_url="http://" + HOST, headers=dict(client.headers), raise_server_exceptions=False)
+    answer = calm.get("/memory")
+    assert answer.status_code == 500 and "KeyError" in answer.json()["detail"]
