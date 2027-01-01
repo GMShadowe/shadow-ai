@@ -29,7 +29,7 @@ def seen(ws):
 
 def old(ws, name, text):
     (ws / name).parent.mkdir(parents=True, exist_ok=True)
-    (ws / name).write_text(text)
+    (ws / name).write_bytes(text.encode())
     os.utime(ws / name, (1_700_000_000, 1_700_000_000))
 
 

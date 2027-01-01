@@ -5,7 +5,8 @@ follow it too. Give the agent this:
 
 > Clone https://github.com/GMShadowe/shadow-ai and set up Shadow on this PC by following WINDOWS.md.
 
-**Nobody has built or run Shadow on Windows yet.** The code is written for it, but expect to find problems. If one needs
+**Shadow isn't ready on Windows yet.** GitHub builds the installer and runs the brain's tests on Windows, but the installed app
+doesn't start its brain there so far, and nobody has used it on a real PC. Expect to find problems. If one needs
 a code change, tell the user what you changed, and offer to open an issue or a pull request.
 
 ## 1. What it needs

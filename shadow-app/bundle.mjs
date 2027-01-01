@@ -88,5 +88,5 @@ ui();
 brain();
 python();
 const mac = process.platform === "darwin";
-run(process.execPath, [path.join(here, "node_modules/@tauri-apps/cli/tauri.js"), "build", "--config", "src-tauri/tauri.bundle.conf.json", ...(mac ? ["--bundles", "app"] : [])]);
+run(process.execPath, [path.join(here, "node_modules/@tauri-apps/cli/tauri.js"), "build", "--config", "src-tauri/tauri.bundle.conf.json", "--bundles", mac ? "app" : "nsis"]);
 if (mac) diskImage();
