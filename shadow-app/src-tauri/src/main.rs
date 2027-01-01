@@ -320,7 +320,8 @@ fn places(app: &AppHandle) -> tauri::Result<brain::Places> {
         let python = venv.join(if cfg!(windows) { "Scripts/python.exe" } else { "bin/python" });
         return Ok(brain::Places { python, brain: repo.join("shadow-brain"), ui: repo.join("shadow-ui/dist"), data, log });
     }
-    let inside = paths.resource_dir()?;
+    // Windows gives this as \\?\C:\..., which Python and the libraries it loads can't all read.
+    let inside = dunce::simplified(&paths.resource_dir()?).to_path_buf();
     let python = inside.join(if cfg!(windows) { "python/python.exe" } else { "python/bin/python3" });
     Ok(brain::Places { python, brain: inside.join("brain"), ui: inside.join("ui"), data, log })
 }

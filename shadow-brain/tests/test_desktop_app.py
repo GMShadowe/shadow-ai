@@ -1,8 +1,11 @@
-import io
+import json
 import os
+import socket
 import subprocess
 import sys
 import threading
+import time
+import urllib.request
 
 import pytest
 
@@ -68,8 +71,35 @@ def test_the_brain_serves_the_page_and_keeps_its_data_where_the_app_says(tmp_pat
     assert done.stdout.strip().endswith("fine"), done.stderr
 
 
-class Stdin:
-    buffer = io.BytesIO(b"")
+def test_the_brain_starts_with_its_stdin_held_open_and_ends_when_it_closes(tmp_path):
+    """As the app runs it, in a process of its own."""
+    data = tmp_path / "data"
+    data.mkdir(exist_ok=True)
+    (data / "settings.json").write_text(json.dumps({"router": "keywords"}))
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    log = tmp_path / "brain.log"
+    with open(log, "wb") as out:
+        brain = subprocess.Popen([sys.executable, "desktop.py"], cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                 stdin=subprocess.PIPE, stdout=out, stderr=out,
+                                 env={**os.environ, "SHADOW_DATA": str(data), "SHADOW_PORT": str(port), "OLLAMA_HOST": "127.0.0.1:1",
+                                      "PYTHONUNBUFFERED": "1"})
+    try:
+        for _ in range(240):
+            try:
+                up = urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2).status == 200
+                break
+            except OSError:
+                up = False
+                time.sleep(0.25)
+        assert up, log.read_text(errors="replace")
+        brain.stdin.close()
+        assert brain.wait(timeout=10) == 0, log.read_text(errors="replace")
+    finally:
+        if brain.poll() is None:
+            brain.kill()
+            brain.wait()
 
 
 def test_the_brain_stops_its_replies_when_the_app_goes_away(client, monkeypatch):
@@ -81,7 +111,7 @@ def test_the_brain_stops_its_replies_when_the_app_goes_away(client, monkeypatch)
 
     stop = threading.Event()
     monkeypatch.setitem(brain._stops, "a chat", (stop, brain._Partial()))
-    monkeypatch.setattr(sys, "stdin", Stdin)
+    monkeypatch.setattr(desktop, "_until_the_app_goes", lambda: None)
     server = Server()
     desktop.stop_with_the_app(server)
     assert server.should_exit and stop.is_set()
