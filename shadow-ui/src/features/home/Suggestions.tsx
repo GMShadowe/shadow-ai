@@ -81,7 +81,7 @@ export default function Suggestions({ items, onPick }: SuggestionsProps) {
               type="button"
               onClick={() => onPick(s)}
               title={s.skill.description}
-              className="flex items-center gap-1 rounded-full border border-line px-2 py-0.5 font-mono text-signal transition-[background-color,border-color] duration-150 hover:border-signal/40 hover:bg-signal/10"
+              className="flex items-center gap-1 rounded-pill border border-line px-2 py-0.5 font-mono text-signal transition-[background-color,border-color] duration-150 hover:border-signal/40 hover:bg-signal/10"
             >
               <SparkleIcon width={11} height={11} />/{s.skill.name}
             </button>

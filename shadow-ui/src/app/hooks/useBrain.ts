@@ -3,6 +3,8 @@ import { getHealth, getSettings, getStatus, updateSettings } from "@/lib/api";
 import type { Spend, Status } from "@/types";
 
 const POLL_MS = 10_000;
+// Back within a moment of the brain returning, not up to ten seconds later.
+const LOST_POLL_MS = 2_000;
 
 /* The brain's status, polled. Also tells "the brain is down" apart from
    "the brain is up and refused us" (a token problem), and keeps the one
@@ -27,7 +29,9 @@ export function useBrain() {
 
   useEffect(() => {
     let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
     async function check() {
+      let wait = POLL_MS;
       try {
         const s = await getStatus();
         if (cancelled) return;
@@ -39,6 +43,7 @@ export function useBrain() {
         setSpend(s.usage ? { turn: null, today: s.usage.today, host: null } : null);
       } catch {
         if (cancelled) return;
+        wait = LOST_POLL_MS;
         setConnected(false);
         // /health needs no token, so a brain that answers it while refusing
         // everything else is a token problem, not a dead brain.
@@ -49,12 +54,12 @@ export function useBrain() {
           if (!cancelled) setAuthFailed(false);
         }
       }
+      if (!cancelled) timer = setTimeout(check, wait);
     }
     check();
-    const timer = setInterval(check, POLL_MS);
     return () => {
       cancelled = true;
-      clearInterval(timer);
+      clearTimeout(timer);
     };
   }, []);
 

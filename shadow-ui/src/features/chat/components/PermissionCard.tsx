@@ -95,7 +95,7 @@ export default function PermissionCard({ request, onAnswer }: PermissionCardProp
           type="button"
           disabled={busy || !onAnswer}
           onClick={() => answer("allow")}
-          className="rounded-full bg-ink px-4 py-1.5 text-xs font-medium text-bg transition-[opacity,scale] duration-150 ease-smooth enabled:active:scale-[0.96] disabled:opacity-40"
+          className="rounded-pill bg-ink px-4 py-1.5 text-xs font-medium text-bg transition-[opacity,scale] duration-150 ease-smooth enabled:active:scale-[0.96] disabled:opacity-40"
         >
           Allow
         </button>
@@ -103,11 +103,11 @@ export default function PermissionCard({ request, onAnswer }: PermissionCardProp
           type="button"
           disabled={busy || !onAnswer}
           onClick={() => answer("deny")}
-          className="rounded-full border border-line px-4 py-1.5 text-xs text-ink/85 transition-[border-color,color,scale] duration-150 ease-smooth enabled:hover:border-danger/50 enabled:hover:text-danger enabled:active:scale-[0.96] disabled:opacity-40"
+          className="rounded-pill border border-line px-4 py-1.5 text-xs text-ink/85 transition-[border-color,color,scale] duration-150 ease-smooth enabled:hover:border-danger/50 enabled:hover:text-danger enabled:active:scale-[0.96] disabled:opacity-40"
         >
           Deny
         </button>
-        {request.rule ? (
+        {request.once ? null : request.rule ? (
           <button
             type="button"
             disabled={busy || !onAnswer}
@@ -127,7 +127,7 @@ export default function PermissionCard({ request, onAnswer }: PermissionCardProp
           </button>
         )}
       </div>
-      {request.rule && (
+      {request.rule && !request.once && (
         <p className="-mt-1 text-[11px] leading-normal text-ink-muted">
           "Always allow" runs <code className="font-mono">{request.rule}</code> commands without asking from now on.
           They still run whatever this project's own files tell them to.

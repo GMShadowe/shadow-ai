@@ -2,8 +2,9 @@
 assistant's memory.db, searched by meaning. Local embeddings via Ollama.
 
 A core fact (name, city, work, how replies should be) is in every prompt and
-never searched for. The rest is searched only when a message asks for it
-(orchestrator.wants_memories) or the model calls search_memory."""
+never searched for. The rest comes in when a message asks for it
+(orchestrator.wants_memories) or is clearly about it (CLEARLY_ABOUT), or the
+model calls search_memory."""
 
 import json
 import sqlite3
@@ -20,6 +21,8 @@ from assistants import memory_db_path
 EMBED_MODEL = "nomic-embed-text"
 TOP_K = 5                # how many memories to pull per query
 MIN_SCORE = 0.42
+# For a message that doesn't ask about the user: related facts measured 0.62-0.83, unrelated ones 0.40-0.50.
+CLEARLY_ABOUT = 0.56
 MAX_CORE = 12            # every core fact is in every prompt
 MAX_TEXT = 300
 # Measured on nomic-embed-text: a fact and its correction 0.60-0.74, unrelated facts 0.34-0.48.
@@ -118,6 +121,15 @@ def add(text: str, source: str = "user", aid: str | None = None, core: bool = Fa
     return True
 
 
+def known(text: str, aid: str | None = None) -> bool:
+    vec = _embed(text.strip()[:MAX_TEXT])
+    if vec is None:
+        return False
+    with _db(aid) as conn:
+        blobs = [row["embedding"] for row in conn.execute("SELECT embedding FROM memories")]
+    return bool((_similarities(vec, blobs) > 0.95).any())
+
+
 def core(aid: str | None = None) -> list[str]:
     with _db(aid) as conn:
         rows = conn.execute("SELECT text FROM memories WHERE core = 1 ORDER BY created_at").fetchall()
@@ -151,7 +163,7 @@ def update(mid: str, text: str | None = None, core: bool | None = None) -> dict:
     return {**dict(out), "core": bool(out["core"])}
 
 
-def search(query: str, k: int = TOP_K, aid: str | None = None) -> list[str]:
+def search(query: str, k: int = TOP_K, aid: str | None = None, least: float = MIN_SCORE) -> list[str]:
     """Ordinary facts only: core ones are already in the prompt."""
     with _db(aid) as conn:
         rows = conn.execute("SELECT text, embedding FROM memories WHERE core = 0").fetchall()
@@ -161,7 +173,7 @@ def search(query: str, k: int = TOP_K, aid: str | None = None) -> list[str]:
     if vec is None:
         return []
     scores = _similarities(vec, [row["embedding"] for row in rows])
-    best = [i for i in np.argsort(-scores)[:k] if scores[i] >= MIN_SCORE]
+    best = [i for i in np.argsort(-scores)[:k] if scores[i] >= least]
     return [rows[i]["text"] for i in best]
 
 

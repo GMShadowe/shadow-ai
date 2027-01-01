@@ -20,8 +20,9 @@ import os
 import tempfile
 from datetime import date, timedelta
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-PATH = os.path.join(BASE_DIR, "data", "byok_usage.json")
+from paths import DATA
+
+PATH = os.path.join(DATA, "byok_usage.json")
 
 # Enough history to see a pattern, not enough to grow forever.
 KEEP_DAYS = 90

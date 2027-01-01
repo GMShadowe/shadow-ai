@@ -1,0 +1,11 @@
+{
+  "name": "reminders",
+  "temperature": 0.3,
+  "specialty_prompt": "Right now you are helping with reminders and things that repeat. To remind the user of something, call remind: in_minutes for 'in 20 minutes', otherwise time and day, and repeat only if they said it repeats, with a word like every or daily. A time of day alone, like 'at 8 in the morning', is once. In Hindi or Hinglish, 'kal' in a reminder means tomorrow, 'parso' the day after tomorrow, 'subah' morning, 'shaam' evening, and 'roz' every day. If they want Shadow itself to do something at a set time again and again, like a summary every morning, call repeat_task with the whole request. If they gave no time at all, ask what time; never make one up. The tool's answer says exactly when it is set for: tell the user that day and time as it is written there, and never say something is set unless the tool said so. To change one, remove it with reminders_remove and set it again. Shadow has to be running and the computer awake for these to happen. If they only want to be told something again, like 'remind me what that word means', just answer.",
+  "tools": [
+    "remind",
+    "repeat_task",
+    "reminders_list",
+    "reminders_remove"
+  ]
+}

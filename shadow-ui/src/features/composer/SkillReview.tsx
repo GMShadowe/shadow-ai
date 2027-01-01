@@ -117,7 +117,7 @@ export default function SkillReview({ name, onApproved, onCancel }: SkillReviewP
           <button
             type="button"
             onClick={onCancel}
-            className="rounded-full border border-line px-4 py-1.5 text-xs text-ink/85 transition-[border-color,color,scale] duration-150 ease-smooth hover:text-ink enabled:active:scale-[0.96]"
+            className="rounded-pill border border-line px-4 py-1.5 text-xs text-ink/85 transition-[border-color,color,scale] duration-150 ease-smooth hover:text-ink enabled:active:scale-[0.96]"
           >
             Cancel
           </button>
@@ -126,7 +126,7 @@ export default function SkillReview({ name, onApproved, onCancel }: SkillReviewP
             data-autofocus
             disabled={!skill || busy}
             onClick={approve}
-            className="rounded-full bg-ink px-4 py-1.5 text-xs font-medium text-bg transition-[opacity,scale] duration-150 ease-smooth enabled:active:scale-[0.96] disabled:opacity-40"
+            className="rounded-pill bg-ink px-4 py-1.5 text-xs font-medium text-bg transition-[opacity,scale] duration-150 ease-smooth enabled:active:scale-[0.96] disabled:opacity-40"
           >
             Use this skill
           </button>

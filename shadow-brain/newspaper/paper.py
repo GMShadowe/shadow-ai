@@ -15,9 +15,9 @@ from datetime import datetime, timezone
 
 import tasks
 from newspaper import curate, feeds, images
+from paths import DATA
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATA_DIR = os.path.join(BASE_DIR, "data", "newspaper")
+DATA_DIR = os.path.join(DATA, "newspaper")
 COMMANDS = {"!newspaper", "/newspaper", "!paper", "!news"}
 RECENT_DAYS = 3
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")

@@ -110,7 +110,8 @@ def test_a_wrong_password_stores_nothing(server):
 
 
 def test_the_password_stays_in_its_file(signed_in):
-    assert stat.S_IMODE(os.stat(account.PATH).st_mode) == 0o600
+    if os.name != "nt":  # there the user's own folder is what keeps others out
+        assert stat.S_IMODE(os.stat(account.PATH).st_mode) == 0o600
     shown = account.public()
     assert "password" not in shown and shown["password_hint"] == "…word"
     assert "right-password" not in str(shown)

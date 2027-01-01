@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { CheckIcon, CloseIcon, QuizIcon } from "@/components/icons";
+import { QuizIcon } from "@/components/icons";
 import { saveQuizAnswers } from "@/lib/api";
-import type { Panel, QuizQuestion } from "../panels";
+import type { Panel } from "../panels";
 import { missedMessage } from "../quiz";
 import Frame from "./Frame";
+import QuizOptions from "./QuizOptions";
 
 type Quiz = Extract<Panel, { kind: "quiz" }>;
 type Answers = (number | null)[];
@@ -17,13 +18,6 @@ export interface QuizPlace {
   busy?: boolean;
   /** In an anonymous chat answers aren't kept: there is no saved reply to keep them on. */
   unsaved?: boolean;
-}
-
-function optionStyle(q: QuizQuestion, picked: number | null, i: number) {
-  if (picked === null) return "border-line text-ink hover:border-ink/25 hover:bg-ink/[0.03]";
-  if (i === q.answer) return "border-phosphor/60 bg-phosphor/[0.08] text-ink";
-  if (i === picked) return "border-danger/50 bg-danger/[0.07] text-ink";
-  return "border-line text-ink-muted";
 }
 
 /* A quiz Shadow was asked for. The answers are hidden until an option is
@@ -75,25 +69,7 @@ export default function QuizCard({ panel, place }: { panel: Quiz; place?: QuizPl
                 <span className="pt-px font-mono text-[11px] tabular-nums text-ink-muted">{String(qi + 1).padStart(2, "0")}</span>
                 <div className="min-w-0">
                   <p className="text-[14.5px] font-medium leading-snug text-ink">{q.question}</p>
-                  <div className="mt-2.5 space-y-1.5" role="group" aria-label={`Options for question ${qi + 1}`}>
-                    {q.options.map((option, oi) => (
-                      <button
-                        key={oi}
-                        type="button"
-                        disabled={picked !== null}
-                        onClick={() => pick(qi, oi)}
-                        className={`flex w-full items-center gap-2.5 rounded-lg border px-3 py-2 text-left text-[13.5px] leading-snug transition-[background-color,border-color,color,scale] duration-150 ease-smooth enabled:active:scale-[0.99] disabled:cursor-default ${optionStyle(q, picked, oi)}`}
-                      >
-                        <span className="font-mono text-[11px] text-ink-muted">{String.fromCharCode(65 + oi)}</span>
-                        <span className="min-w-0 flex-1">{option}</span>
-                        {picked !== null && oi === q.answer && <CheckIcon width={14} height={14} className="shrink-0 text-phosphor" />}
-                        {picked === oi && oi !== q.answer && <CloseIcon width={14} height={14} className="shrink-0 text-danger" />}
-                      </button>
-                    ))}
-                  </div>
-                  {picked !== null && q.explain && (
-                    <p className="animate-rise mt-2 text-[13px] leading-normal text-ink-muted">{q.explain}</p>
-                  )}
+                  <QuizOptions question={q} picked={picked} onPick={(oi) => pick(qi, oi)} label={`Options for question ${qi + 1}`} />
                 </div>
               </div>
             </li>

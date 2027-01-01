@@ -7,6 +7,7 @@ import FileChip from "./FileChip";
 import { hasCodeBlock, useHighlighter } from "./highlighter";
 import { repairTables } from "./fixTables";
 import LinkCard from "./LinkCard";
+import { hasMath, normalizeMath, useMath } from "./math";
 
 /* Richer elements, inferred from the text and from what the tools did.
 
@@ -99,7 +100,9 @@ interface MarkdownProps {
 }
 
 export default function Markdown({ text, files = new Map() }: MarkdownProps) {
-  const rehypePlugins = useHighlighter(hasCodeBlock(text));
+  const source = normalizeMath(repairTables(text));
+  const highlight = useHighlighter(hasCodeBlock(text));
+  const math = useMath(hasMath(source));
   const components: Components = {
     pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
     table: ({ children }) => <DataTable>{children}</DataTable>,
@@ -145,8 +148,12 @@ export default function Markdown({ text, files = new Map() }: MarkdownProps) {
 
   return (
     <div className="md">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={rehypePlugins} components={components}>
-        {repairTables(text)}
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm, ...(math?.remark ?? [])]}
+        rehypePlugins={[...(math?.rehype ?? []), ...highlight]}
+        components={components}
+      >
+        {source}
       </ReactMarkdown>
     </div>
   );

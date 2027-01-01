@@ -1,5 +1,5 @@
 import type { Skill } from "@/types";
-import { ApiError, enc, jsonInit, request, send, url } from "./client";
+import { ApiError, enc, jsonInit, reach, request, send, url } from "./client";
 
 /* Skills. Only the UI reads these: the brain never puts the list in a
    prompt, so Shadow can't offer or invent a skill the user didn't invoke. */
@@ -7,7 +7,7 @@ export const getSkills = () => request<{ skills?: Skill[] }>("/skills", "Couldn'
 export const getSkill = (name: string) => request(`/skills/${enc(name)}`, "Couldn't load that skill");
 
 export async function addSkill(body: unknown) {
-  const res = await fetch(url("/skills"), jsonInit("POST", body));
+  const res = await reach(url("/skills"), jsonInit("POST", body));
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     // 405: the running brain predates this endpoint.

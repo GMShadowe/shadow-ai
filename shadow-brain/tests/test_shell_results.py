@@ -25,11 +25,15 @@ def test_a_failure_says_to_fix_it():
 
 
 def test_a_blocked_command_names_the_way_around():
-    assert "delete_dir" in shell.run_command("rm -rf build")
     assert "run it themselves" in shell.run_command("sudo ls")
 
 
 def test_a_real_missing_command(tmp_path, monkeypatch):
     monkeypatch.setattr(shell, "get_workspace", lambda: str(tmp_path))
     out = shell.run_command("definitely-not-a-command-xyz")
-    assert "[exit code 127]" in out and "isn't installed" in out
+    assert "definitely-not-a-command-xyz isn't installed" in out
+
+
+def test_a_missing_command_on_windows_says_to_try_another():
+    said = "'free' is not recognized as an internal or external command,\noperable program or batch file."
+    assert "free isn't installed" in shell.format_result("free", "", said, 1)

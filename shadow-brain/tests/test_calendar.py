@@ -62,6 +62,8 @@ def feed(monkeypatch):
         return netguard.Response(status=200, url=url, body=body)
 
     monkeypatch.setattr(netguard, "request", request)
+    if os.name == "nt":
+        pytest.skip("Windows can't be given another timezone for one test")
     monkeypatch.setenv("TZ", "Asia/Kolkata")
     import time
     time.tzset()
@@ -156,7 +158,7 @@ def test_a_byok_model_gets_no_calendar(monkeypatch):
     fake, _ = quiet_turn(monkeypatch, "Your calendar stays here.")
     handle_turn("what's on my calendar", ShortTermMemory(), tier=tier)
     assert "calendar_events" not in seen[0]
-    assert "calendar tools are off" in system_text(fake.seen[0])
+    assert "notes and reminder tools are off" in system_text(fake.seen[0])
 
 
 def test_the_api_never_returns_the_address(client, feed):

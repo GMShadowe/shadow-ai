@@ -21,4 +21,6 @@ export function savePref(key: string, value: string): void {
 export const PREF = {
   model: "shadow.model",
   effort: "shadow.effort",
+  speak: "shadow.voice.speak",
+  feedback: "shadow.feedback.draft",
 } as const;

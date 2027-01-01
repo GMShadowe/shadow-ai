@@ -31,9 +31,11 @@ import shutil
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
+from paths import DATA
+
 BRAIN_DIR = os.path.dirname(os.path.abspath(__file__))
 SKILLS_DIR = os.path.join(BRAIN_DIR, "skills")
-ADDED_DIR = os.path.join(BRAIN_DIR, "data", "skills")
+ADDED_DIR = os.path.join(DATA, "skills")
 FILENAME = "SKILL.md"
 ORIGIN = "origin.json"
 

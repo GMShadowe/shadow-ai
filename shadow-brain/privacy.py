@@ -9,11 +9,14 @@ import os
 
 import custom
 import feedback
+import feedback_send
 import preview
+import routines
 import usage
 from memory import recent
-from assistants import ASSISTANTS_DIR, STATE_PATH, active_id, chats_db_path, get_profile, images_dir, memory_db_path
+from assistants import ASSISTANTS_DIR, STATE_PATH, active_id, chats_db_path, get_profile, images_dir, memory_db_path, videos_dir
 from settings import SETTINGS_PATH, get_settings
+from tools import undo_copy
 from tools.state import offline, tool_state
 
 
@@ -165,10 +168,13 @@ def outbound(log_path: str) -> list[dict]:
     })
 
     from router import laya_router
+    from settings import router_in_use
     if laya_router.model_cached():
         laya_active, laya_reason = False, "Already downloaded — never fetched again"
     elif off:
         laya_active, laya_reason = False, "Offline mode is on"
+    elif router_in_use() != "laya":
+        laya_active, laya_reason = False, "Not used: routing is by keywords"
     else:
         laya_active, laya_reason = True, "One download of the router, pinned and checked, then never again"
     rows.append({
@@ -195,6 +201,15 @@ def outbound(log_path: str) -> list[dict]:
                  "file list. Sends no conversation."),
         "active": not off,
         "reason": "Offline mode is on" if off else "Only when a skill is added from a link",
+        "state": None,
+    })
+
+    rows.append({
+        "id": "feedback", "label": "feedback", "host": feedback_send.HOST,
+        "what": ("Sends what you write in Send feedback to the people who make Shadow, and this computer's details "
+                 "or Shadow's log only if you tick them. The form shows all of it first."),
+        "active": not off,
+        "reason": "Offline mode is on" if off else "Only when you press Send",
         "state": None,
     })
 
@@ -301,14 +316,39 @@ def _feedback_detail() -> str:
             f"{counts['with_reason']} with a reason. Kept for tuning.")
 
 
+def _notes_row() -> dict:
+    from tools import notes
+
+    path = notes.folder()
+    count = sum(1 for _ in notes._notes(path)) if os.path.isdir(path) else 0
+    picked = bool(get_profile().get("notes_folder"))
+    detail = (f"{count} note(s) in a folder you picked. Shadow reads and writes them there; they aren't Shadow's "
+              "to delete." if picked else f"{count} note(s), as markdown files. Deleted with the assistant.")
+    return {"id": "notes", "label": "Notes", "path": path, "bytes": _dir_size(path)[0], "detail": detail}
+
+
+def _people_row(aid: str) -> dict:
+    from tools import people
+
+    path = people._path(aid)
+    try:
+        detail = f"{len(people.load(aid))} person(s): a name, a short brief and an email used only to mail them."
+    except people.PeopleError as e:
+        detail = str(e)
+    return {"id": "people", "label": "People", "path": path, "bytes": _size(path), "detail": detail}
+
+
 def storage(log_path: str) -> list[dict]:
     """The files Shadow keeps, with their real sizes."""
     from memory import long_term
 
+    import review
     from tools import files
 
     images_bytes, images_count = _dir_size(images_dir())
+    videos_bytes, videos_count = _dir_size(videos_dir())
     backups_bytes, backups_count = _dir_size(files.BACKUP_DIR)
+    undo_bytes, undo_count = _dir_size(undo_copy._dir())
     import skills
     skills_bytes, _ = _dir_size(skills.ADDED_DIR)
     aid = active_id()
@@ -320,9 +360,18 @@ def storage(log_path: str) -> list[dict]:
          "detail": f"{long_term.count()} remembered fact(s), stored as embeddings."},
         {"id": "recent", "label": "Your last chats", "path": recent._path(aid),
          "bytes": _size(recent._path(aid)),
-         "detail": f"{len(recent.load(aid))} short summary(ies), so a new chat knows what you were doing."},
+         "detail": f"{len(recent.load(aid))} short summary(ies). A new chat is told about the last two."},
+        {"id": "review", "label": "Quiz questions to go over", "path": review.path(aid),
+         "bytes": _size(review.path(aid)),
+         "detail": "The ones you got wrong. Deleted with the chat they came from."},
+        _notes_row(),
+        _people_row(aid),
+        {"id": "routines", "label": "Routines", "path": routines.PATH, "bytes": _size(routines.PATH),
+         "detail": "What each one asks and when. Every run is saved as a chat."},
         {"id": "images", "label": "Images you sent", "path": images_dir(),
          "bytes": images_bytes, "detail": f"{images_count} file(s)."},
+        {"id": "videos", "label": "Videos you sent", "path": videos_dir(),
+         "bytes": videos_bytes, "detail": f"{videos_count} file(s). Deleted with their chat."},
         {"id": "log", "label": "Training log", "path": log_path,
          "bytes": _size(log_path), "detail": f"{_lines(log_path)} turn(s), kept for tuning the router."},
         {"id": "custom_models", "label": "Your own models", "path": custom.PATH,
@@ -336,8 +385,10 @@ def storage(log_path: str) -> list[dict]:
          "detail": "Name, model, tone, tools, location."},
         {"id": "backups", "label": "Backups of changed files", "path": files.BACKUP_DIR,
          "bytes": backups_bytes,
-         "detail": f"{backups_count} earlier version(s) of workspace files Shadow overwrote or edited. "
+         "detail": f"{backups_count} earlier version(s) of workspace files Shadow overwrote, edited or deleted. "
                    f"The newest {files.MAX_BACKUPS} are kept."},
+        {"id": "undo", "label": "Undo copies for commands", "path": undo_copy._dir(), "bytes": undo_bytes,
+         "detail": f"{undo_count} file(s): what the last {undo_copy.MAX_KEPT} commands that changed or deleted something replaced."},
         {"id": "skills", "label": "Skills you added", "path": skills.ADDED_DIR,
          "bytes": skills_bytes,
          "detail": f"{sum(1 for s in skills.list_skills() if s['added'])} skill(s), each a markdown file. "

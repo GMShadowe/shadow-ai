@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowDownIcon } from "@/components/icons";
+import { useExit } from "@/hooks/useExit";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
 import type { FeedbackReason, Message as MessageT, Rating } from "@/types";
+import ErrorBoundary from "@/features/feedback/ErrorBoundary";
 import Message from "./Message";
 
 /* Vertical rhythm follows the conversation: a reply belongs to the question
@@ -153,12 +155,24 @@ interface MessageListProps {
   reasons: FeedbackReason[];
   busy: boolean;
   onRegenerate: () => void;
+  /** Answer the last question again with this model, and stay on it. */
+  onHandoff: (tier: string) => void;
   onEdit: (text: string) => void;
   onRate: (messageId: string, payload: { rating: Rating; reasonCode: string | null; reason: string }) => Promise<void>;
   onOpenSettings: (section?: string) => void;
   onAsk?: (text: string) => void;
   /** Nothing is saved, so nothing can be re-run, edited or rated. */
   anonymous?: boolean;
+}
+
+/* One message that can't be drawn mustn't take the rest of the chat with it. */
+function BrokenMessage({ text }: { text: string }) {
+  return (
+    <div className="space-y-1.5">
+      <p className="text-xs text-ink-muted">Shadow couldn't draw this message properly, so here is its plain text.</p>
+      <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-ink">{text}</p>
+    </div>
+  );
 }
 
 export default function MessageList({
@@ -168,6 +182,7 @@ export default function MessageList({
   reasons,
   busy,
   onRegenerate,
+  onHandoff,
   onEdit,
   onRate,
   onOpenSettings,
@@ -176,8 +191,10 @@ export default function MessageList({
 }: MessageListProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
+  const lastTop = useRef(0);
   // Scrolled up to read: offer the way back, and say if the reply grew meanwhile.
   const [away, setAway] = useState(false);
+  const pill = useExit(away);
   const [unseen, setUnseen] = useState(false);
   const [visible, setVisible] = useState<[number, number]>([0, 0]);
   const [map, setMap] = useState<MapState | null>(null);
@@ -229,7 +246,10 @@ export default function MessageList({
   function handleScroll() {
     const el = scrollRef.current;
     if (!el) return;
-    stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    // Only scrolling up lets go: a reply that grows by a card also leaves the bottom behind.
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 120) stickToBottom.current = true;
+    else if (el.scrollTop < lastTop.current) stickToBottom.current = false;
+    lastTop.current = el.scrollTop;
     setAway(!stickToBottom.current);
     if (stickToBottom.current) setUnseen(false);
     measure();
@@ -286,39 +306,42 @@ export default function MessageList({
       <div className="relative mx-auto max-w-[48rem] px-6 pb-8 pt-6">
         {messages.map((m, i) => (
           <div
-            key={m.id ?? i}
+            key={m.key ?? m.id ?? i}
             data-msg
             data-role={m.role}
             data-excerpt={m.role === "user" ? m.content.replace(/\s+/g, " ").slice(0, 80) : undefined}
             className={gapFor(messages[i - 1], m)}
           >
+            <ErrorBoundary watch={m} instead={<BrokenMessage text={m.content} />}>
             <Message
               message={m}
               onPermission={onPermission}
               reasons={reasons}
               busy={busy}
-              canRegenerate={!anonymous && settled && m.id === lastAssistant?.id && m.id === tail?.id}
+              canRegenerate={!anonymous && settled && m.id === tail?.id && (m.role === "error" || m.id === lastAssistant?.id)}
               canEdit={!anonymous && settled && m.id === lastUser?.id}
               unsaved={anonymous}
               latest={settled && m.id === tail?.id}
               onRegenerate={onRegenerate}
+              onHandoff={onHandoff}
               onEdit={onEdit}
               onRate={(payload) => onRate(m.id, payload)}
               onOpenSettings={onOpenSettings}
               onAsk={onAsk}
             />
+            </ErrorBoundary>
           </div>
         ))}
       </div>
     </div>
       {map && <ScrollMap state={map} visible={visible} onJump={jumpTo} onSeek={seek} />}
-      {away && (
+      {pill.mounted && (
         // Scrolled up: a pill brings you back down, and says so when the
         // reply kept growing while you read.
         <button
           type="button"
           onClick={toBottom}
-          className={`animate-rise absolute bottom-2 left-1/2 z-10 flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-full border pl-2.5 pr-3 text-[12.5px] font-medium transition-[background-color,border-color,scale] duration-150 ease-smooth enabled:active:scale-[0.96] ${
+          className={`${pill.leaving ? "animate-rise-out" : "animate-rise"} absolute bottom-2 left-1/2 z-10 flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-pill border pl-2.5 pr-3 text-[12.5px] font-medium transition-[background-color,border-color,scale] duration-150 ease-smooth enabled:active:scale-[0.96] ${
             unseen ? "border-transparent bg-signal text-bubble-ink hover:opacity-90" : "border-line bg-menu text-ink hover:bg-panel"
           }`}
         >

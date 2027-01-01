@@ -8,8 +8,9 @@ import {
   renameConversation,
 } from "@/lib/api";
 import { downloadText } from "@/lib/format";
-import { fromServer, fromSummary, newConversation } from "@/features/chat/lib/conversation";
+import { fromServer, fromSummary, keepKeys, newConversation } from "@/features/chat/lib/conversation";
 import type { Conversation, ExportFormat } from "@/types";
+import { confirmed } from "@/lib/confirm";
 
 /* The chat list and which chat is open. Saved chats arrive as summaries
    (messages: null) and are fetched the first time they're opened. */
@@ -34,7 +35,7 @@ export function useConversations(connected: boolean) {
       if (full.running) {
         messages.push({ id: `resumed-${id}`, role: "assistant", content: "", tools: [], streaming: true, resumed: true });
       }
-      update(id, (c) => ({ ...c, messages }));
+      update(id, (c) => ({ ...c, messages: keepKeys(c.messages, messages) }));
       return !!full.running;
     },
     [update],
@@ -61,6 +62,23 @@ export function useConversations(connected: boolean) {
     loaded.current = true;
     loadList();
   }, [connected, loadList]);
+
+  // A routine can add a chat while the page is open: look when it comes back into view.
+  useEffect(() => {
+    if (!connected) return;
+    const look = () =>
+      listConversations()
+        .then((list) =>
+          setConversations((prev) => {
+            const known = new Set(prev.map((c) => c.id));
+            const fresh = list.filter((c) => !known.has(c.id)).map(fromSummary);
+            return fresh.length ? [...prev.filter((c) => !c.saved), ...fresh, ...prev.filter((c) => c.saved)] : prev;
+          }),
+        )
+        .catch((e) => console.warn("[chats] couldn't look for new ones:", (e as Error).message));
+    window.addEventListener("focus", look);
+    return () => window.removeEventListener("focus", look);
+  }, [connected]);
 
   /** An anonymous chat is gone once something else is opened: it is in no
       list to come back to, and the brain lets go of it too. */
@@ -119,7 +137,7 @@ export function useConversations(connected: boolean) {
   }
 
   async function remove(id: string) {
-    if (!window.confirm("Delete this chat? This can't be undone.")) return;
+    if (!(await confirmed("Delete this chat? This can't be undone."))) return;
     try {
       await deleteConversation(id);
     } catch (e) {

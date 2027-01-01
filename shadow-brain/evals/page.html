@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shadow test results</title>
+<meta name="claude:search" content="Results of Shadow's hard test, a set of 29 jobs for a local AI assistant. Pick any two runs to compare scores by area, job by job, with the reason for each miss and what the model said. A benchmark scoreboard with paired bars in warm charcoal or cream.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fbf8f3,#292521);--band:light-dark(#f1eadf,#211e1b);--ink:light-dark(#292521,#f5ede1);--soft:light-dark(#665d52,#c9c0b3);--line:light-dark(#29252122,#f5ede122);--a:light-dark(#b8691a,#c9822f);--b:light-dark(#3f63cf,#6f8fe8);--bad:light-dark(#b93a2b,#f0705f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Geist,system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow-x:clip}
+section,header{padding:clamp(28px,4vw,56px) max(5vw,16px)}section>*,header>*{max-width:1160px;margin-inline:auto}
+header,.band{background:var(--band)}
+h1{font-size:clamp(32px,5vw,50px);line-height:1.06;font-weight:600;margin-block:0 28px;text-wrap:balance}
+h2{font-size:26px;line-height:1.15;font-weight:600;margin-block:0 6px}p{margin-block:0 14px}p>span{display:block;max-width:68ch}.soft{color:var(--soft)}
+.pick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}
+.pick label{display:block;font-weight:500}.key{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:8px}
+select{width:100%;min-height:44px;margin-top:6px;padding:0 10px;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--soft);border-radius:8px}
+.big{font-size:clamp(48px,9vw,88px);line-height:1;font-weight:600;margin:20px 0 6px}.big small{font-size:.35em;font-weight:400;color:var(--soft)}
+.area{display:grid;grid-template-columns:120px minmax(0,1fr);gap:16px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
+.bar{display:grid;grid-template-columns:minmax(0,1fr) 64px;gap:10px;align-items:center;font-size:14px;line-height:20px}
+.bar i{display:block;height:12px;border-radius:0 4px 4px 0;min-width:2px}.track{background:var(--line);border-radius:0 4px 4px 0}
+.filter{display:flex;gap:10px;align-items:center;min-height:44px}input{width:20px;height:20px;accent-color:var(--b)}
+h3{font-size:17px;margin-block:26px 4px;font-weight:600}
+details{border-top:1px solid var(--line)}summary{display:grid;grid-template-columns:minmax(0,1fr) 92px 92px;gap:12px;align-items:center;min-height:48px;padding:8px 0;cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}summary:hover{background:var(--line)}
+:focus-visible{outline:2px solid var(--b);outline-offset:2px}
+.score{display:flex;gap:6px;align-items:center;font-size:14px}.no{color:var(--bad)}
+.said{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px;padding:6px 0 20px;font-size:15px}
+.said p{margin:0 0 12px;overflow-wrap:anywhere;white-space:pre-line}
+.old{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));column-gap:40px}
+@media(max-width:560px){.pick,.said{gap:16px}.area{grid-template-columns:1fr;gap:4px}summary{grid-template-columns:minmax(0,1fr) 62px 62px;gap:8px}.said{grid-template-columns:1fr}}
+</style></head><body>
+<header><h1 id="title"></h1><div class="pick" id="pick"></div></header>
+<section><h2>By area</h2><p class="soft">Answers right, out of all attempts.</p><div id="areas"></div></section>
+<section class="band"><h2>Job by job</h2><p class="soft">Open a job to see why it missed and what the model said last.</p>
+<label class="filter"><input type="checkbox" id="diff">Only jobs where the two differ</label><div id="jobs"></div></section>
+<section id="oldbox"><h2 id="oldtitle"></h2><p class="soft"><span>The older checks, on the 4B at medium effort. On 25 December at least 14 of the 41 misses were outdated or broken checks, so read this as a floor.</span></p><div class="old" id="old"></div></section>
+<section class="band"><h2>How to read this</h2>
+<p><span>Each job is run twice and scored by code, never by another model. A job counts only if every check on it passes. With two tries each, a gap of a few points can be luck.</span></p>
+<p><span>The 25 December runs used the old limits: medium effort, 6 steps, no thinking and Qwen's own presence penalty of 1.5. Later that day Shadow moved to 20 steps at medium, thinking at high and above, and 1.2, so runs after that date also measure those changes.</span></p>
+<p><span>In those two runs, three answers were marked wrong by mistake and are counted as right here. They are labelled in the list. The raw scores were 33 for the 4B and 39 for the 12B.</span></p></section>
+<script type="application/json" id="data">__DATA__</script>
+<script>{
+const D=JSON.parse(document.getElementById('data').textContent),$=i=>document.getElementById(i)
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
+const sum=(r,g)=>{const x=D.jobs.filter(j=>!g||j.group===g).flatMap(j=>r.jobs[j.id]||[]);return[x.filter(t=>t.ok).length,x.length,x.reduce((n,t)=>n+t.s,0)]}
+const name=r=>`${r.model}, ${r.effort}, ${r.when}`,cap=s=>s[0].toUpperCase()+s.slice(1)
+const bar=(n,t,c,who)=>`<div class="bar" title="${esc(who)}: ${n} of ${t}"><div class="track"><i style="width:${100*n/t}%;background:var(--${c})"></i></div><span>${n} of ${t}</span></div>`
+const last=D.runs.length-1,on={a:Math.max(0,last-1),b:last}
+$('pick').innerHTML=['a','b'].map(k=>`<div><label for="run-${k}"><span class="key" style="background:var(--${k})"></span>${k==='a'?'First run':'Second run'}</label><select id="run-${k}">${D.runs.map((r,i)=>`<option value="${i}"${i===on[k]?' selected':''}>${esc(name(r))}</option>`).join('')}</select><div class="big" id="big-${k}"></div><div class="soft" id="sub-${k}"></div></div>`).join('')
+const cell=(t,k)=>{const n=t.filter(x=>x.ok).length;return`<span class="score${n<t.length?' no':''}"><span class="key" style="background:var(--${k});margin:0"></span>${n===t.length?'✓':'✗'} ${n}/${t.length}</span>`}
+const said=(t,r)=>`<div><strong>${esc(r.model)}</strong>${t.map((x,i)=>`<p><b class="${x.ok?'':'no'}">Try ${i+1}: ${x.ok?'right':'missed'}</b>, ${x.s} s${x.why?`\n${x.fixed?'Score corrected by hand. ':''}${esc(x.why)}`:''}\n<span class="soft">${esc(x.said||'No reply saved.')}</span></p>`).join('')}</div>`
+const draw=()=>{
+ const R={a:D.runs[on.a],b:D.runs[on.b]},groups=[...new Set(D.jobs.map(j=>j.group))],A=sum(R.a),B=sum(R.b)
+ const label=r=>R.a.model===R.b.model?`${r.model} at ${r.effort}`:r.model
+ $('title').textContent=on.a===on.b?`${R.a.model} got ${A[0]} of ${A[1]}`:A[0]===B[0]&&A[1]===B[1]?`${label(R.a)} and ${label(R.b)} tied on ${A[0]} of ${A[1]}`:`${label(R.a)} got ${A[0]} of ${A[1]}, ${label(R.b)} got ${B[0]}${A[1]===B[1]?'':' of '+B[1]}`
+ for(const k of['a','b']){const[n,t,s]=sum(R[k]),full=D.jobs.filter(j=>(R[k].jobs[j.id]||[{}]).every(x=>x.ok)).length
+  $('big-'+k).innerHTML=`${n}<small> of ${t}</small>`
+  $('sub-'+k).textContent=`${full} of ${D.jobs.length} jobs right every time. ${Math.round(s/60)} minutes in all. Up to ${R[k].steps} steps, ${R[k].thinks?'thinks first':'no thinking'}.`}
+ $('areas').innerHTML=groups.map(g=>`<div class="area"><strong>${esc(cap(g))}</strong><div>${['a','b'].map(k=>{const[n,t]=sum(R[k],g);return bar(n,t,k,R[k].model)}).join('')}</div></div>`).join('')
+ const open=new Set([...document.querySelectorAll('#jobs details[open]')].map(d=>d.dataset.id)),wins=t=>t.filter(x=>x.ok).length/t.length
+ $('jobs').innerHTML=groups.map(g=>{const js=D.jobs.filter(j=>j.group===g&&R.a.jobs[j.id]&&R.b.jobs[j.id]&&(!$('diff').checked||wins(R.a.jobs[j.id])!==wins(R.b.jobs[j.id])))
+  return js.length?`<h3>${esc(cap(g))}</h3>`+js.map(j=>{const a=R.a.jobs[j.id],b=R.b.jobs[j.id];return`<details data-id="${j.id}"${open.has(j.id)?' open':''}><summary><span>${esc(j.about)}</span>${cell(a,'a')}${cell(b,'b')}</summary><div class="said">${said(a,R.a)}${said(b,R.b)}</div></details>`}).join(''):''}).join('')||'<p>These two runs scored the same on every job.</p>'
+}
+for(const k of['a','b'])$('run-'+k).addEventListener('change',e=>{on[k]=+e.target.value;draw()})
+$('diff').addEventListener('change',draw);draw()
+if(D.old){$('oldtitle').textContent=`Older checks: ${D.old.passed} of ${D.old.total}`;$('old').innerHTML=Object.entries(D.old.groups).map(([g,[n,t]])=>`<div class="area"><span>${esc(cap(g.replace('-',' ')))}</span>${bar(n,t,'a','4B')}</div>`).join('')}else $('oldbox').hidden=true
+}</script></body></html>

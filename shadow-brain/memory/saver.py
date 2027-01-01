@@ -3,8 +3,10 @@
 Extraction is a whole extra model call. Run before the reply's "done", it
 kept the chat busy for it; run between two messages, it also pushed the
 conversation out of Ollama's cache, so the next message was read from the
-start. So a "remember…" is saved straight after the reply, and auto-memory
-waits until the chat has been quiet for a while.
+start. So a "remember…" is saved once the reply is written, and auto-memory
+waits until the chat has been quiet for a while. The reply to a "remember…"
+does wait for it, and says what was kept: a save that failed in silence looked
+exactly like one that worked.
 """
 
 import threading
@@ -22,6 +24,22 @@ _timer: threading.Timer | None = None
 
 def remember(text: str, tier: str | None, aid: str) -> Future:
     return _worker.submit(_save_asked, text, tier, aid)
+
+
+def name(name: str, tier: str | None, aid: str) -> Future:
+    """Saved the moment they say it, with auto-memory off too: an assistant that
+    has to be told to remember a name called the user by a friend's."""
+    fact = extract.Fact(f"The user's name is {name}")
+    fact.core = True
+    return _worker.submit(_save_name, fact, tier, aid)
+
+
+def _save_name(fact: str, tier: str | None, aid: str) -> None:
+    try:
+        if _save(fact, "asked", tier, aid):
+            print("[memory] saved the user's name")
+    except Exception as e:
+        print(f"[memory] couldn't save the user's name: {e}")
 
 
 def later(text: str, tier: str | None, aid: str, quiet: float | None = None) -> None:
@@ -49,9 +67,9 @@ def flush() -> Future:
     return _worker.submit(_save_auto, batch)
 
 
-def settle() -> None:
+def settle(timeout: float | None = None) -> None:
     """Returns once everything already handed to the worker has run."""
-    _worker.submit(lambda: None).result()
+    _worker.submit(lambda: None).result(timeout)
 
 
 def waiting() -> int:
@@ -75,16 +93,17 @@ def _save(fact: str, source: str, tier: str | None, aid: str) -> bool:
     return False
 
 
-def _save_asked(text: str, tier: str | None, aid: str) -> None:
+def _save_asked(text: str, tier: str | None, aid: str) -> list[str]:
+    """What is now remembered because of this message, which the reply shows."""
     try:
-        facts = extract.extract_facts(text, tier)
-        if facts:
-            saved = [_save(f, "asked", tier, aid) for f in facts]
-            print(f"[memory] remember matched, saved {sum(saved)} of {len(facts)} facts")
-        else:
-            print("[memory] remember matched, but no fact could be extracted, so nothing was saved")
+        facts = extract.asked_facts(text, tier)
+        # A near-duplicate isn't added again, but it is remembered.
+        kept = [str(f) for f in facts if _save(f, "asked", tier, aid) or long_term.known(f, aid)]
+        print(f"[memory] remember matched, {len(kept)} of {len(facts)} facts kept")
+        return kept
     except Exception as e:
         print(f"[memory] save failed: {e}")
+        return []
 
 
 def _save_auto(batch: list[tuple[str, str | None, str]]) -> None:

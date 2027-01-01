@@ -28,6 +28,16 @@ One family, all inline in `src/components/icons/Icons.tsx` — no icon library.
 round caps and joins, rendered at 16-20px. Two or three strokes each; where a
 dot is needed, a zero-length stroke.
 
+They are drawn in Shadow's own hand, not copied from a stock set. Three
+habits make the family: a large outline (a frame or a ring, via `frame()` and
+`ring()`) is left open by one even gap at its top-right, as the mark is cut by
+even gaps; arrowheads and ticks are soft curves, not hard chevrons; and the
+brand spark (`spark()`) marks the icons that are Shadow's own (skills, models,
+deep search).
+
+Settings groups its pages in the sidebar under 12px `ink-faint` headings:
+Your assistant, What it can do, This computer, Shadow.
+
 ## Color roles
 Every value comes from the theme in `src/theme/appearance.ts`; components
 never name a hex. Charcoal, the default, is the brand palette: Charcoal
@@ -86,7 +96,10 @@ strengthens to 24% while focused (`.composer-shell`). Backdrops are black at
 50%.
 
 ## Shape
-Radius comes from the appearance setting (sm / md / lg / xl tokens). 36px
+Radius comes from the appearance setting (`rounded-xs` to `rounded-2xl`,
+`rounded-control` for 36px buttons, `rounded-pill` for chips and pill buttons).
+Never a fixed size like `rounded-[10px]`; `rounded-full` is only for circles,
+bars and switches. 36px
 controls are 10px; blocks are rounded-2xl; the prompt bar is 20px. Pills
 (rounded-full) only for status dots, chips and toggles.
 
@@ -110,16 +123,35 @@ controls are 10px; blocks are rounded-2xl; the prompt bar is 20px. Pills
 - Icon state swaps (copy → copied) cross-fade both icons with scale 0.25 → 1
   and a 4px blur, over 300ms.
 - The empty chat enters in steps 100ms apart (`.stage`), once per new chat.
+- Settings: each section icon hints at its page under the pointer, once per
+  hover (the dial's needle swings, the lock's shackle lifts, the spark
+  twinkles; parts are tagged `i-*` in `Icons.tsx`, whole icons take a
+  `nudge-*`), never on the page you're on. The active marker slides between
+  rows; a clicked page's title rises in and its rows follow 30ms apart, at
+  most 180ms (`.rows-in`), while a page reached with the arrow keys appears
+  at once. Toggles fill from the knob's side and land with a 1px overshoot;
+  sliding thumbs lean toward where they're going (`useStretch`); a save that
+  went through swaps Save for a tick for 1.2s (`useDone`).
+- Whole screens change through `move()` (`src/lib/move.ts`, the browser's view
+  transitions), styled in `src/styles/moves.css`: voice mode rises, the
+  newspaper slides in from the right, the assistants page steps back from the
+  window, and each leaves the way it came. The old screen goes in 160-180ms,
+  the new one takes 280ms. Leaving setup is the one long one (about 900ms, once
+  ever): the mark flies to its place in the sidebar, the light sinks and the
+  app rises. A screen moved this way has no entrance fade of its own.
 - Reduced motion: movement goes, opacity stays.
 
 The vocabulary is `animate-rise`, `animate-fade`, `animate-pop` and their
-reverse, `animate-pop-out` / `animate-fade-out`, plus the named effects in
+reverse, `animate-rise-out` / `animate-pop-out` / `animate-fade-out`, plus the named effects in
 `src/styles/effects.css`. Popovers, menus and the settings window stay
 mounted for their closing animation - `hooks/useExit.ts` is the one way.
 
 Two more rules that are easy to miss:
 - **Nothing says it is loading for the first quarter second.** `wait-to-show`
   delays a waiting state by 250ms.
+- **A message keeps its React key when the brain's id arrives**
+  (`keepKeys`, on the reload after every turn); a new key remounts it and
+  replays its entrance at the end of every reply.
 - **Moving an element means animating it, not remounting it.** The prompt bar
   lives in one place in the tree and is never rebuilt; an empty chat just
   keeps more room under it (`.dock`), so the first message slides it down.
@@ -225,10 +257,10 @@ they sit in the message, they don't float above it. A card that couldn't
 be fetched becomes a plain styled link; it never shows an empty frame.
 
 ## Progress
-Two shapes, both phosphor, neither invented per screen:
-- **Steps** (onboarding): a row of flat segments, `bg-phosphor` up to and
-  including the current step, `bg-line` after. No numbers, no labels - the
-  dots say where you are without asking to be read.
+Two shapes, neither invented per screen:
+- **Steps** (onboarding): a blurred blue light under the page that rises with
+  each answer, and "2 of 5" in small mono above the question. One question a
+  screen, in the middle, in large serif; choices are large words too.
 - **A download**: a 1px bar, `bg-phosphor` filling left to right over
   `transition-[width]`. Real percentage when there's a byte count to show
   one; while there isn't (resolving a manifest, waiting on the first chunk)

@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "./fonts.css";
 @import "./effects.css";
+@import "./moves.css";
 @import "./markdown.css";
 
 /* Defaults only: the real values are set per theme by src/theme/appearance.ts
@@ -43,6 +44,13 @@
      existing utility picks up the stronger curve. */
   --ease-smooth: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  /* A bare `transition-colors` takes this curve too, not Tailwind's default. */
+  --default-transition-timing-function: var(--ease-smooth);
+
+  /* Set from the Corner radius setting in theme/appearance.ts, like the sizes
+     Tailwind has. `rounded-full` is only for things that are circles or bars. */
+  --radius-control: 10px;
+  --radius-pill: 24px;
 
   --animate-rise: rise 280ms var(--ease-smooth) both;
   --animate-fade: fade 200ms var(--ease-smooth) both;

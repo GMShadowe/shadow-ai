@@ -6,23 +6,29 @@ import base64
 import binascii
 import json
 import os
+import uuid
 import platform
 import threading
 import time
+import traceback
 import weakref
 from contextlib import asynccontextmanager
 
 import ollama
 from fastapi import Body, FastAPI, HTTPException, Request
+from starlette.background import BackgroundTask
+from starlette.concurrency import run_in_threadpool
+from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 import assistants
 import auth
+import changes
 import errors
 import permissions
 import storage
-from orchestrator import handle_turn, stream_turn, LOG_PATH
+from orchestrator import chat_start, handle_turn, stream_turn, LOG_PATH
 import cool
 import custom
 import tasks as background_tasks
@@ -32,7 +38,12 @@ import providers
 import export
 import preview
 import feedback
+import feedback_send
 import privacy
+import review
+import routines
+import safety
+import selection
 import settings
 import skills
 import stt
@@ -41,37 +52,54 @@ import usage as usage_store
 from memory.short_term import ShortTermMemory
 from config import (TIER_ORDER, EFFORT_STEPS, all_tiers, get_workspace, is_placeholder,
                     load_tier_config, normalize_tier)
-from settings import SettingsError, get_settings, update_settings
+from settings import SettingsError, get_settings, router_in_use, update_settings
 from tools.state import default_state, offline, tool_state
-from hardware import fits, get_hardware, recommend_tier
+from hardware import DISK_SPARE_GB, expect, get_hardware, no_disk_room, recommend_tier
 from adapters.registry import list_adapters
-from tools import display, shell
+from tools import attachments, display, screen, shell, video
 from tools.registry import TOOLS
 
-from memory import chat_notes, long_term, recent, saver
+from memory import chat_notes, long_term, past_chats, recent, saver
 
 VERSION = "0.1.0"
+UI_DIR = os.environ.get("SHADOW_UI")
+# The app's cookie goes to every port on 127.0.0.1, so the page may load nothing from another one.
+UI_POLICY = ("default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; "
+             "img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; "
+             "object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'")
 MAX_IMAGES = 4
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 # Four images at the cap, base64-encoded, plus the message around them.
 MAX_BODY_BYTES = 48 * 1024 * 1024
 DEFAULT_IMAGE_PROMPT = "What's in this image?"
+DEFAULT_VIDEO_PROMPT = "What happens in this video?"
+DEFAULT_FILE_PROMPT = "What is this? Give me the main points."
+MAX_ATTACHED = 5
+MAX_VIDEO_BYTES = 2 * 1024 ** 3
+MAX_VIDEOS = 2
 
 TOOL_GROUPS = {
-    "Files": ["read_file", "write_file", "edit_file", "move_file", "delete_file", "delete_dir",
-              "list_dir", "find_files", "search_text"],
-    "Computer": ["run_command", "kill_process", "open_app", "system_info", "media"],
+    "Files": ["read_file", "write_file", "edit_file", "move_file", "move_files", "replace_everywhere", "delete_file", "delete_dir",
+              "give_file", "list_dir", "find_files", "search_text", "table_query"],
+    "Computer": ["run_command", "try_page", "kill_process", "open_app", "system_info", "media"],
     "Web": ["web_search", "fetch_url", "http_request", "show_images"],
     "Screen": ["show_list", "show_chart", "show_quiz"],
     "Mail": ["mail_search", "mail_read", "mail_draft", "mail_send"],
     "Calendar": ["calendar_events", "calendar_add", "calendar_move", "calendar_delete"],
-    "Self": ["about_me", "search_memory", "calculate"],
+    "Notes": ["notes_find", "notes_read", "notes_write"],
+    "People": ["people_find", "people_save"],
+    "Self": ["about_me", "search_memory", "calculate", "date_math"],
 }
 
 @asynccontextmanager
 async def lifespan(app):
     startup()
+    stop = threading.Event()
+    threading.Thread(target=past_chats.index_quietly, args=(assistants.active_id(),), name="past-chats", daemon=True).start()
+    watcher = threading.Thread(target=routines.watch, args=(_routine_turn, stop), name="routines", daemon=True)
+    watcher.start()
     yield
+    stop.set()
     shell.stop_all()
     if saver.waiting():
         print(f"[memory] saving {saver.waiting()} message(s) for auto-memory before stopping")
@@ -97,11 +125,14 @@ app = FastAPI(title="Shadow Brain", lifespan=lifespan)
 # be forgotten when someone adds the next endpoint.
 @app.middleware("http")
 async def require_token(request: Request, call_next):
+    if UI_DIR and request.scope["path"].startswith("/api/"):
+        path = request.scope["path"][len("/api"):]
+        request.scope.update(path=path, raw_path=path.encode())
     refusal = auth.check(request.method, request.url.path, request.headers)
     if refusal:
         status, reason = refusal
         return JSONResponse({"detail": reason}, status_code=status)
-    if _declared_length(request) > MAX_BODY_BYTES:
+    if request.url.path not in ("/videos", "/files") and _declared_length(request) > MAX_BODY_BYTES:
         return JSONResponse({"detail": "That request is too large. Send fewer or smaller images."},
                             status_code=413)
     return await call_next(request)
@@ -121,6 +152,13 @@ async def damaged_file(request: Request, exc: Exception):
     return JSONResponse({"detail": str(exc)}, status_code=500)
 
 
+# The error itself is printed by the server, with where it happened.
+@app.exception_handler(Exception)
+async def broken(request: Request, exc: Exception):
+    said = f"{type(exc).__name__}: {exc}".strip(": ")
+    return JSONResponse({"detail": f"Something in Shadow itself broke ({said}). Try again."}, status_code=500)
+
+
 # There is deliberately no CORS middleware. The UI reaches the brain through
 # its own dev server's /api path, so every legitimate request is same-origin
 # and needs no CORS at all. What was here before was
@@ -138,7 +176,9 @@ def health():
 
 # Guarded by _sessions_lock; sync endpoints run on a threadpool.
 sessions: dict[str, ShortTermMemory] = {}
-_sessions_lock = threading.Lock()
+# Re-entrant: a dropped turn's finalizer (_forget_turn) runs whenever Python
+# collects it, which can be while this thread already holds the lock.
+_sessions_lock = threading.RLock()
 # Claim tokens, so a late release from a finished stream can't free a newer turn.
 _busy: dict[str, object] = {}
 
@@ -191,7 +231,7 @@ def _migrate_onboarded() -> None:
 
 
 def _maybe_load_laya() -> None:
-    if get_settings()["router"] != "laya":
+    if router_in_use() != "laya":
         return
     try:
         from router.laya_router import load, warmup
@@ -210,15 +250,24 @@ def _laya_loaded() -> bool:
 
 
 
+class VideoAttachment(BaseModel):
+    file: str
+    name: str = "video"
+
+
 class ChatRequest(BaseModel):
     conversation_id: str
     message: str
     model: str | None = None
     effort: str | None = None
     images: list[str] = []
+    # Uploaded first through POST /videos; the file is the name it returned.
+    videos: list[VideoAttachment] = []
     # Set when the user picked a skill in the composer; otherwise skills.named_in
     # may find one the message names ("run the build-taste skill").
     skill: str | None = None
+    # Files and folders uploaded through POST /files, as the paths it returned.
+    files: list[str] = []
     # Sent from the voice screen: short spoken replies, the fewest steps.
     voice: bool = False
     # Nothing from it is saved, and memory is neither read nor written.
@@ -271,6 +320,8 @@ class PreviewRequest(BaseModel):
 
 class OpenFileRequest(BaseModel):
     path: str
+    # Show it in the file manager rather than open it.
+    reveal: bool = False
 
 
 class FeedbackRequest(BaseModel):
@@ -303,9 +354,10 @@ class StopRequest(BaseModel):
     conversation_id: str
 
 
-def _installed_models() -> set[str] | None:
+def _installed_models() -> dict[str, int] | None:
+    """Each pulled model and its size in bytes."""
     try:
-        return {m.model for m in ollama.list().models}
+        return {m.model: int(m.size or 0) for m in ollama.list().models}
     except Exception:
         return None
 
@@ -314,7 +366,7 @@ def _sse(event: dict) -> str:
     return f"data: {json.dumps(event)}\n\n"
 
 
-def _have_model(name: str, installed: set[str]) -> bool:
+def _have_model(name: str, installed: dict[str, int]) -> bool:
     """Whether a model is pulled, allowing for the implied :latest tag.
 
     Ollama reports "nomic-embed-text:latest" but it is pulled and referred
@@ -332,11 +384,11 @@ def _models(hw: dict) -> list[dict]:
     installed = _installed_models()
     models = []
     for cfg in all_tiers():
-        # The strong tier is a different model per platform, and is only
-        # listed on a computer that can run it.
-        if cfg.get("hidden") and not fits(hw, cfg.get("requires")):
-            continue
         reason = None
+        size = (installed or {}).get(cfg["base_model"]) or (installed or {}).get(f"{cfg['base_model']}:latest")
+        too_big = None if cfg.get("kind") == "byok" else safety.too_big(cfg["base_model"], size, hw)
+        missing = installed is not None and not _have_model(cfg["base_model"], installed)
+        no_room = no_disk_room(hw, cfg) if missing and not cfg.get("custom") else None
         if cfg.get("kind") == "byok" and offline():
             reason = "Offline mode is on, so nothing may leave this computer."
         elif cfg.get("kind") == "byok":
@@ -346,10 +398,12 @@ def _models(hw: dict) -> list[dict]:
             reason = f"Not in your Ollama any more. Run: ollama pull {cfg['base_model']}"
         elif cfg.get("placeholder") or not cfg["base_model"]:
             reason = cfg.get("placeholder_reason") or "No model chosen for this tier yet."
+        elif too_big:
+            reason = too_big
+        elif no_room:
+            reason = no_room
         elif installed is not None and not _have_model(cfg["base_model"], installed):
             reason = f"Not downloaded. Run: ollama pull {cfg['base_model']}"
-        elif hw.get("ram_total_gb") is not None and not fits(hw, cfg.get("requires")):
-            reason = f"Needs {cfg['needs']}"
         # Deliberately field by field: a BYOK config carries an API key and
         # it must never reach a response.
         models.append({
@@ -369,9 +423,12 @@ def _models(hw: dict) -> list[dict]:
             "reason": reason,
             # Whether this computer can run it at all, apart from whether it
             # is downloaded yet: setup offers a tier that fits and isn't pulled.
-            "fits": fits(hw, cfg.get("requires")),
-            "needs": cfg.get("needs"),
-            "strong": bool(cfg.get("hidden")),
+            # Default stays on offer with a full disk: nothing fitting means "use
+            # an API model", and there the download itself says what to free up.
+            "fits": too_big is None and (no_room is None or cfg["tier"] == "default"),
+            "needs": f"{cfg['download_gb'] + DISK_SPARE_GB:.0f} GB of free disk space" if no_room and not too_big else cfg.get("needs"),
+            "expect": None if cfg.get("custom") or too_big else expect(hw, cfg),
+            "strong": bool(cfg.get("strong")),
             "download_gb": cfg.get("download_gb"),
             "download_approx": bool(cfg.get("download_approx")),
         })
@@ -410,9 +467,10 @@ def _log_turns() -> int:
 
 def _settings_payload() -> dict:
     hardware = get_hardware(get_workspace())
+    installed = _installed_models()
     return {
         "version": VERSION,
-        "settings": get_settings(),
+        "settings": {**get_settings(), "router": router_in_use()},
         "profile": assistants.get_profile(),
         "models": _models(hardware),
         # Never includes an API key: custom.public() strips it to a hint.
@@ -421,7 +479,7 @@ def _settings_payload() -> dict:
         # because rates differ per provider and a wrong number is worse.
         "usage": usage_store.all_summaries(),
         "hardware": hardware,
-        "recommended_model": recommend_tier(hardware),
+        "recommended_model": recommend_tier(hardware, set(installed or ())),
         "cool": cool.report(hardware),
         "tools": _tool_list(),
         "laya_loaded": _laya_loaded(),
@@ -504,12 +562,32 @@ def _validate(req: ChatRequest) -> tuple[str, list[str], ShortTermMemory]:
 
     text = req.message.strip()
     images = _decode_images(req.images)
-    if not text and not images:
+    videos = _check_videos(req)
+    if req.files and req.anonymous:
+        raise HTTPException(status_code=400, detail="Files can't be sent in an anonymous chat yet, because the "
+                                                    "copy would stay on this computer after the chat is gone.")
+    if len(req.files) > MAX_ATTACHED:
+        raise HTTPException(status_code=400, detail=f"You can attach up to {MAX_ATTACHED} files or folders at once.")
+    if not text and not images and not videos and not req.files:
         raise HTTPException(status_code=400, detail="Message is empty.")
+    if videos:
+        text = (text or DEFAULT_VIDEO_PROMPT) + "".join(
+            f"\n\n[Video attached: {v['name']}, file {v['file']}]" for v in videos)
+    words = text
+    if req.files:
+        try:
+            text = (text or DEFAULT_FILE_PROMPT) + attachments.lines_for(req.files)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+    memory = _memory_for(req.conversation_id)
+    about_selection = selection.is_about_selection(text)
+    if not images and not about_selection and screen.asks_about_screen(words):
+        shot = _look_at_screen(req.model)
+        images, memory.session["screen"] = [shot["image"]], shot
     if images and not load_tier_config(req.model).get("vision", False):
         raise HTTPException(status_code=400, detail="This model can't see images. Pick a different one.")
-    if not req.skill and text:
-        req.skill = skills.named_in(text, storage.last_skill(req.conversation_id))
+    if not req.skill and text and not about_selection:
+        req.skill = skills.named_in(words, storage.last_skill(req.conversation_id))
     if req.skill:
         try:
             skills.load_for_turn(req.skill)
@@ -517,7 +595,21 @@ def _validate(req: ChatRequest) -> tuple[str, list[str], ShortTermMemory]:
             raise HTTPException(status_code=403, detail=str(e)) from e
         except skills.SkillError as e:
             raise HTTPException(status_code=404, detail=str(e)) from e
-    return text or DEFAULT_IMAGE_PROMPT, images, _memory_for(req.conversation_id)
+    return text or DEFAULT_IMAGE_PROMPT, images, memory
+
+
+def _look_at_screen(model: str | None) -> dict:
+    cfg = load_tier_config(model)
+    if cfg.get("kind") == "byok":
+        raise HTTPException(status_code=400, detail=(
+            f"{cfg['label']} sends the conversation to {cfg.get('host') or 'its provider'}, so Shadow won't show "
+            "it your screen. Pick a local model to ask about your screen."))
+    if not cfg.get("vision", False):
+        raise HTTPException(status_code=400, detail="This model can't see your screen. Pick a different one.")
+    try:
+        return screen.capture()
+    except screen.ScreenError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
 
 # Kept apart from sessions: an anonymous chat closed while its reply is still
@@ -529,12 +621,32 @@ def _anonymous(cid: str) -> bool:
     return cid in _anonymous_chats
 
 
-def _save_user_message(cid: str, text: str, images: list[str], aid: str) -> None:
+def _check_videos(req: ChatRequest) -> list[dict]:
+    if not req.videos:
+        return []
+    if req.anonymous:
+        raise HTTPException(status_code=400, detail="Videos can't be sent in an anonymous chat yet, because the "
+                                                    "file would stay on this computer after the chat is gone.")
+    if len(req.videos) > MAX_VIDEOS:
+        raise HTTPException(status_code=400, detail=f"You can attach up to {MAX_VIDEOS} videos.")
+    for v in req.videos:
+        if not storage.video_path(v.file):
+            raise HTTPException(status_code=400, detail="That video isn't on this computer any more. Attach it again.")
+    # The name is shown to the model inside brackets, so nothing in it may close them or start a line.
+    return [{"file": v.file, "name": " ".join(v.name.replace("[", "(").replace("]", ")").split())[:80] or "video"}
+            for v in req.videos]
+
+
+def _save_user_message(cid: str, text: str, images: list[str], aid: str, videos: list[dict] | None = None) -> None:
     if _anonymous(cid):
         return
     storage.ensure_conversation(cid, text, aid=aid)
-    names = [storage.save_image(b, aid) for b in images]
-    storage.add_message(cid, "user", text, {"images": names} if names else None, aid=aid)
+    meta = {}
+    if names := [storage.save_image(b, aid) for b in images]:
+        meta["images"] = names
+    if videos:
+        meta["videos"] = videos
+    storage.add_message(cid, "user", text, meta or None, aid=aid)
 
 
 def _save_reply(cid: str, event: dict, aid: str) -> None:
@@ -546,9 +658,13 @@ def _save_reply(cid: str, event: dict, aid: str) -> None:
                                       "timing", "steps", "cool")}
     if event.get("plan_mode"):
         meta["plan_mode"] = True
+    if event.get("remembered") is not None:
+        meta["remembered"] = event["remembered"]
+    if event.get("handoff"):
+        meta["handoff"] = event["handoff"]
     if event.get("voice"):
         meta["voice"] = True
-    storage.add_message(cid, "assistant", event["reply"], meta, aid=aid)
+    storage.add_message(cid, "assistant", event["reply"], changes.stamp(meta), aid=aid)
 
 
 @app.get("/status")
@@ -561,7 +677,7 @@ def status():
         "default_model": profile["model"],
         "efforts": list(EFFORT_STEPS.keys()),
         "default_effort": profile["effort"],
-        "router": settings["router"],
+        "router": router_in_use(),
         "workspace": get_workspace(),
         "assistant": {"id": profile["id"], "name": profile["name"]},
         # The UI polls /status, so first-run setup is gated on a boolean here
@@ -604,7 +720,7 @@ def write_settings(patch: dict = Body(...)):
             assistants.update_profile(profile_patch)
             if profile_patch.get("recent_chats") is False:
                 recent.forget(assistants.active_id())
-    except ValueError as e:
+    except (ValueError, assistants.AssistantError) as e:
         raise HTTPException(status_code=400, detail=str(e))
     if patch.get("router") == "laya":
         _maybe_load_laya()
@@ -721,6 +837,12 @@ def open_file(body: OpenFileRequest):
         raise HTTPException(status_code=404, detail=f"'{body.path}' isn't in the workspace any more.")
 
     command, revealed = _open_command(full)
+    if body.reveal and platform.system() == "Darwin":
+        command, revealed = ["open", "-R", full], True
+    elif body.reveal and platform.system() == "Windows":
+        command, revealed = ["explorer", f"/select,{full}"], True
+    elif body.reveal:
+        command, revealed = ["xdg-open", os.path.dirname(full)], True
     try:
         if command is None:
             os.startfile(full)
@@ -774,6 +896,13 @@ def pull_model(req: PullRequest):
             detail="Blocked: offline mode is on, so nothing may be downloaded. "
                    "Turn it off in Settings - Privacy to pull a model.",
         )
+    reason = safety.too_big(name, None)
+    if reason:
+        raise HTTPException(status_code=400, detail=f"{name} is too big for this computer, so it wasn't downloaded. {reason}.")
+    tier = next((t for t in all_tiers(include_custom=False) if t["base_model"] == name), None)
+    no_room = no_disk_room(get_hardware(get_workspace()), tier) if tier else None
+    if no_room:
+        raise HTTPException(status_code=400, detail=f"{name} wasn't downloaded. {no_room}. Free up some space, then try again.")
 
     def events():
         try:
@@ -819,6 +948,7 @@ def models_needed(tier: str = TIER_ORDER[0]):
     # The embedder is not optional: long-term memory has nothing to store
     # without it, and fails with no explanation on screen.
     wanted.append(EMBED_MODEL)
+    wanted.append(video.VISION_MODEL)
 
     installed = _installed_models()
     if installed is None:
@@ -826,7 +956,8 @@ def models_needed(tier: str = TIER_ORDER[0]):
         # and let the UI show the real reason.
         return {"wanted": wanted, "missing": [], "ollama_up": False}
     return {"wanted": wanted,
-            "missing": [m for m in wanted if not _have_model(m, installed)],
+            "missing": [m for m in wanted if not _have_model(m, installed)
+                        and not (m == video.VISION_MODEL and video.installed_name(installed))],
             "ollama_up": True}
 
 
@@ -1136,6 +1267,7 @@ def activate_assistant(aid: str):
     # the new active assistant with no further plumbing.
     storage.init()
     long_term.init()
+    threading.Thread(target=past_chats.index_quietly, args=(aid,), name="past-chats", daemon=True).start()
     profile = assistants.get_profile(aid)
     print(f"[assistants] active assistant is now {aid} ({profile['name']})")
     return {"assistant": profile}
@@ -1188,6 +1320,10 @@ def delete_assistant(aid: str):
     except OSError as e:
         raise HTTPException(status_code=500,
                             detail=f"Couldn't delete that assistant's folder: {e}") from e
+    try:
+        routines.forget_assistant(aid)
+    except routines.RoutineError as e:
+        print(f"[routines] {e}")
     _clear_sessions()
     storage.init()
     long_term.init()
@@ -1273,6 +1409,7 @@ def privacy_report():
 def clear_chats():
     removed = storage.delete_all_conversations()
     recent.forget(assistants.active_id())
+    review.forget(assistants.active_id())
     _clear_sessions()
     return {"ok": True, "removed": removed}
 
@@ -1291,6 +1428,94 @@ def clear_log():
     except FileNotFoundError:
         pass
     return {"ok": True}
+
+
+@app.post("/files")
+async def upload_file(request: Request, path: str, top: str | None = None):
+    """One attached file's bytes, copied into the workspace's Attachments
+    folder. A dropped folder comes file by file: `top` is what its first
+    file was given."""
+    try:
+        top, full = attachments.place(path, top)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    part, size = full + ".part", 0
+    try:
+        with open(part, "wb") as out:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > attachments.MAX_FILE_BYTES:
+                    raise HTTPException(status_code=413, detail=f"{os.path.basename(path)} is over 200 MB, so it can't be attached.")
+                out.write(chunk)
+        os.replace(part, full)
+    finally:
+        if os.path.exists(part):
+            os.remove(part)
+    return {"path": top, "bytes": size}
+
+
+@app.delete("/files")
+def take_back_file(path: str):
+    """Removed from the composer before it was sent."""
+    return {"ok": attachments.take_back(path)}
+
+
+def _file_info(path: str) -> dict:
+    try:
+        return attachments.info(path)
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=f"'{path}' isn't in the workspace any more.") from e
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@app.get("/files/info")
+def file_info(path: str):
+    return _file_info(path)
+
+
+@app.get("/files/download")
+def download_file(path: str):
+    found = _file_info(path)
+    full = os.path.join(get_workspace(), found["path"])
+    if not found["folder"]:
+        return FileResponse(full, filename=found["name"], content_disposition_type="attachment")
+    try:
+        target = attachments.zipped(path)
+    except attachments.AttachError as e:
+        raise HTTPException(status_code=413, detail=str(e)) from e
+    return FileResponse(target, filename=f"{found['name']}.zip", media_type="application/zip",
+                        content_disposition_type="attachment", background=BackgroundTask(os.remove, target))
+
+
+@app.post("/videos")
+async def upload_video(request: Request, name: str):
+    """The video's bytes as the body, saved for a message to attach. Streamed to
+    disk, never held in memory: a phone video is easily a gigabyte."""
+    ext = os.path.splitext(name)[1].lower()
+    if ext not in video.VIDEO_EXTENSIONS:
+        raise HTTPException(status_code=400, detail="Only MP4, MOV, M4V, MKV, WebM, AVI and 3GP videos can be attached.")
+    folder = assistants.videos_dir()
+    os.makedirs(folder, exist_ok=True)
+    file = f"v{uuid.uuid4().hex}{ext}"
+    part = os.path.join(folder, file + ".part")
+    size = 0
+    try:
+        with open(part, "wb") as out:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > MAX_VIDEO_BYTES:
+                    raise HTTPException(status_code=413, detail="That video is over 2 GB. Trim it and attach it again.")
+                out.write(chunk)
+        try:
+            info = await run_in_threadpool(video.probe, part)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=f"{name} {e}") from e
+        os.replace(part, os.path.join(folder, file))
+    finally:
+        if os.path.exists(part):
+            os.remove(part)
+    return {"file": file, "name": name, "bytes": size, "seconds": info["duration"]}
 
 
 @app.get("/images/{name}")
@@ -1333,6 +1558,7 @@ def rename_conversation(cid: str, body: RenameRequest):
 def delete_conversation(cid: str):
     storage.delete_conversation(cid)
     recent.forget_chat(assistants.active_id(), cid)
+    review.forget_chat(assistants.active_id(), cid)
     _drop_session(cid)
     return {"ok": True}
 
@@ -1391,9 +1617,9 @@ def _rerun_setup(req: RerunRequest, new_text: str | None) -> tuple[str, list[str
     if new_text is not None and text != user["content"]:
         # Only re-title when the title was generated from this message in the
         # first place: a title the user typed themselves stays theirs.
-        auto_title = " ".join(user["content"].split())[:60]
+        auto_title = storage.title_from(user["content"])
         if storage.first_message_id(cid) == user["id"] and storage.conversation_title(cid) == auto_title:
-            storage.rename_conversation(cid, " ".join(text.split())[:60] or "New chat")
+            storage.rename_conversation(cid, storage.title_from(text))
         storage.update_message(user["id"], content=text)
 
     memory = ShortTermMemory()
@@ -1423,8 +1649,9 @@ def _turn_error(cid: str, exc: Exception, model: str | None, aid: str) -> dict:
     except (ValueError, OSError, assistants.AssistantError, SettingsError):
         tier, base = None, None
     event = errors.event(exc, model=base, tier=tier)
-    if event["kind"] != "unknown":
-        print(f"[chat] {event['kind']}: {event.get('detail') or event['message']}")
+    print(f"[chat] {event['kind']}: {event.get('detail') or event['message']}")
+    if event["kind"] in ("unknown", "broken"):
+        traceback.print_exception(exc)
     if not _anonymous(cid):
         storage.add_message(cid, "error", event["message"], aid=aid)
     return event
@@ -1457,7 +1684,7 @@ class _Partial:
             self.text = ""
             self.tools.append({"kind": "permission", "id": event["id"], "name": event["name"],
                                "args": event["args"], "preview": event.get("preview"),
-                               "rule": event.get("rule"),
+                               "rule": event.get("rule"), "once": event.get("once", False),
                                "decision": None})
         elif kind == "permission_result":
             for t in self.tools:
@@ -1497,12 +1724,34 @@ def _save_stopped(cid: str, text: str, images: list[str], partial: _Partial,
         tools = partial.finished_tools()
         if not _anonymous(cid):
             storage.add_message(cid, "assistant", reply,
-                                {**partial.meta, "tools": tools, "stopped": True}, aid=aid)
+                                changes.stamp({**partial.meta, "tools": tools, "stopped": True}), aid=aid)
         if memory is not None:
             memory.add("assistant", reply, adapters=_route_adapters(partial.meta.get("route")))
         print(f"[chat] stopped, saved {len(reply)} characters and {len(tools)} tool calls")
     except Exception as e:
         print(f"[chat] couldn't save the stopped reply: {e}")
+
+
+def stop_turns() -> None:
+    """For quitting: every running turn ends now and saves what it wrote."""
+    with _sessions_lock:
+        running = list(_stops.values())
+    for stop, partial in running:
+        stop.set()
+        for pid in partial.waiting_permissions():
+            permissions.resolve(pid, "deny")
+    if running:
+        safety.cut()
+
+
+def turns_ended(within: float) -> bool:
+    deadline = time.monotonic() + within
+    while time.monotonic() < deadline:
+        with _sessions_lock:
+            if not _stops:
+                return True
+        time.sleep(0.05)
+    return False
 
 
 def _forget_turn(cid: str, claim: object, stop: threading.Event) -> None:
@@ -1581,8 +1830,10 @@ def _stream_turn_response(cid: str, text: str, memory: ShortTermMemory, model, e
                 if stop.is_set() and not finished:
                     break
         except Exception as e:
-            finished = True
-            yield _sse(_turn_error(cid, e, model, aid))
+            # Stopping cuts the model off, which is no failure to report.
+            if not stop.is_set():
+                finished = True
+                yield _sse(_turn_error(cid, e, model, aid))
         finally:
             # Reached by Stop, and also when the browser simply went away:
             # the generator is closed then, and lands here the same way.
@@ -1634,6 +1885,33 @@ def chat_edit(req: RerunRequest):
                                      aid, claim)
 
     return _claimed(cid, setup)
+
+
+@app.get("/feedback/details")
+def feedback_details():
+    """What someone may choose to add to their feedback, for them to read before anything is sent."""
+    return feedback_send.details(VERSION)
+
+
+@app.post("/feedback/send")
+def feedback_send_now(body: feedback_send.Feedback):
+    try:
+        feedback_send.send(body)
+    except feedback_send.NotSent as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    return {"ok": True}
+
+
+class WindowError(BaseModel):
+    message: str = Field(max_length=2000)
+    where: str = Field(default="", max_length=6000)
+
+
+@app.post("/window-error")
+def window_error(body: WindowError):
+    """The window's own errors, kept in the same log as the brain's."""
+    print(f"[window] {body.message}\n{body.where}".rstrip())
+    return {"ok": True}
 
 
 @app.post("/feedback")
@@ -1690,9 +1968,78 @@ def save_quiz_answers(mid: str, body: QuizAnswers):
     if len(body.answers) > len(questions) or any(
             a is not None and not 0 <= a < len(q["options"]) for a, q in zip(body.answers, questions)):
         raise HTTPException(status_code=400, detail="Those answers don't fit this quiz.")
-    saved = {**(message["meta"].get("quiz") or {}), str(body.index): body.answers}
+    quiz = message["meta"].get("quiz") or {}
+    before = quiz.get(str(body.index)) or []
+    saved = {**quiz, str(body.index): body.answers}
     storage.update_message(mid, meta_patch={"quiz": saved})
+    # The card sends every pick so far each time; only the new ones count.
+    wrong = [q for i, (a, q) in enumerate(zip(body.answers, questions))
+             if a is not None and a != q["answer"] and (i >= len(before) or before[i] is None)]
+    try:
+        review.missed(assistants.active_id(), message["conversation_id"], wrong,
+                      str((call.get("args") or {}).get("source") or "")[:120])
+    except (review.ReviewError, OSError) as e:
+        print(f"[review] couldn't keep the missed questions: {e}")
     return {"ok": True, "quiz": saved}
+
+
+class ReviewAnswer(BaseModel):
+    picked: int
+
+
+@app.get("/review")
+def get_review():
+    try:
+        return review.due(assistants.active_id())
+    except review.ReviewError as e:
+        raise HTTPException(status_code=500, detail=str(e)) from e
+
+
+@app.post("/review/{qid}")
+def answer_review(qid: str, body: ReviewAnswer):
+    try:
+        return review.answer(assistants.active_id(), qid, body.picked)
+    except review.ReviewError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@app.delete("/review/{qid}")
+def remove_review(qid: str):
+    try:
+        return {"ok": review.remove(assistants.active_id(), qid)}
+    except review.ReviewError as e:
+        raise HTTPException(status_code=500, detail=str(e)) from e
+
+
+def _changed_reply(mid: str) -> dict:
+    message = storage.get_message(mid)
+    if message is None:
+        raise HTTPException(status_code=404, detail="That reply isn't saved yet. Try again in a moment.")
+    return message
+
+
+@app.get("/messages/{mid}/changes")
+def reply_changes(mid: str):
+    """What a reply did to the workspace's files, compared with them now."""
+    try:
+        return changes.of(_changed_reply(mid))
+    except changes.ChangeError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+
+
+@app.post("/messages/{mid}/undo")
+def undo_changes(mid: str):
+    cid = _changed_reply(mid)["conversation_id"]
+    claim = _claim(cid)
+    try:
+        # Read again under the claim, so two clicks can't both undo it.
+        paths = changes.undo(_changed_reply(mid))
+        storage.update_message(mid, meta_patch={"undone": paths})
+    except (changes.ChangeError, OSError) as e:
+        raise HTTPException(status_code=409, detail=f"Couldn't undo that: {e}") from e
+    finally:
+        _release(cid, claim)
+    return {"undone": paths}
 
 
 @app.get("/feedback")
@@ -1727,7 +2074,7 @@ def chat(req: ChatRequest):
     claim = _claim(cid)
     try:
         text, images, memory = _validate(req)
-        _save_user_message(cid, text, images, aid)
+        _save_user_message(cid, text, images, aid, _check_videos(req))
         try:
             result = handle_turn(text, memory, req.model, req.effort, images, req.skill, aid)
         except Exception as e:
@@ -1751,7 +2098,7 @@ def chat_stream(req: ChatRequest):
                 raise HTTPException(status_code=400, detail="A saved chat can't become anonymous. Start an anonymous one.")
             memory.session["anonymous"] = True
             _anonymous_chats.add(cid)
-        _save_user_message(cid, text, images, aid)
+        _save_user_message(cid, text, images, aid, _check_videos(req))
         return _stream_turn_response(cid, text, memory, req.model, req.effort,
                                      images, req.skill, aid, claim, req.voice, req.plan_first, req.study)
 
@@ -1760,6 +2107,7 @@ def chat_stream(req: ChatRequest):
 
 class WarmRequest(BaseModel):
     model: str | None = None
+    conversation_id: str | None = None
 
 
 @app.post("/router/warm")
@@ -1769,11 +2117,12 @@ def warm_router(body: WarmRequest | None = None):
     the message they're writing is routed at warm speed. Returns at once; the
     prediction runs on a thread."""
     from router import laya_router
-    router = laya_router.warm_in_background() if get_settings()["router"] == "laya" else "not used"
-    return {"state": router, "model": _warm_model(body.model if body else None)}
+    router = laya_router.warm_in_background() if router_in_use() == "laya" else "not used"
+    return {"state": router, "model": _warm_model(body.model if body else None,
+                                                   body.conversation_id if body else None)}
 
 
-def _warm_model(picked: str | None) -> str:
+def _warm_model(picked: str | None, cid: str | None = None) -> str:
     """Loads the model the next message will use: the one picked in the
     composer, which is sent with the message, else the assistant's own. It
     used to load the assistant's always, so picking Default still loaded the
@@ -1785,7 +2134,10 @@ def _warm_model(picked: str | None) -> str:
         return "unknown"
     if cfg.get("kind") == "byok" or not cfg.get("base_model"):
         return "not used"
-    return providers.preload(cfg["base_model"])
+    with _sessions_lock:
+        memory = sessions.get(cid) if cid else None
+    start = chat_start(memory, cfg["base_model"]) if memory else None
+    return providers.preload(cfg["base_model"], start)
 
 
 @app.post("/chat/stop")
@@ -1891,7 +2243,171 @@ def clear_memory():
     long_term.clear()
     return {"ok": True}
 
+class PersonIn(BaseModel):
+    id: str | None = None
+    name: str
+    brief: str = ""
+    email: str = ""
+
+
+@app.get("/people")
+def list_people():
+    from tools import people
+    try:
+        return {"people": people.load(), "max": people.MAX_PEOPLE}
+    except people.PeopleError as e:
+        raise HTTPException(status_code=500, detail=str(e)) from e
+
+
+@app.post("/people")
+def save_person(body: PersonIn):
+    from tools import people
+    try:
+        return {"person": people.upsert(body.model_dump())}
+    except people.PeopleError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@app.delete("/people/{pid}")
+def delete_person(pid: str):
+    from tools import people
+    if not people.remove(pid):
+        raise HTTPException(status_code=404, detail="No one with that id is saved.")
+    return {"ok": True}
+
+
+class SelectionIn(BaseModel):
+    text: str
+
+
+@app.post("/selection")
+def keep_selection(body: SelectionIn):
+    try:
+        sid = selection.keep(body.text)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    return {"id": sid, "url": f"{selection.UI_URL}/?ask={sid}"}
+
+
+@app.get("/selection/service")
+def selection_service():
+    return {"supported": selection.supported(), "installed": selection.installed()}
+
+
+@app.put("/selection/service")
+def set_selection_service(on: bool = Body(..., embed=True)):
+    try:
+        warning = selection.install() if on else selection.uninstall()
+    except (selection.ServiceError, OSError) as e:
+        raise HTTPException(status_code=400, detail=f"Couldn't change the Mac's Services menu: {e}") from e
+    return {"supported": selection.supported(), "installed": selection.installed(), "warning": warning}
+
+
+@app.get("/selection/{sid}")
+def read_selection(sid: str):
+    entry = selection.get(sid)
+    if not entry:
+        raise HTTPException(status_code=404, detail="That selected text is gone. Select it and ask again.")
+    return entry
+
+
+class RoutineIn(BaseModel):
+    id: str | None = None
+    name: str
+    message: str = ""
+    newspaper: bool = False
+    time: str
+    days: list[int]
+    aid: str
+    enabled: bool = True
+    remind: bool = False
+    date: str = ""
+
+
+def _routine_turn(routine: dict) -> None:
+    """One run, in a new chat of the routine's own assistant. Always on a model
+    on this computer: nobody is there to see a conversation leave, or its cost."""
+    aid, cid = routine["aid"], uuid.uuid4().hex
+    if aid not in assistants.list_ids():
+        raise routines.RoutineError("its assistant doesn't exist any more")
+    profile = assistants.get_profile(aid)
+    model = profile["model"]
+    if load_tier_config(model).get("kind") == "byok":
+        model = TIER_ORDER[0]
+    storage.ensure_conversation(cid, routine["name"], aid)
+    if routine.get("remind"):
+        storage.add_message(cid, "assistant", f"Reminder: {routine['name']}", {"route": "reminders"}, aid=aid)
+        return
+    claim = _claim(cid)
+    try:
+        memory = ShortTermMemory()
+        memory.session["chat"] = cid
+        if routine["message"]:
+            _save_user_message(cid, routine["message"], [], aid)
+            try:
+                _save_reply(cid, handle_turn(routine["message"], memory, model, aid=aid), aid)
+            except Exception as e:
+                _turn_error(cid, e, model, aid)
+        if routine["newspaper"]:
+            from newspaper import paper
+            _, said = paper.start(cid, profile)
+            storage.add_message(cid, "assistant", said, {"route": "newspaper"}, aid=aid)
+    finally:
+        _release(cid, claim)
+
+
+@app.get("/routines")
+def list_routines():
+    try:
+        return {"routines": routines.public(), "max": routines.MAX_ROUTINES}
+    except routines.RoutineError as e:
+        raise HTTPException(status_code=500, detail=str(e)) from e
+
+
+@app.post("/routines")
+def save_routine(body: RoutineIn):
+    try:
+        return {"routine": routines.upsert(body.model_dump())}
+    except routines.RoutineError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@app.post("/routines/{rid}/run")
+def run_routine(rid: str):
+    found = next((r for r in routines.public() if r["id"] == rid), None)
+    if not found:
+        raise HTTPException(status_code=404, detail="That routine doesn't exist any more.")
+    if found["running"]:
+        raise HTTPException(status_code=409, detail="That routine is already running.")
+    threading.Thread(target=routines.run, args=(found, _routine_turn), daemon=True).start()
+    return {"started": True}
+
+
+@app.delete("/routines/{rid}")
+def delete_routine(rid: str):
+    try:
+        removed = routines.remove(rid)
+    except routines.RoutineError as e:
+        raise HTTPException(status_code=500, detail=str(e)) from e
+    if not removed:
+        raise HTTPException(status_code=404, detail="That routine doesn't exist any more.")
+    return {"ok": True}
+
+
 @app.get("/greetings")
 def get_greetings():
     from greetings import greetings
     return {"greetings": greetings()}
+
+
+class _Interface(StaticFiles):
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Content-Security-Policy"] = UI_POLICY
+        # An update replaces the page; only its hashed files may be kept.
+        response.headers["Cache-Control"] = "max-age=31536000, immutable" if path.startswith("assets") else "no-cache"
+        return response
+
+
+if UI_DIR:
+    app.mount("/", _Interface(directory=UI_DIR, html=True))

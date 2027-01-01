@@ -41,3 +41,20 @@ def test_a_range_comes_without_numbered_lines(workspace):
 def test_a_few_matches_come_with_the_lines_around_them(workspace):
     out = search_text("def total")
     assert out.splitlines()[:3] == ["app.py-2- ", "app.py:3: def total(xs):", "app.py-4-     return sum(xs)"]
+
+
+def test_search_inside_one_file(workspace):
+    (workspace / "a.txt").write_text("one\nfault E-47: hold reset\nthree\n")
+    (workspace / "b.txt").write_text("E-47 here too\n")
+    out = search_text("e-47", "a.txt")
+    assert "a.txt:2: fault E-47" in out and "b.txt" not in out
+    assert search_text("zebra", "a.txt") == "'zebra' isn't in a.txt."
+    assert search_text("one", "missing.txt") == "Error: 'missing.txt' does not exist."
+
+
+def test_search_never_reads_shadows_own_data(workspace, monkeypatch):
+    from tools import files
+    (workspace / "data").mkdir()
+    (workspace / "data" / "auth_token").write_text("secret-token")
+    monkeypatch.setattr(files, "DATA_DIR", str(workspace / "data"))
+    assert search_text("secret-token") == "No files contain 'secret-token'."

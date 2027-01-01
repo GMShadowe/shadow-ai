@@ -9,6 +9,9 @@ RULES = {
                "ram", "cpu", "disk", "system info", "my computer", "my mac"],
     "mail": ["email", "e-mail", "inbox", "unread", "my mail", "draft a", "reply to"],
     "calendar": ["calendar", "my schedule", "agenda", "meeting", "am i free", "appointment"],
+    "notes": ["note", "jot", "obsidian", "vault", "shopping list"],
+    "people": ["contact", "'s email is", "people i know"],
+    "reminders": ["remind", "every morning", "every day at"],
     "files": ["file", "folder", "directory", "rename", "move ", "organize", "read ",
               "find ", "where is", "contains"],
 }

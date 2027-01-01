@@ -8,12 +8,48 @@ import threading
 import time
 from datetime import datetime
 
+import cool
+import handoff
+import safety
 from assistants import get_profile
-from config import load_tier_config, EFFORT_STEPS, get_workspace, max_steps
+from config import load_tier_config, EFFORT_STEPS, get_workspace
+from hardware import chip, memory_on_the_box
 from settings import get_settings
 from memory import long_term
 from tools.state import UNTRUSTED_TOOLS, offline, tool_state
 from tools.shell import platform_note
+
+
+def this_computer() -> str:
+    hw = cool._machine()
+    card = (hw.get("gpu") or {}).get("name")
+    memory = memory_on_the_box(hw.get("ram_total_gb"))
+    return (f"{'a Mac' if platform.system() == 'Darwin' else 'a ' + platform.system() + ' computer'} with {chip()}"
+            + (f", {memory} GB of memory" if memory else "") + (f" and a {card} graphics card" if card else ""))
+
+
+def what_im_good_at(cfg: dict) -> list[str]:
+    if not cfg.get("good_at"):
+        return []
+    return [f"Your model is good at {cfg['good_at']}. It is not good at {cfg['weak_at']}: say so when it matters, offer one small "
+            "piece you can do well, and never promise the rest."]
+
+
+def _state_now() -> str:
+    """Only for messages about the computer: told on every one, a small model brings it up in greetings."""
+    import psutil
+    heat = ["", " It is a little warm.", " It is running hot.", " It is far too hot."][safety._heat_level()]
+    return f"This computer has {psutil.virtual_memory().available / 1e9:.0f} GB of memory free right now.{heat}"
+
+
+def models_here(tier: str) -> str:
+    said = []
+    for m in handoff.local_models():
+        note = ("you, now" if m["tier"] == tier else f"doesn't fit, needs {m['needs']}" if not m["fits"]
+                else "ready" if m["installed"] else "fits, not downloaded" if m["installed"] is False else "fits")
+        said.append(f"{m['label']} ({note})")
+    return "Models, weakest first: " + ", ".join(said) + ". The user switches in the model picker under the message box."
+
 
 STALE_KNOWLEDGE = (
     "What you know comes from training that ended long before today, so it is out of date. "
@@ -130,8 +166,13 @@ def identity(tier: str | None = None, profile: dict | None = None) -> str:
     return "\n".join([
         f"You are {profile['name']}, running the {cfg['label']} model ({cfg['base_model']}) "
         f"locally on this computer via Ollama.",
+        *([] if cfg.get("kind") == "byok" else [
+            "Because you run on it, this computer gets warm and its fans can get loud while you answer: that is normal, and "
+            "it cools down after. What the user tells you is kept on this computer and nobody else reads it; only what is "
+            "looked up on the web, or sent when they ask, goes out."]),
         STALE_KNOWLEDGE,
-        f"This machine runs {platform.system()} on {platform.machine()}. "
+        *([f"This machine runs {platform.system()}."] if cfg.get("kind") == "byok" else
+          [f"You run on the user's own computer: {this_computer()}.", *what_im_good_at(cfg), models_here(cfg["tier"])]),
         f"Your workspace folder is {get_workspace()} — you can only read, write and run things inside it.",
         "You can't see the user's screen, hear them, or access anything outside the workspace and the web tools.",
     ])
@@ -204,6 +245,8 @@ def turn_facts(effort: str | None = None, allowed: list[str] | None = None,
                 lines.append(LOOKING_IS_FREE)
         if "run_command" in allowed:
             lines.append(shell_facts())
+        if "system_info" in allowed:
+            lines.append(_state_now())
         # A plain-chat message gets no tools at all. Say so, or the model
         # either claims it ran something or argues with its own about_me.
         if not [t for t in on + list(ask or []) if t not in ("about_me", "search_memory")]:
@@ -218,9 +261,11 @@ def turn_facts(effort: str | None = None, allowed: list[str] | None = None,
     except Exception as e:
         print(f"[memory] couldn't count memories: {e}")
 
+    if "search_memory" in (allowed or []):
+        lines.append("Earlier chats with the user aren't lost: search_memory looks through them. Never say you can't see past chats.")
+
     if effort:
-        steps = max_steps(effort, shell="run_command" in (allowed or []))
-        lines.append(f"Effort is set to {effort}: you can take up to {steps} tool steps this turn.")
+        lines.append(f"Effort is set to {effort}. Take the tool steps the job needs, and answer once it is done.")
     return "\n".join(lines)
 
 
@@ -245,6 +290,9 @@ def detailed() -> str:
     out = [
         f"Name: {profile['name']}",
         f"Model: {cfg['label']} ({cfg['base_model']}), vision {'yes' if cfg.get('vision') else 'no'}",
+        f"Computer: {this_computer()}. {_state_now()}",
+        *what_im_good_at(cfg),
+        models_here(cfg["tier"]),
         f"Default effort: {profile['effort']}",
         f"Tone: {profile['tone']}, answer length: {profile['response_length']}",
         f"Router: {settings['router']}",

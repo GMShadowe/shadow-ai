@@ -187,19 +187,34 @@ def mail_read(id: str) -> str:
         account._close(box)
 
 
-def _recipients(to) -> list[str] | str:
+def _recipients(to, session=None) -> list[tuple[str, str]] | str:
+    """(who, header) for each recipient. A saved person's name is turned into
+    their address here, and who is then their name alone: the model is told
+    who the email went to, never the address."""
+    from tools import people
+
     if isinstance(to, str):
         items = re.split(r"[,;]", to)
     else:
         items = list(to or [])
     out = []
     for item in items:
-        name, addr = email.utils.parseaddr(str(item).strip())
+        text = str(item).strip()
+        if re.search(r"[\r\n]", text):
+            return f"Error: {text!r} isn't a valid email address."
+        name, addr = email.utils.parseaddr(text)
         if not addr:
             continue
-        if not account.ADDRESS_RE.match(addr) or re.search(r"[\r\n]", str(item)):
-            return f"Error: {str(item).strip()!r} isn't a valid email address."
-        out.append(email.utils.formataddr((name, addr)) if name else addr)
+        if "@" not in text:
+            found = people.address(text, session.get("aid") if isinstance(session, dict) else None)
+            if isinstance(found, str):
+                return found
+            out.append((found[0], email.utils.formataddr(found)))
+            continue
+        if not account.ADDRESS_RE.match(addr):
+            return f"Error: {text!r} isn't a valid email address."
+        header = email.utils.formataddr((name, addr)) if name else addr
+        out.append((header, header))
     if not out:
         return "Error: say who the email is to."
     if len(out) > MAX_RECIPIENTS:
@@ -207,10 +222,10 @@ def _recipients(to) -> list[str] | str:
     return out
 
 
-def _compose(data: dict, to: list[str], subject: str, body: str, reply_to: str, box=None) -> EmailMessage:
+def _compose(data: dict, to: list[tuple[str, str]], subject: str, body: str, reply_to: str, box=None) -> EmailMessage:
     message = EmailMessage()
     message["From"] = data["address"]
-    message["To"] = ", ".join(to)
+    message["To"] = ", ".join(header for _, header in to)
     subject = re.sub(r"[\r\n]+", " ", str(subject or "")).strip()
     message["Date"] = email.utils.formatdate(localtime=True)
     message["Message-ID"] = email.utils.make_msgid()
@@ -246,11 +261,11 @@ def _drafts_folder(box) -> str:
     return "Drafts"
 
 
-def mail_draft(to, subject: str = "", body: str = "", reply_to: str = "") -> str:
+def mail_draft(to, subject: str = "", body: str = "", reply_to: str = "", session=None) -> str:
     refused = _guard()
     if refused:
         return refused
-    people = _recipients(to)
+    people = _recipients(to, session)
     if isinstance(people, str):
         return people
     data = account.account()
@@ -265,18 +280,18 @@ def mail_draft(to, subject: str = "", body: str = "", reply_to: str = "") -> str
                                   message.as_bytes())
         if status != "OK":
             return f"Error: the mail server didn't save the draft: {said}"
-        return f"Saved a draft to {', '.join(people)}, subject \"{message['Subject']}\", in {folder}. It was not sent."
+        return f"Saved a draft to {', '.join(who for who, _ in people)}, subject \"{message['Subject']}\", in {folder}. It was not sent."
     except (imaplib.IMAP4.error, OSError) as e:
         return f"Error: the mail server failed while saving the draft: {e}"
     finally:
         account._close(box)
 
 
-def mail_send(to, subject: str = "", body: str = "", reply_to: str = "") -> str:
+def mail_send(to, subject: str = "", body: str = "", reply_to: str = "", session=None) -> str:
     refused = _guard()
     if refused:
         return refused
-    people = _recipients(to)
+    people = _recipients(to, session)
     if isinstance(people, str):
         return people
     if not str(body or "").strip():
@@ -300,18 +315,18 @@ def mail_send(to, subject: str = "", body: str = "", reply_to: str = "") -> str:
     finally:
         if box is not None:
             account._close(box)
-    return f"Sent to {', '.join(people)}, subject \"{message['Subject']}\"."
+    return f"Sent to {', '.join(who for who, _ in people)}, subject \"{message['Subject']}\"."
 
 
-def describe_send(to=None, subject: str = "", body: str = "", reply_to: str = "") -> str:
-    people = _recipients(to)
-    who = people if isinstance(people, str) else ", ".join(people)
+def describe_send(to=None, subject: str = "", body: str = "", reply_to: str = "", session=None) -> str:
+    people = _recipients(to, session)
+    who = people if isinstance(people, str) else ", ".join(header for _, header in people)
     text = re.sub(r"\s+", " ", str(body or "")).strip()
     return (f"Sends an email from your account to {who}, subject \"{subject or '(no subject)'}\". "
             f"It starts: \"{text[:160]}{'…' if len(text) > 160 else ''}\". Once sent it can't be taken back.")
 
 
-def describe_draft(to=None, subject: str = "", body: str = "", reply_to: str = "") -> str:
-    people = _recipients(to)
-    who = people if isinstance(people, str) else ", ".join(people)
+def describe_draft(to=None, subject: str = "", body: str = "", reply_to: str = "", session=None) -> str:
+    people = _recipients(to, session)
+    who = people if isinstance(people, str) else ", ".join(header for _, header in people)
     return f"Saves a draft to {who}, subject \"{subject or '(no subject)'}\", in your Drafts folder. Nothing is sent."

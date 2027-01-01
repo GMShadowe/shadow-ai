@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { CloseIcon, FileIcon, GlobeIcon, GlobeOffIcon, LinkIcon, OutboundIcon } from "@/components/icons";
 import IconButton from "@/components/ui/IconButton";
 import Lightbox from "@/components/ui/Lightbox";
-import { EFFORTS } from "@/features/composer/RunPicker";
+import { EFFORTS, thinking } from "@/features/composer/RunPicker";
 import { openWorkspaceFile } from "@/lib/api";
 import type { Message, ModelInfo } from "@/types";
 import ChatNotes from "./ChatNotes";
@@ -102,15 +102,14 @@ export default function Inspector({ chatId, anonymous = false, messages, model, 
 
           <div className="mt-3.5 flex items-baseline justify-between">
             <span className="text-[13px] text-ink">{current.label} effort</span>
-            <span className="font-mono text-[11px] tabular-nums text-ink-faint">up to {current.steps} steps</span>
+            <span className="text-[12px] text-ink-faint">{thinking(current)}</span>
           </div>
-          {/* Each bar is as tall as that level's step budget. */}
           <div className="mt-2 flex h-8 items-end gap-1" aria-hidden="true">
             {EFFORTS.map((e, i) => (
               <span
                 key={e.id}
-                className={`flex-1 rounded-[3px] transition-colors duration-200 ${i === effortIndex ? "bg-signal" : i < effortIndex ? "bg-signal/35" : "bg-ink/10"}`}
-                style={{ height: `${25 + (e.steps / 32) * 75}%` }}
+                className={`flex-1 rounded-xs transition-colors duration-200 ${i === effortIndex ? "bg-signal" : i < effortIndex ? "bg-signal/35" : "bg-ink/10"}`}
+                style={{ height: `${25 + (i / (EFFORTS.length - 1)) * 75}%` }}
               />
             ))}
           </div>
@@ -143,7 +142,6 @@ export default function Inspector({ chatId, anonymous = false, messages, model, 
               <span className="rounded-md bg-signal/10 px-1.5 py-0.5 font-mono text-[11.5px] text-signal">{last.route}</span>
               <span className="text-ink-muted">
                 {lastSteps.length} {lastSteps.length === 1 ? "step" : "steps"}
-                {last.effort && ` of ${EFFORTS.find((e) => e.id === last.effort)?.steps ?? "?"}`}
               </span>
             </div>
             {confidence !== null && (

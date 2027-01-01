@@ -6,6 +6,7 @@ import {
   ComposeIcon,
   DotsIcon,
   DownloadIcon,
+  FeedbackIcon,
   GearIcon,
   LogoMark,
   MicIcon,
@@ -52,7 +53,7 @@ function NavRow({
       onClick={onClick}
       aria-label={label}
       aria-current={active ? "page" : undefined}
-      className={`group flex h-9 w-full items-center overflow-hidden rounded-[10px] text-left text-[14px] text-ink transition-[background-color] duration-100 focus-visible:outline-offset-[-2px] ${
+      className={`group flex h-9 w-full items-center overflow-hidden rounded-control text-left text-[14px] text-ink transition-[background-color] duration-100 focus-visible:outline-offset-[-2px] ${
         active ? "bg-ink/[0.1]" : "hover:bg-ink/[0.06]"
       }`}
     >
@@ -306,6 +307,7 @@ interface SidebarProps {
   onSearch: () => void;
   onVoice: () => void;
   onAssistants: () => void;
+  onFeedback: () => void;
   onSettings: (section?: string) => void;
   onSelect: (id: string) => void;
   onRename: (id: string, title: string) => void;
@@ -334,6 +336,7 @@ export default function Sidebar({
   onSearch,
   onVoice,
   onAssistants,
+  onFeedback,
   onSettings,
   onSelect,
   onRename,
@@ -425,7 +428,7 @@ export default function Sidebar({
         onBlur={(e) => {
           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) schedule(false);
         }}
-        className="sidebar absolute inset-y-0 left-0 flex flex-col bg-sidebar"
+        className="app-sidebar sidebar absolute inset-y-0 left-0 flex flex-col bg-sidebar"
       >
         <div className="flex h-[52px] shrink-0 items-center px-2">
           {/* The logo goes home: "/", a fresh chat. */}
@@ -437,10 +440,10 @@ export default function Sidebar({
               done(onHome)();
             }}
             aria-label={`${assistantName}, home`}
-            className="group flex h-9 min-w-10 items-center overflow-hidden rounded-[10px] pr-1.5 text-[17px] font-semibold text-ink transition-colors duration-100 hover:bg-ink/[0.06]"
+            className="group flex h-9 min-w-10 items-center overflow-hidden rounded-control pr-1.5 text-[17px] font-semibold text-ink transition-colors duration-100 hover:bg-ink/[0.06]"
           >
             <span className="grid h-9 w-10 shrink-0 place-items-center">
-              <LogoMark width={21} height={21} className="transition-transform duration-300 ease-smooth group-hover:rotate-[20deg]" />
+              <LogoMark width={21} height={21} className="home-mark transition-transform duration-300 ease-smooth group-hover:rotate-[20deg]" />
             </span>
             <span className={`sidebar-label truncate ${expanded ? "" : "is-hidden"}`}>{assistantName}</span>
           </a>
@@ -503,6 +506,10 @@ export default function Sidebar({
               </section>
             ))
           )}
+        </div>
+
+        <div className="shrink-0 px-2 pt-1">
+          <NavRow icon={FeedbackIcon} label="Send feedback" onClick={done(onFeedback)} expanded={expanded} />
         </div>
 
         {/* Who is answering, and on what: the profile row opens the profile menu. */}

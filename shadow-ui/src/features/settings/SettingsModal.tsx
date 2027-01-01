@@ -1,9 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import type { Json } from "@/lib/api/client";
 import type { AccentId, Appearance, ThemeId } from "@/theme/appearance";
 import { THEMES, ACCENTS, DEFAULT_APPEARANCE } from "@/theme/appearance";
 import ConnectorsSection from "./ConnectorsSection";
+import PeopleSection from "./PeopleSection";
+import RoutinesSection from "./RoutinesSection";
+import AnywhereSection from "./AnywhereSection";
 import MemorySection from "./MemorySection";
+import EndpointForm from "./EndpointForm";
 import {
   AboutIcon,
   AppearanceIcon,
@@ -12,17 +16,20 @@ import {
   DataIcon,
   DownloadIcon,
   GeneralIcon,
-  MailIcon,
+  HistoryIcon,
   MemoryIcon,
+  PeopleIcon,
   OutboundIcon,
   PersonalityIcon,
+  PlugIcon,
   PrivacyIcon,
   SearchIcon,
   SkillsIcon,
+  SparkIcon,
   ToolsIcon,
   TrashIcon,
 } from "@/components/icons";
-import { Row, GroupTitle, Note, Segmented, TriState, SmallButton, Toggle, SavedInput, Pill, Bytes } from "./controls";
+import { Row, GroupTitle, Note, Segmented, TriState, SmallButton, Toggle, SavedInput, Pill, Bytes, useDone } from "./controls";
 import { useExit } from "@/hooks/useExit";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { formatBytes } from "./format";
@@ -45,33 +52,37 @@ import {
   patchCustomModel,
   testCustomModel,
 } from "@/lib/api";
+import { confirmed } from "@/lib/confirm";
 
 /* The brain's settings payload is passed through and read field by field,
    so it is deliberately loose here. */
-type Save = (patch: Record<string, unknown>) => Promise<void>;
+type Save = (patch: Record<string, unknown>) => Promise<unknown>;
 interface SectionProps {
   data: Json;
   save: Save;
 }
 
 const SECTIONS = [
-  { id: "general", label: "General", icon: GeneralIcon, hint: "Name, model, effort and where Shadow is allowed to work." },
-  { id: "personality", label: "Personality", icon: PersonalityIcon, hint: "How Shadow sounds, and what it knows about you." },
-  { id: "memory", label: "Memory", icon: MemoryIcon, hint: "What Shadow keeps in mind between chats." },
-  { id: "tools", label: "Tools", icon: ToolsIcon, hint: "What Shadow is allowed to do on this computer." },
-  { id: "skills", label: "Skills", icon: SkillsIcon, hint: "Instructions you can invoke with a slash command." },
-  { id: "connectors", label: "Connectors", icon: MailIcon, hint: "Your mail and calendars, read from this computer." },
-  { id: "privacy", label: "Privacy", icon: PrivacyIcon, hint: "Everything that can leave this computer, in one list." },
-  { id: "appearance", label: "Appearance", icon: AppearanceIcon, hint: "Theme, accent, shape and text size." },
-  { id: "brain", label: "Models & brain", icon: BrainIcon, hint: "Router, model sizes and what your computer can run." },
-  { id: "data", label: "Data", icon: DataIcon, hint: "Everything stored here, and how to delete it." },
-  { id: "about", label: "About", icon: AboutIcon, hint: "Version, what's running right now, shortcuts." },
+  { id: "general", group: "Your assistant", label: "General", icon: GeneralIcon, hint: "Name, model, effort and where Shadow is allowed to work." },
+  { id: "personality", nudge: "nudge-tilt", group: "Your assistant", label: "Personality", icon: PersonalityIcon, hint: "How Shadow sounds, and what it knows about you." },
+  { id: "memory", nudge: "nudge-dip", group: "Your assistant", label: "Memory", icon: MemoryIcon, hint: "What Shadow keeps in mind between chats." },
+  { id: "people", group: "Your assistant", label: "People", icon: PeopleIcon, hint: "The people you know, and how to email them." },
+  { id: "tools", nudge: "nudge-wrench", group: "What it can do", label: "Tools", icon: ToolsIcon, hint: "What Shadow is allowed to do on this computer." },
+  { id: "skills", group: "What it can do", label: "Skills", icon: SkillsIcon, hint: "Instructions you can invoke with a slash command." },
+  { id: "connectors", nudge: "nudge-push", group: "What it can do", label: "Connectors", icon: PlugIcon, hint: "Your mail and calendars, read from this computer." },
+  { id: "routines", group: "What it can do", label: "Routines and reminders", icon: HistoryIcon, hint: "Things Shadow does on its own at a set time." },
+  { id: "anywhere", group: "What it can do", label: "Ask anywhere", icon: SparkIcon, hint: "Select text in any app and ask Shadow about it." },
+  { id: "brain", group: "This computer", label: "Models & brain", icon: BrainIcon, hint: "Router, model sizes and what your computer can run." },
+  { id: "appearance", group: "This computer", label: "Appearance", icon: AppearanceIcon, hint: "Theme, accent, shape and text size." },
+  { id: "privacy", group: "This computer", label: "Privacy", icon: PrivacyIcon, hint: "Everything that can leave this computer, in one list." },
+  { id: "data", nudge: "nudge-settle", group: "This computer", label: "Data", icon: DataIcon, hint: "Everything stored here, and how to delete it." },
+  { id: "about", group: "Shadow", label: "About", icon: AboutIcon, hint: "Version, what's running right now, shortcuts." },
 ];
 
 const EFFORTS = [
-  { id: "low", label: "Low", hint: "Up to 3 steps. Fastest." },
-  { id: "medium", label: "Medium", hint: "Up to 6 steps." },
-  { id: "high", label: "High", hint: "Up to 12 steps. Most thorough." },
+  { id: "low", label: "Low", hint: "Answers directly. Fastest." },
+  { id: "medium", label: "Medium", hint: "Answers directly, and does longer jobs." },
+  { id: "high", label: "High", hint: "Thinks before each step. Slower, more careful." },
 ];
 const TONES = [
   { id: "friendly", label: "Friendly" },
@@ -85,7 +96,7 @@ const LENGTHS = [
   { id: "detailed", label: "Detailed" },
 ];
 const ROUTERS = [
-  { id: "laya", label: "Laya", hint: "Smarter routing. Uses about 800MB more memory." },
+  { id: "laya", label: "Laya", hint: "Smarter routing. Uses 0.8 to 1.6 GB more memory." },
   { id: "keywords", label: "Keywords", hint: "Lighter and instant, but easily confused." },
 ];
 const TEXT_SIZES = [
@@ -127,7 +138,7 @@ function GeneralSection({ data, save }: SectionProps) {
       <Row label="Default model" description="What new chats start with. You can still switch for any message.">
         <Segmented options={models} value={s.model} onChange={(id) => save({ model: id })} />
       </Row>
-      <Row label="Default effort" description="Higher effort lets Shadow take more steps. Slower, never costs anything.">
+      <Row label="Default effort" description="From High up, Shadow thinks before it answers. Slower, and free on the models that run here.">
         <Segmented options={EFFORTS} value={s.effort} onChange={(id) => save({ effort: id })} />
       </Row>
       <Row label="Workspace folder" description="Shadow can only read, write and run things inside this folder." stacked>
@@ -140,6 +151,7 @@ function GeneralSection({ data, save }: SectionProps) {
 function PersonalitySection({ data, save }: SectionProps) {
   const s = data.profile;
   const [instructions, setInstructions] = useState(s.custom_instructions);
+  const [saved, flashSaved] = useDone();
   useEffect(() => setInstructions(s.custom_instructions), [s.custom_instructions]);
 
   return (
@@ -174,8 +186,9 @@ function PersonalitySection({ data, save }: SectionProps) {
             {instructions.length}/1000 · Shadow always stays honest, whatever you write here.
           </span>
           <SmallButton
-            onClick={() => save({ custom_instructions: instructions })}
+            onClick={async () => (await save({ custom_instructions: instructions })) && flashSaved()}
             disabled={instructions === s.custom_instructions}
+            done={saved}
           >
             Save
           </SmallButton>
@@ -217,7 +230,7 @@ function ToolsSection({ data, save }: SectionProps) {
             type="button"
             onClick={() => setQuery("")}
             aria-label="Clear search"
-            className="shrink-0 rounded p-0.5 text-ink-muted transition-colors hover:text-ink"
+            className="shrink-0 rounded-xs p-0.5 text-ink-muted transition-colors hover:text-ink"
           >
             <CloseIcon width={12} height={12} />
           </button>
@@ -738,7 +751,7 @@ function DataSection({
   const [busy, setBusy] = useState<Json>(null);
 
   async function run(id: string, confirmText: string, action: () => Promise<unknown>, done: string) {
-    if (!window.confirm(confirmText)) return;
+    if (!(await confirmed(confirmText))) return;
     setBusy(id);
     try {
       await action();
@@ -1057,7 +1070,6 @@ function OwnModels({ data, onChanged }: { data: Json; onChanged: () => void }) {
   const [busy, setBusy] = useState<Json>(null);
   const [adding, setAdding] = useState<Json>(null); // "byom" | "byok" | null
   const [pick, setPick] = useState("");
-  const [key, setKey] = useState({ label: "", base_url: "", model: "", key: "", vision: false });
 
   useEffect(() => {
     if (adding !== "byom" || installed !== null) return;
@@ -1094,12 +1106,10 @@ function OwnModels({ data, onChanged }: { data: Json; onChanged: () => void }) {
       setPick("");
     });
 
-  const addEndpoint = () =>
+  const endpointAdded = (r: Json) =>
     run("add", async () => {
-      const r = await addCustomModel({ kind: "byok", ...key });
       await refresh(r);
       setAdding(null);
-      setKey({ label: "", base_url: "", model: "", key: "", vision: false });
       const test = await testCustomModel(r.model.id);
       setResult({ id: r.model.id, ...test });
     });
@@ -1136,7 +1146,7 @@ function OwnModels({ data, onChanged }: { data: Json; onChanged: () => void }) {
                   danger
                   onClick={() =>
                     run(`del-${m.id}`, async () => {
-                      if (!window.confirm(`Remove ${m.label}?`)) return;
+                      if (!(await confirmed(`Remove ${m.label}?`))) return;
                       await refresh(await deleteCustomModel(m.id));
                     })
                   }
@@ -1226,75 +1236,7 @@ function OwnModels({ data, onChanged }: { data: Json; onChanged: () => void }) {
         </div>
       )}
 
-      {adding === "byok" && (
-        <div className="animate-rise mt-3 rounded-lg border border-danger/40 bg-danger/5 p-3">
-          <div className="flex items-start gap-2.5">
-            <OutboundIcon width={15} height={15} className="mt-0.5 shrink-0 text-danger" />
-            <div className="text-xs leading-relaxed text-ink">
-              <strong className="font-medium text-danger">This sends your conversation off this computer, and bills you for it.</strong>{" "}
-              Everything in a turn goes to the endpoint you name: your messages, files Shadow read, tool
-              results, and any images you attach. The provider decides what it keeps. Shadow's other models all
-              run here; this one doesn't. Your key is stored in Shadow's data folder, readable only by you, and
-              is sent to that endpoint and nowhere else.
-              <div className="mt-2">
-                The cost is yours. One message is not one call: Shadow works in steps, and at high
-                effort a single turn can be dozens of calls, each one sending the whole conversation
-                so far. Shadow counts the tokens the provider reports and can cap them, but it
-                cannot know your rates, so it never shows a price.
-              </div>
-            </div>
-          </div>
-
-          <div className="mt-3 space-y-2">
-            {[
-              ["base_url", "Base URL", "https://api.openai.com/v1"],
-              ["model", "Model name", "gpt-4o-mini"],
-              ["label", "Name it (optional)", "Work GPT"],
-            ].map(([field, label, placeholder]) => (
-              <label key={field} className="block">
-                <span className="text-[11px] text-ink-muted">{label}</span>
-                <input
-                  value={String(key[field as keyof typeof key])}
-                  onChange={(e) => setKey({ ...key, [field]: e.target.value })}
-                  placeholder={placeholder}
-                  className="mt-0.5 w-full rounded-md border border-line bg-panel-alt px-2.5 py-1.5 font-mono text-[13px] text-ink placeholder:text-ink-muted focus:border-signal focus:outline-none"
-                />
-              </label>
-            ))}
-            <label className="block">
-              <span className="text-[11px] text-ink-muted">API key</span>
-              <input
-                type="password"
-                value={key.key}
-                onChange={(e) => setKey({ ...key, key: e.target.value })}
-                placeholder="sk-…"
-                autoComplete="off"
-                className="mt-0.5 w-full rounded-md border border-line bg-panel-alt px-2.5 py-1.5 font-mono text-[13px] text-ink placeholder:text-ink-muted focus:border-signal focus:outline-none"
-              />
-            </label>
-            <label className="flex items-center justify-between gap-3 pt-1">
-              <span className="text-xs text-ink-muted">
-                This model can see images. Leave off if you're not sure — attachments will be refused rather
-                than silently dropped.
-              </span>
-              <Toggle checked={key.vision} onChange={(v) => setKey({ ...key, vision: v })} />
-            </label>
-          </div>
-
-          <div className="mt-3 flex items-center justify-between gap-2">
-            <span className="text-[11px] text-ink-muted">Shadow tests it as soon as you add it.</span>
-            <div className="flex gap-2">
-              <SmallButton onClick={() => setAdding(null)}>Cancel</SmallButton>
-              <SmallButton
-                onClick={addEndpoint}
-                disabled={!key.base_url || !key.model || !key.key || busy === "add"}
-              >
-                {busy === "add" ? "Adding" : "Add and test"}
-              </SmallButton>
-            </div>
-          </div>
-        </div>
-      )}
+      {adding === "byok" && <EndpointForm onAdded={endpointAdded} onCancel={() => setAdding(null)} />}
     </div>
   );
 }
@@ -1315,10 +1257,10 @@ function BrainSection({ data, save, onChanged }: SectionProps & { onChanged: () 
       <GroupTitle>Models</GroupTitle>
       <div className="divide-y divide-line">
         {data.models.map((m: Json) => (
-          <Row key={m.id} label={m.label} description={m.reason ?? m.description}>
+          <Row key={m.id} label={m.label} description={m.reason ?? [m.description, m.expect].filter(Boolean).join(" ")}>
             <div className="flex items-center gap-2.5">
               <span className="font-mono text-[11px] text-ink-muted">{m.model}</span>
-              <Pill tone={m.available ? "live" : "quiet"}>{m.available ? "ready" : "missing"}</Pill>
+              <Pill tone={m.available ? "live" : "quiet"}>{m.available ? "ready" : m.fits === false ? "too big" : "missing"}</Pill>
             </div>
           </Row>
         ))}
@@ -1329,7 +1271,7 @@ function BrainSection({ data, save, onChanged }: SectionProps & { onChanged: () 
       <GroupTitle>Your computer</GroupTitle>
       <div className="pb-1">
         <Spec label="System" value={hw.os} />
-        <Spec label="Chip" value={hw.machine} />
+        <Spec label="Chip" value={hw.chip ?? hw.machine} />
         <Spec label="CPU cores" value={hw.cpu_cores} />
         <Spec label="Memory" value={hw.ram_total_gb && `${hw.ram_total_gb} GB (${hw.ram_free_gb} GB free now)`} />
         {hw.gpu && <Spec label="Graphics card" value={`${hw.gpu.name}, ${hw.gpu.vram_gb} GB`} />}
@@ -1340,9 +1282,7 @@ function BrainSection({ data, save, onChanged }: SectionProps & { onChanged: () 
           <Row
             label="Cool mode"
             description={
-              (data.cool.frees_cpu
-                ? "Does less at once and leaves some of the processor free, so it runs quieter and cooler. "
-                : "Does less at once, so it runs quieter and cooler. ") +
+              "Does less at once, so it runs quieter and cooler. " +
               "Answers take a little longer." +
               (data.cool.default ? " On by default on this computer." : "")
             }
@@ -1360,7 +1300,7 @@ function BrainSection({ data, save, onChanged }: SectionProps & { onChanged: () 
             label={`Recommended: ${recommended.label}`}
             description={
               recommended.available
-                ? "Based on your memory and graphics card. If your computer runs warm or slow, try one level lower."
+                ? "Based on your chip, graphics card, memory and free disk space. If your computer runs warm or slow, try one level lower."
                 : recommended.reason
             }
           >
@@ -1446,7 +1386,23 @@ export default function SettingsModal({ open, initialSection, onClose, onSaved, 
   const [report, setReport] = useState<Json>(null);
   const [reportError, setReportError] = useState<Json>(null);
   const navRef = useRef<HTMLElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+  // A page reached with the arrow keys appears at once; a click animates it.
+  const [byKey, setByKey] = useState(false);
+  const [marker, setMarker] = useState<{ y: number; moved: boolean } | null>(null);
+  const [lastNotice, setLastNotice] = useState("");
+  if (notice && notice !== lastNotice) setLastNotice(notice);
+  const noticeShown = useExit(!error && !!notice);
+
+  useLayoutEffect(() => {
+    const row = listRef.current?.querySelector<HTMLElement>(`[data-section="${section}"]`);
+    if (!row) {
+      setMarker(null);
+      return;
+    }
+    setMarker((m) => ({ y: row.offsetTop + row.offsetHeight / 2 - 8, moved: !!m }));
+  }, [section, shell.mounted]);
   useFocusTrap(dialogRef, shell.mounted && !shell.leaving);
 
   useEffect(() => {
@@ -1523,6 +1479,7 @@ export default function SettingsModal({ open, initialSection, onClose, onSaved, 
     e.preventDefault();
     const i = SECTIONS.findIndex((s) => s.id === section);
     const next = SECTIONS[(i + (e.key === "ArrowDown" ? 1 : SECTIONS.length - 1)) % SECTIONS.length];
+    setByKey(true);
     setSection(next.id);
     navRef.current?.querySelector<HTMLElement>(`[data-section="${next.id}"]`)?.focus();
   }
@@ -1545,12 +1502,24 @@ export default function SettingsModal({ open, initialSection, onClose, onSaved, 
         return <PersonalitySection data={data} save={save} />;
       case "memory":
         return <MemorySection data={data} save={save} />;
+      case "people":
+        return <PeopleSection />;
+      case "routines":
+        return <RoutinesSection />;
+      case "anywhere":
+        return <AnywhereSection />;
       case "tools":
         return <ToolsSection data={data} save={save} />;
       case "skills":
         return <SkillsSection offline={!!data?.settings?.offline} />;
       case "connectors":
-        return <ConnectorsSection offline={!!data?.settings?.offline} />;
+        return (
+          <ConnectorsSection
+            offline={!!data?.settings?.offline}
+            notesFolder={data?.profile?.notes_folder ?? ""}
+            saveSettings={save}
+          />
+        );
       case "privacy":
         return (
           <PrivacySection
@@ -1604,35 +1573,47 @@ export default function SettingsModal({ open, initialSection, onClose, onSaved, 
           ref={navRef}
           onKeyDown={onNavKey}
           aria-label="Settings sections"
-          className="flex w-56 shrink-0 flex-col border-r border-line bg-bg/40 p-3"
+          className="set-nav flex w-56 shrink-0 flex-col border-r border-line bg-bg/40 p-3"
         >
-          <div className="px-2.5 pb-4 pt-2 text-sm font-semibold tracking-[-0.01em] text-ink">Settings</div>
-          <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
-            {SECTIONS.map((s) => {
+          <div className="px-2.5 pb-3 pt-2 text-sm font-semibold tracking-[-0.01em] text-ink">Settings</div>
+          <div ref={listRef} className="relative flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
+            {marker && (
+              <span
+                aria-hidden="true"
+                className={`absolute left-0 top-0 z-10 h-4 w-0.5 rounded-full bg-phosphor ${marker.moved ? "transition-[translate] duration-200 ease-smooth" : "tick-in"}`}
+                style={{ translate: `0 ${marker.y}px` }}
+              />
+            )}
+            {SECTIONS.map((s, i) => {
               const active = section === s.id;
               const Icon = s.icon;
+              const opensGroup = s.group !== SECTIONS[i - 1]?.group;
               return (
-                <button
-                  key={s.id}
-                  type="button"
-                  data-section={s.id}
-                  data-autofocus={active ? "" : undefined}
-                  aria-current={active ? "page" : undefined}
-                  onClick={() => setSection(s.id)}
-                  className={`relative flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition-[background-color,color,transform] duration-150 ease-smooth focus-visible:outline-offset-[-2px] enabled:active:scale-[0.99] ${
-                    active ? "bg-panel-alt text-ink" : "text-ink/70 hover:bg-panel-alt/60 hover:text-ink"
-                  }`}
-                >
-                  {active && (
-                    <span className="absolute left-0 top-1/2 h-4 w-0.5 -translate-y-1/2 rounded-full bg-phosphor" />
+                <div key={s.id} className="contents">
+                  {opensGroup && (
+                    <div className={`px-2.5 pb-1 text-[12px] text-ink-faint ${i ? "pt-3" : ""}`}>{s.group}</div>
                   )}
-                  <Icon
-                    width={15}
-                    height={15}
-                    className={`shrink-0 transition-colors duration-150 ${active ? "text-phosphor" : "text-ink-muted"}`}
-                  />
-                  <span className="truncate">{s.label}</span>
-                </button>
+                  <button
+                    type="button"
+                    data-section={s.id}
+                    data-autofocus={active ? "" : undefined}
+                    aria-current={active ? "page" : undefined}
+                    onClick={() => {
+                      setByKey(false);
+                      setSection(s.id);
+                    }}
+                    className={`relative flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm transition-[background-color,color] duration-150 ease-smooth focus-visible:outline-offset-[-2px] active:bg-ink/[0.11] ${
+                      active ? "bg-panel-alt text-ink" : "text-ink/70 hover:bg-panel-alt/60 hover:text-ink"
+                    }`}
+                  >
+                    <Icon
+                      width={15}
+                      height={15}
+                      className={`shrink-0 transition-colors duration-150 ${s.nudge ?? ""} ${active ? "text-phosphor" : "text-ink-muted"}`}
+                    />
+                    <span className="truncate">{s.label}</span>
+                  </button>
+                </div>
               );
             })}
           </div>
@@ -1644,13 +1625,15 @@ export default function SettingsModal({ open, initialSection, onClose, onSaved, 
 
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="flex shrink-0 items-center gap-4 border-b border-line px-7 py-4">
-            <div className="min-w-0 flex-1">
+            <div key={section} className={`min-w-0 flex-1 ${byKey ? "" : "animate-rise"}`}>
               <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">{current?.label}</h2>
               <p className="mt-0.5 truncate text-[12px] text-ink-muted">{current?.hint}</p>
             </div>
             <span className="min-w-0 truncate text-xs">
               {error && <span className="text-danger">{error}</span>}
-              {!error && notice && <span className="text-phosphor">{notice}</span>}
+              {!error && noticeShown.mounted && (
+                <span className={`inline-block text-phosphor ${noticeShown.leaving ? "animate-rise-out" : "animate-rise"}`}>{lastNotice}</span>
+              )}
             </span>
             <button
               type="button"
@@ -1661,7 +1644,7 @@ export default function SettingsModal({ open, initialSection, onClose, onSaved, 
               <CloseIcon width={15} height={15} />
             </button>
           </header>
-          <div key={section} className="animate-fade min-h-0 flex-1 overflow-y-auto overscroll-contain px-7 py-5">
+          <div key={section} className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-7 py-5 ${byKey ? "" : "rows-in animate-fade"}`}>
             {renderSection()}
           </div>
         </div>

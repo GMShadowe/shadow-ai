@@ -11,7 +11,7 @@ def test_memory_search_runs_while_the_message_is_routed(monkeypatch):
     searching = threading.Event()
     overlapped = []
 
-    def search(q, k=5, aid=None):
+    def search(q, k=5, aid=None, least=0):
         searching.set()
         return ["Likes filter coffee"]
 

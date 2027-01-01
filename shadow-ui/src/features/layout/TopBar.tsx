@@ -148,7 +148,7 @@ export default function TopBar({
               (spend.turn ? ` This turn: ${spend.turn.toLocaleString()}.` : "") +
               " Counted from what the provider reports. Caps are in Settings → Models & brain."
             }
-            className="animate-fade mr-1 rounded-full border border-line px-2.5 py-1 font-mono text-[11px] tabular-nums text-ink-muted"
+            className="animate-fade mr-1 rounded-pill border border-line px-2.5 py-1 font-mono text-[11px] tabular-nums text-ink-muted"
           >
             {turn ? `${turn} this turn · ` : ""}
             {today} today
@@ -157,7 +157,7 @@ export default function TopBar({
         {sending && model && (
           <span
             title={`This conversation is being sent to ${model.host || "your endpoint"} as ${model.model}. Messages, files Shadow reads, tool results and images all leave this computer, and the provider bills you for them.`}
-            className="animate-fade mr-1 flex items-center gap-1.5 rounded-full border border-danger/40 bg-danger/10 px-2.5 py-1 text-[12px] text-danger"
+            className="animate-fade mr-1 flex items-center gap-1.5 rounded-pill border border-danger/40 bg-danger/10 px-2.5 py-1 text-[12px] text-danger"
           >
             <OutboundIcon width={12} height={12} />
             Leaving this computer · {model.host || model.label}
@@ -166,7 +166,7 @@ export default function TopBar({
         {anonymous && (
           <span
             title="Nothing in this chat is saved. Shadow can't see your memories in it and remembers nothing from it. It's gone when you open another chat."
-            className="animate-fade mr-1 flex items-center gap-1.5 rounded-full border border-ink/25 bg-ink/[0.06] px-2.5 py-1 text-[12px] text-ink"
+            className="animate-fade mr-1 flex items-center gap-1.5 rounded-pill border border-ink/25 bg-ink/[0.06] px-2.5 py-1 text-[12px] text-ink"
           >
             <IncognitoIcon width={12} height={12} />
             Anonymous · not saved
@@ -177,10 +177,12 @@ export default function TopBar({
             role="status"
             title={
               authFailed
-                ? "The brain is running but rejected this request. Restart the UI dev server so it reads the current access token."
-                : "Nothing is answering on 127.0.0.1:8765. Start the brain with: uvicorn server:app --host 127.0.0.1 --port 8765"
+                ? "The brain is running but rejected this request. Quit Shadow and open it again."
+                : import.meta.env.DEV
+                  ? "Nothing is answering on 127.0.0.1:8765. Start the brain with: uvicorn server:app --host 127.0.0.1 --port 8765"
+                  : "Shadow's brain has stopped. It starts again by itself in a few seconds. If it doesn't, quit Shadow and open it again."
             }
-            className="animate-fade mr-1 rounded-full border border-danger/40 bg-danger/10 px-2.5 py-1 text-[12px] text-danger"
+            className="animate-fade mr-1 rounded-pill border border-danger/40 bg-danger/10 px-2.5 py-1 text-[12px] text-danger"
           >
             {authFailed ? "Brain refused us" : "Brain offline"}
           </span>

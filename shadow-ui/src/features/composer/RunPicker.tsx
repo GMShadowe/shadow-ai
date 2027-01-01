@@ -6,12 +6,14 @@ import { useDismiss } from "@/hooks/useDismiss";
 import { useExit } from "@/hooks/useExit";
 import type { ModelInfo } from "@/types";
 
-export const EFFORTS: readonly (Option<string> & { steps: number; mood: string })[] = [
-  { id: "low", label: "Low", hint: "Fastest", steps: 3, mood: "Quick look" },
-  { id: "medium", label: "Medium", hint: "Balanced", steps: 6, mood: "Balanced" },
-  { id: "high", label: "High", hint: "Thorough", steps: 12, mood: "Rolls up its sleeves" },
-  { id: "extra", label: "Extra", hint: "Deeper", steps: 20, mood: "Digs deep" },
-  { id: "ultra", label: "Ultra", hint: "Maximum", steps: 32, mood: "Leaves no stone unturned" },
+export const thinking = (e: { thinks: boolean }) => (e.thinks ? "thinks first" : "answers directly");
+
+export const EFFORTS: readonly (Option<string> & { thinks: boolean; mood: string })[] = [
+  { id: "low", label: "Low", hint: "Fastest", thinks: false, mood: "Quick look" },
+  { id: "medium", label: "Medium", hint: "Balanced", thinks: false, mood: "Balanced" },
+  { id: "high", label: "High", hint: "Thorough", thinks: true, mood: "Rolls up its sleeves" },
+  { id: "extra", label: "Extra", hint: "Deeper", thinks: true, mood: "Digs deep" },
+  { id: "ultra", label: "Ultra", hint: "Maximum", thinks: true, mood: "Leaves no stone unturned" },
 ];
 
 /* The Ultra celebration: a shockwave ring and fourteen sparkles thrown out
@@ -89,7 +91,7 @@ function EffortDial({ value, onChange }: { value: string; onChange: (id: string)
           {ultra ? <span className="ultra-text">{current.label}</span> : current.label}
           <span className="ml-1.5 font-normal text-ink-faint">· {current.mood}</span>
         </span>
-        <span className="shrink-0 font-mono text-[11px] tabular-nums text-ink-faint">≤ {current.steps} steps</span>
+        <span className="shrink-0 text-[12px] text-ink-faint">{thinking(current)}</span>
       </div>
 
       {/* Everything on the dial sits at the same x: 14px in from each end, then evenly spaced. */}
@@ -107,7 +109,7 @@ function EffortDial({ value, onChange }: { value: string; onChange: (id: string)
               role="radio"
               data-effort={e.id}
               aria-checked={chosen}
-              aria-label={`${e.label}, up to ${e.steps} steps`}
+              aria-label={`${e.label}, ${thinking(e)}`}
               tabIndex={chosen ? 0 : -1}
               onClick={() => onChange(e.id)}
               style={{ left: at }}

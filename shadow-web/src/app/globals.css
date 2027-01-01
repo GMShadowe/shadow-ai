@@ -249,6 +249,90 @@
 .fw-shadow { color: transparent; -webkit-text-stroke: 1.5px var(--bubble); }
 .fw-up { color: var(--ink); }
 
+
+/* Landing page */
+.word {
+  display: inline-block;
+  overflow: hidden;
+  padding-bottom: 0.12em;
+  margin-bottom: -0.12em;
+  vertical-align: top;
+}
+.word > span {
+  display: inline-block;
+  animation: word-up 700ms var(--ease-smooth) both;
+  animation-delay: var(--d, 0ms);
+}
+@keyframes word-up { from { transform: translateY(105%); } }
+
+.draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: draw 1400ms var(--ease-smooth) forwards;
+  animation-delay: var(--d, 0ms);
+}
+@keyframes draw { to { stroke-dashoffset: 0; } }
+
+.parallax { --px: 0; --py: 0; }
+.parallax .settle { translate: calc(var(--px) * -14px) calc(var(--py) * -14px); transition: translate 600ms var(--ease-smooth); }
+
+.settle { animation: settle 1600ms var(--ease-smooth) 300ms both; }
+@keyframes settle { from { opacity: 0; rotate: -72deg; scale: 0.85; } }
+
+/* Five sparks at 72° apart: a 72° turn lands on the construction lines again, so the loop has no seam. */
+.pinwheel { animation: step 9s var(--ease-smooth) 3s infinite; }
+@keyframes step {
+  0%, 82% { rotate: 0deg; }
+  100% { rotate: 72deg; }
+}
+.pinwheel path {
+  transform-box: view-box;
+  transform-origin: center;
+  animation: spark 900ms var(--ease-smooth) both;
+}
+.pinwheel path:nth-child(1) { animation-delay: 500ms; }
+.pinwheel path:nth-child(2) { animation-delay: 580ms; }
+.pinwheel path:nth-child(3) { animation-delay: 660ms; }
+.pinwheel path:nth-child(4) { animation-delay: 740ms; }
+.pinwheel path:nth-child(5) { animation-delay: 820ms; }
+@keyframes spark { from { opacity: 0; scale: 0.6; } }
+
+.glow {
+  background: radial-gradient(closest-side, rgba(111, 143, 232, 0.16), transparent);
+  animation: breathe 7s ease-in-out infinite alternate;
+}
+@keyframes breathe { to { opacity: 0.55; scale: 0.92; } }
+
+.beacon::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: inherit;
+  border: 1.5px solid var(--bubble);
+  animation: beacon 2.4s var(--ease-smooth) infinite;
+}
+@keyframes beacon {
+  from { opacity: 0.9; scale: 0.5; }
+  to { opacity: 0; scale: 1.6; }
+}
+
+/* Sending: a short blue streak leaves the field toward the button and beyond. */
+.sending-line {
+  background: linear-gradient(90deg, transparent, var(--bubble), transparent);
+  background-size: 40% 100%;
+  background-repeat: no-repeat;
+  animation: send 900ms var(--ease-smooth) infinite;
+}
+@keyframes send {
+  from { background-position: -40% 0; }
+  to { background-position: 140% 0; }
+}
+.spin { animation: spin 1.2s linear infinite; }
+@keyframes spin { to { rotate: 360deg; } }
+
+.tick-draw { stroke-dasharray: 1; animation: draw-in 500ms var(--ease-smooth) 150ms both; }
+@keyframes draw-in { from { stroke-dashoffset: 1; } }
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -257,6 +341,16 @@
   .caret,
   .orbit { animation: none; }
   .pop-in { animation: none; }
+  .word > span,
+  .pinwheel,
+  .pinwheel path,
+  .glow,
+  .beacon::after,
+  .spin { animation: none; }
+  .sending-line { animation-duration: 0s; background-size: 100% 100%; opacity: 0.5; }
+  .settle { animation-name: fade-in; }
+  .draw { animation: none; stroke-dashoffset: 0; }
+  .tick-draw { animation: none; }
   .fig .pulse { display: none; }
   .fig .part:hover { transform: none; }
   @keyframes rise {
@@ -265,3 +359,5 @@
     }
   }
 }
+
+@keyframes fade-in { from { opacity: 0; } }

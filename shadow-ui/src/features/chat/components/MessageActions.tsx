@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CheckIcon, CloseIcon, CopyIcon, RefreshIcon, ThumbDownIcon, ThumbUpIcon } from "@/components/icons";
 import Tooltip from "@/components/ui/Tooltip";
+import { useExit } from "@/hooks/useExit";
 import type { FeedbackReason, Message, Rating } from "@/types";
 
 /* The row under a reply: copy, run it again, and whether it was any good.
@@ -53,9 +54,11 @@ function ReasonPanel({
   value,
   onSave,
   onClose,
+  leaving,
 }: {
   reasons: FeedbackReason[];
   value: ReasonValue;
+  leaving: boolean;
   onSave: (code: string | null, text: string) => void;
   onClose: () => void;
 }) {
@@ -68,7 +71,7 @@ function ReasonPanel({
   }, []);
 
   return (
-    <div className="animate-rise mt-2 max-w-md rounded-xl border border-line bg-panel p-3 shadow-[0_16px_48px_-20px_var(--shadow-color)]">
+    <div className={`${leaving ? "animate-rise-out" : "animate-rise"} mt-2 max-w-md rounded-xl border border-line bg-panel p-3 shadow-[0_16px_48px_-20px_var(--shadow-color)]`}>
       <div className="flex items-start justify-between gap-3">
         <p className="text-xs leading-normal text-ink">What was wrong with it? Optional — the dislike is already saved.</p>
         <button type="button" onClick={onClose} aria-label="Close" className="-mr-1 -mt-1 grid h-6 w-6 shrink-0 place-items-center rounded-md text-ink-muted transition-[background-color,color,scale] duration-150 ease-smooth hover:bg-ink/[0.07] hover:text-ink enabled:active:scale-[0.92]">
@@ -191,6 +194,7 @@ export default function MessageActions({ message, reasons, canRegenerate, busy, 
   }
 
   const rated = rating !== null;
+  const panel = useExit(asking && rating === "down");
 
   return (
     <div>
@@ -254,8 +258,9 @@ export default function MessageActions({ message, reasons, canRegenerate, busy, 
         </div>
       )}
 
-      {asking && rating === "down" && (
+      {panel.mounted && (
         <ReasonPanel
+          leaving={panel.leaving}
           reasons={reasons}
           value={reason}
           onClose={() => setAsking(false)}

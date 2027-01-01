@@ -30,8 +30,9 @@ import tempfile
 import uuid
 from urllib.parse import urlparse
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-PATH = os.path.join(BASE_DIR, "data", "custom_models.json")
+from paths import DATA
+
+PATH = os.path.join(DATA, "custom_models.json")
 
 KINDS = ("byom", "byok")
 MAX_MODELS = 12

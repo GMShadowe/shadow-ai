@@ -15,7 +15,7 @@ function Highlight({ text, query }: { text: string; query: string }) {
     <>
       {parts.map((part, i) =>
         part.toLowerCase() === q.toLowerCase() ? (
-          <mark key={i} className="rounded-[3px] bg-phosphor/20 px-px text-ink">
+          <mark key={i} className="rounded-xs bg-phosphor/20 px-px text-ink">
             {part}
           </mark>
         ) : (

@@ -1,3 +1,4 @@
+import cool
 import providers
 import settings
 from memory.short_term import ShortTermMemory
@@ -30,7 +31,7 @@ def test_the_turn_carries_its_step_budget_and_cool_mode(monkeypatch):
     quiet_turn(monkeypatch, [call("about_me", {})], "Done.")
     events = _events("tell me about yourself")
     route = next(e for e in events if e["type"] == "route")
-    assert route["cool"] is True and route["steps"] <= 12
+    assert route["cool"] is True and route["steps"] <= cool.STEP_CAP
     assert {"type": "status", "text": "Resting a moment to stay cool"} in events
     done = events[-1]
     assert done["cool"] is True and done["timing"]["steps"] >= 0

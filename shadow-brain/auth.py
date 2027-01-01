@@ -22,9 +22,11 @@ implying a protection that isn't there.
 import os
 import secrets
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-TOKEN_PATH = os.path.join(BASE_DIR, "data", "auth_token")
+from paths import DATA
+
+TOKEN_PATH = os.path.join(DATA, "auth_token")
 HEADER = "x-shadow-token"
+COOKIE = "shadow_token"
 
 # Endpoints that answer without a token. Only things that expose no state and
 # change nothing: the UI needs one of these to tell "the brain isn't running"
@@ -71,7 +73,7 @@ def token() -> str:
     except OSError as e:
         print(f"[auth] couldn't save the token to {TOKEN_PATH}: {e}")
         raise
-    print(f"[auth] wrote a new access token to {os.path.relpath(TOKEN_PATH, BASE_DIR)}")
+    print(f"[auth] wrote a new access token to {TOKEN_PATH}")
     return _cached
 
 
@@ -81,6 +83,15 @@ def allowed_origins() -> set[str]:
     at all and this stays empty of anything but what SHADOW_UI_ORIGIN adds."""
     extra = os.environ.get("SHADOW_UI_ORIGIN", "").strip()
     return {o.strip() for o in extra.split(",") if o.strip()}
+
+
+def _cookie(headers) -> str:
+    """The desktop app gives its own window the token as an HttpOnly cookie, so the page still can't read it."""
+    for part in (headers.get("cookie") or "").split(";"):
+        name, _, value = part.strip().partition("=")
+        if name == COOKIE:
+            return value
+    return ""
 
 
 def check(method: str, path: str, headers) -> tuple[int, str] | None:
@@ -108,17 +119,16 @@ def check(method: str, path: str, headers) -> tuple[int, str] | None:
                      "computer. Only Shadow's own interface may use this API.")
 
     origin = headers.get("origin")
-    if origin and origin not in allowed_origins():
+    if origin and origin != f"http://{host}" and origin not in allowed_origins():
         return (403, f"Refused: requests from {origin} aren't allowed. Only Shadow's own "
                      "interface may use this API.")
 
-    sent = headers.get(HEADER) or ""
+    sent = headers.get(HEADER) or _cookie(headers)
     if not sent:
         return (401, "This API needs Shadow's access token, and this request had none. "
                      "Shadow's own interface attaches it for you - if you're seeing this in "
-                     "the app, restart the UI dev server so it picks the token up again.")
-    if not secrets.compare_digest(sent, token()):
-        return (401, "That access token doesn't match this brain's. The token is in "
-                     "shadow-brain/data/auth_token; restart the UI dev server so it reads "
-                     "the current one.")
+                     "the app, quit Shadow and open it again.")
+    if not secrets.compare_digest(sent.encode(), token().encode()):
+        return (401, "That access token doesn't match this brain's. Quit Shadow and open it "
+                     "again so it reads the current one.")
     return None

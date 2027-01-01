@@ -5,12 +5,12 @@ import { Box, C, S, iso, path, type P } from "./iso";
 
 type Callout = { id: string; a: P; e: P; f: P; title: string; sub: string; d: number };
 
-const ADAPTERS = ["coding", "files", "research", "health", "system"];
+const ADAPTERS = ["coding", "files", "research", "system", "mail", "calendar"];
 
 const CALLOUTS: Callout[] = [
   { id: "message", a: iso(1.8, 3.4, 0.15), e: [-150, 30], f: [-322, 30], title: "Your message", sub: "typed or spoken", d: 0 },
   { id: "router", a: iso(4.4, 3.4, 1.4), e: [29, -28], f: [200, -28], title: "Laya router", sub: "picks the help you need", d: 120 },
-  { id: "adapters", a: iso(6.9, 1.45, 0.9), e: [250, 52], f: [470, 52], title: "Five adapters", sub: "coding, files, research, health, system", d: 240 },
+  { id: "adapters", a: iso(6.9, 1.05, 0.9), e: [232, 52], f: [470, 52], title: "Six adapters", sub: "code, files, web, system, mail, calendar", d: 240 },
   { id: "model", a: iso(9.7, 3.4, 2.2), e: [300, 158], f: [470, 158], title: "Local model", sub: "runs through Ollama", d: 360 },
   { id: "memory", a: iso(9.8, 5.9, 0.78), e: [260, 300], f: [470, 300], title: "Chats and memory", sub: "SQLite, in your folder", d: 480 },
   { id: "computer", a: iso(2, 7, -0.25), e: [-190, 262], f: [-322, 262], title: "Your computer", sub: "all of it runs here", d: 600 },
@@ -24,7 +24,7 @@ export function PipelineFigure() {
 
   return (
     <svg viewBox="-335 -70 820 430" className="fig h-auto w-full" role="img"
-      aria-label="Shadow's pipeline on your computer: your message goes to the Laya router, which picks one of five adapters (coding, files, research, health, system), which work with the local model running through Ollama. Chats and memory are kept in SQLite.">
+      aria-label="Shadow's pipeline on your computer: your message goes to the Laya router, which picks one of six adapters (coding, files, research, system, mail, calendar), which work with the local model running through Ollama. Chats and memory are kept in SQLite.">
       <Box x={0} y={0} z={-0.5} w={12} d={7} h={0.5} className="slab" />
       <g className="grid">
         {Array.from({ length: 11 }, (_, i) => <path key={`x${i}`} d={path(iso(i + 1, 0), iso(i + 1, 7))} />)}
@@ -40,15 +40,15 @@ export function PipelineFigure() {
       <g className="part p-router">
         <Box x={3.6} y={2.6} w={1.6} d={1.6} h={1.4} />
         <g transform={`matrix(${C * k} ${S * k} ${-C * k} ${S * k} ${mx} ${my})`} className="mark">
-          <circle cx="10" cy="10" r="5.5" />
-          <path d="M17.6 8.6a5.5 5.5 0 0 1-9 9" opacity="0.55" />
+          <circle cx="11.7" cy="11.3" r="5.8" fill="var(--bubble)" stroke="none" />
+          <circle cx="8.8" cy="8.8" r="5.8" fill="var(--signal)" stroke="none" />
         </g>
       </g>
 
       {ADAPTERS.map((name, i) => (
-        <g key={name} className="part cue p-adapters" style={{ "--d": `${i * 2}s` } as CSSProperties}>
+        <g key={name} className="part cue p-adapters" style={{ "--d": `${(i * 10) / ADAPTERS.length}s` } as CSSProperties}>
           <title>{name}</title>
-          <Box x={6.4} y={1 + i * 1.1} w={1} d={0.9} h={0.9} />
+          <Box x={6.4} y={0.6 + i * 1.05} w={1} d={0.9} h={0.9} />
         </g>
       ))}
 

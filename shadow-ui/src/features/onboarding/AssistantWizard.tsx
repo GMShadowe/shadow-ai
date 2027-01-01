@@ -27,29 +27,24 @@ export interface AssistantProfile {
   [key: string]: unknown;
 }
 
-/* Making or editing an assistant. Shared by first-run setup and the
-   dashboard, so the two can never drift apart.
-
-   Quick start is the name and nothing else - every other field has a
-   sensible default and can be changed in Settings afterwards. Customize is
-   the same fields the Settings window has, because an assistant *is* its
-   profile; it reuses the Settings controls rather than growing a second set
-   that looks almost right. */
+/* Making or editing an assistant from the dashboard: the same fields the
+   Settings window has, with its controls. First-run setup asks about them one
+   topic at a time instead (SetupSteps.tsx), from the same choices. */
 
 const EFFORTS: Option<string>[] = [
-  { id: "low", label: "Low", hint: "Up to 3 steps. Fastest." },
-  { id: "medium", label: "Medium", hint: "Up to 6 steps." },
-  { id: "high", label: "High", hint: "Up to 12 steps. Most thorough." },
+  { id: "low", label: "Low", hint: "Answers directly. Fastest." },
+  { id: "medium", label: "Medium", hint: "Answers directly, and does longer jobs." },
+  { id: "high", label: "High", hint: "Thinks before each step. Slower, more careful." },
 ];
 
-const TONES: Option<string>[] = [
+export const TONES: Option<string>[] = [
   { id: "friendly", label: "Friendly" },
   { id: "professional", label: "Professional" },
   { id: "casual", label: "Casual" },
   { id: "dry", label: "Dry", hint: "No flattery or filler. Code, steps and tables when they help." },
 ];
 
-const LENGTHS: Option<string>[] = [
+export const LENGTHS: Option<string>[] = [
   { id: "short", label: "Short" },
   { id: "balanced", label: "Balanced" },
   { id: "detailed", label: "Detailed" },
@@ -182,7 +177,7 @@ export default function AssistantWizard({
             )}
           </Field>
 
-          <Field label="Effort" description="How many steps it may take before it has to answer.">
+          <Field label="Effort" description="How hard it works on an answer. High thinks first, so it is slower.">
             <Segmented options={EFFORTS} value={value.effort} onChange={(effort) => set({ effort })} />
           </Field>
         </div>

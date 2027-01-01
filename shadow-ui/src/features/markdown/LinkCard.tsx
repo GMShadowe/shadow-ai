@@ -112,7 +112,7 @@ export default function LinkCard({ href, label, attached = false }: { href: stri
           <Favicon icon={card.icon} site={card.site} />
           <span className="truncate font-mono text-[11px] text-ink-muted">{card.site}</span>
           {product && (
-            <span className="ml-auto shrink-0 rounded border border-line px-1 py-px font-mono text-[9px] uppercase tracking-[0.05em] text-ink-muted">
+            <span className="ml-auto shrink-0 rounded-xs border border-line px-1 py-px font-mono text-[9px] uppercase tracking-[0.05em] text-ink-muted">
               product
             </span>
           )}

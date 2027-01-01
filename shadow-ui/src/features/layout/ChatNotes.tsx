@@ -11,7 +11,7 @@ import { addChatNote, deleteChatNote, editChatNote, keepChatNote, listChatNotes 
 const NOTES_POLL_MS = 10_000;
 
 const ICON_BUTTON =
-  "shrink-0 rounded p-1 text-ink-faint opacity-0 transition-[opacity,color] duration-150 hover:text-ink focus-visible:opacity-100 group-hover:opacity-100";
+  "shrink-0 rounded-xs p-1 text-ink-faint opacity-0 transition-[opacity,color] duration-150 hover:text-ink focus-visible:opacity-100 group-hover:opacity-100";
 
 function NoteRow({ note, onChanged, onError }: { note: Json; onChanged: () => void; onError: (e: string) => void }) {
   const [editing, setEditing] = useState(false);

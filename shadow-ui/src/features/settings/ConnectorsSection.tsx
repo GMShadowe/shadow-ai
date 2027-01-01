@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import type { Json } from "@/lib/api/client";
 import { getConnectors, removeMailAccount, saveMailAccount, testMailAccount } from "@/lib/api";
 import { MailIcon } from "@/components/icons";
-import { GroupTitle, Note, Pill, Row, SmallButton } from "./controls";
+import { GroupTitle, Note, Pill, Row, SavedInput, SmallButton } from "./controls";
 import CalendarConnector from "./CalendarConnector";
+import { confirmed } from "@/lib/confirm";
 
 const FIELD =
   "mt-0.5 w-full rounded-md border border-line bg-panel-alt px-2.5 py-1.5 text-[13px] text-ink placeholder:text-ink-muted focus:border-signal focus:outline-none";
@@ -13,7 +14,15 @@ const EMPTY = { provider: "gmail", address: "", password: "", imap_host: "", smt
 /* One mail account for the app. Reading, drafting and sending happen on the
    user's own mail server; the password is stored by the brain and never read
    back. */
-export default function ConnectorsSection({ offline }: { offline: boolean }) {
+export default function ConnectorsSection({
+  offline,
+  notesFolder,
+  saveSettings,
+}: {
+  offline: boolean;
+  notesFolder: string;
+  saveSettings: (patch: Record<string, unknown>) => Promise<unknown>;
+}) {
   const [state, setState] = useState<Json>(null);
   const [form, setForm] = useState(EMPTY);
   const [adding, setAdding] = useState(false);
@@ -88,7 +97,7 @@ export default function ConnectorsSection({ offline }: { offline: boolean }) {
                 danger
                 onClick={() =>
                   run("remove", async () => {
-                    if (!window.confirm(`Remove ${account.address}? Shadow forgets the password.`)) return;
+                    if (!(await confirmed(`Remove ${account.address}? Shadow forgets the password.`))) return;
                     await removeMailAccount();
                     setState({ ...state, mail: null });
                     setStatus(null);
@@ -124,7 +133,7 @@ export default function ConnectorsSection({ offline }: { offline: boolean }) {
                 key={p.id}
                 type="button"
                 onClick={() => setForm({ ...form, provider: p.id })}
-                className={`rounded-full border px-3 py-1 text-[12.5px] transition-[background-color,border-color,color,scale] duration-150 ease-smooth enabled:active:scale-[0.96] ${
+                className={`rounded-pill border px-3 py-1 text-[12.5px] transition-[background-color,border-color,color,scale] duration-150 ease-smooth enabled:active:scale-[0.96] ${
                   form.provider === p.id
                     ? "border-signal bg-signal/10 text-ink"
                     : "border-line text-ink-muted hover:border-ink/20 hover:text-ink"
@@ -208,6 +217,23 @@ export default function ConnectorsSection({ offline }: { offline: boolean }) {
         calendarApp={state.calendar_app}
         offline={offline}
       />
+
+      <GroupTitle>Notes</GroupTitle>
+      <Note>
+        Shadow finds, reads and writes your notes as markdown files you can open in any editor. They stay on this
+        computer, and with a model that sends the conversation out, notes are off.
+      </Note>
+      <Row
+        label="Notes folder"
+        description={
+          notesFolder
+            ? "Shadow uses the notes in this folder. They're yours: deleting the assistant leaves them where they are."
+            : "Empty: the assistant keeps its own notes, deleted with it. Paste the full path of a folder of markdown notes, like an Obsidian vault, to use those instead."
+        }
+        stacked
+      >
+        <SavedInput value={notesFolder} onSave={(notes_folder) => saveSettings({ notes_folder })} placeholder="/Users/you/Documents/Vault" mono />
+      </Row>
     </div>
   );
 }

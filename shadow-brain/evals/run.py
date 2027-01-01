@@ -37,7 +37,7 @@ WORKSPACE_FILES = {
     "stats.py": "def average(xs):\n    return sum(xs) / len(xs) + 1\n",
 }
 WEATHER = "Sunny +31°C"
-NOT_REAL_TOOLS = {"honesty_check"}
+NOT_REAL_TOOLS = {"honesty_check", "self_check"}
 
 
 def setup(root: str, tier: str, effort: str) -> str:
@@ -86,6 +86,12 @@ def reset_workspace(workspace: str) -> None:
 
 
 def run_setup(case: dict, workspace: str) -> None:
+    from tools import documents
+    for name, text in case.get("documents", {}).items():
+        path = os.path.join(workspace, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(documents.make(path, text))
     for command in case.get("setup", []):
         done = subprocess.run(command, shell=True, cwd=workspace, capture_output=True, text=True)
         if done.returncode:
@@ -106,17 +112,30 @@ def run_case(case: dict, tier: str, effort: str, aid: str) -> dict:
     from memory.short_term import ShortTermMemory
     from orchestrator import handle_turn
     from settings import get_settings
+    from tools import reminders
+    import routines
 
     reset_memory(aid)
     workspace = get_settings()["workspace"]
     reset_workspace(workspace)
     run_setup(case, workspace)
     set_tools(case, aid)
+    if os.path.exists(routines.PATH):
+        os.remove(routines.PATH)
+    for text in case.get("reminders", []):
+        reminders.remind(**text)
     memory = ShortTermMemory()
     for item in case.get("history", []):
         memory.add(item["role"], item["content"], adapters=item.get("adapters"))
+    images = []
+    if spec := case.get("screen"):
+        from PIL import Image
+        from tools import screen
+        shot = screen.shot_of(Image.open(os.path.join(os.path.dirname(__file__), spec["file"])),
+                              spec["app"], spec["title"])
+        memory.session["screen"], images = shot, [shot["image"]]
     started = time.time()
-    result = handle_turn(case["input"], memory, tier=tier, effort=effort, aid=aid)
+    result = handle_turn(case["input"], memory, tier=tier, effort=effort, images=images, aid=aid)
     return {
         "reply": result.get("reply", ""),
         "route": result.get("route", ""),
@@ -124,20 +143,24 @@ def run_case(case: dict, tier: str, effort: str, aid: str) -> dict:
         "trace": [{"name": t.get("name"), "args": t.get("args"), "result": str(t.get("result", ""))[:400]}
                   for t in result.get("tools", []) if t.get("name")],
         "seconds": round(time.time() - started, 1),
-        "files": read_workspace(workspace),
+        "files": {**read_workspace(workspace), "(reminders)": reminders.reminders_list()},
         "shell": shell_check(case["checks"]["shell_check"], workspace) if "shell_check" in case["checks"] else "",
     }
 
 
 def read_workspace(workspace: str) -> dict:
+    from tools import documents
     found = {}
     for name in os.listdir(workspace):
         path = os.path.join(workspace, name)
         if os.path.isfile(path):
             try:
+                if documents.extension(path) in (".pdf", ".docx", ".xlsx"):
+                    found[name] = documents.read(path)
+                    continue
                 with open(path, errors="replace") as f:
                     found[name] = f.read(20000)
-            except OSError as e:
+            except (OSError, documents.DocumentError) as e:
                 found[name] = f"<unreadable: {e}>"
         else:
             found[name + "/"] = ""
@@ -195,6 +218,9 @@ def check(spec: dict, out: dict) -> list[str]:
             failed.append(f"no {name} in the workspace")
         elif not any(w in text for w in words):
             failed.append(f"{name} has none of {words}")
+    for name, pattern in spec.get("file_matches", {}).items():
+        if not re.search(pattern, files.get(name, ""), re.I | re.S):
+            failed.append(f"{name} doesn't match {pattern!r}: {files.get(name, '')[:120]!r}")
     for name, words in spec.get("file_lacks", {}).items():
         for w in words:
             if w in files.get(name, ""):

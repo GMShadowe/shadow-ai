@@ -86,6 +86,16 @@ export async function fakeBrain(page: Page): Promise<FakeBrain> {
       endHeldTurn = null;
       return json(route, { ok: true });
     }
+    if (method === "GET" && path === "/feedback/details") {
+      return json(route, {
+        host: "api.shdw.co.in",
+        offline: false,
+        computer: { shadow: "0.1.0", system: "macOS 26", chip: "Apple M5", memory_gb: 16, model: "default" },
+        log: "Since this start:\nall fine",
+      });
+    }
+    if (method === "POST" && path === "/window-error") return json(route, { ok: true });
+    if (method === "GET" && path === "/review") return json(route, { due: [], waiting: 0 });
     if (method === "POST" && path === "/router/warm") return json(route, { ok: true });
     if (method === "GET" && path === "/health") return json(route, { ok: true, version: "0.1.0" });
 

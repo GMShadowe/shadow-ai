@@ -9,7 +9,7 @@ Don't reorder without asking Ayaan.
 - Laya router with confidence thresholds, blending, explicit overrides
 - 20 tools with danger levels and per-tool on/ask/off state
 - Permission flow for "ask" tools (approve in chat, with Always allow)
-- Three model tiers + five effort levels (3/6/12/20/32 tool steps)
+- Three model tiers + five effort levels (High and up think before each step)
 - Vision (images via the base models, no separate vision model needed)
 - Saved chats in SQLite, per assistant
 - Long-term memory: embeddings, retrieval, explicit + auto save, full UI
@@ -120,8 +120,7 @@ global, and decide what the compressor does with the extra room.
 - Tool *index* (vector search over tool descriptions) once past ~20 tools.
   Not the tree - that was measured and removed
 - Connectors / MCP
-- Desktop app (Electron or Tauri): one window, starts the brain itself,
-  one-click installer that detects hardware and pulls the right model
+- Desktop app: built with Tauri for Macs with Apple silicon (`shadow-app/`). Next: Windows, signing, updates from inside the app
 - Per-tier tool sets (Default may need fewer tools than Plus)
 - A browser-screenshot tool so Shadow can see the web pages it builds
   (it can't currently verify its own HTML the way it verifies Python)

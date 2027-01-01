@@ -7,25 +7,33 @@ from settings import get_settings
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
-# Three tiers, and the ids match the labels the user sees - the old
+# Four tiers, and the ids match the labels the user sees - the old
 # potato/medium/good ids against Efficient/Default/Plus labels were a
 # standing source of confusion.
-TIER_ORDER = ["default", "plus", "primal", "inkling", "gpt-oss"]
+TIER_ORDER = ["default", "plus", "primal", "max"]
 
 # Old ids, so saved profiles and remembered preferences keep working.
 # "potato" was the 2B tier, dropped because its failures were tool-use
 # competence rather than anything a smaller choice of tools could fix
 # (see the tool tree note in CLAUDE.md). Anything pointing at it lands on
 # the new floor, the 4B.
-TIER_ALIASES = {"potato": "default", "medium": "default", "good": "plus"}
+TIER_ALIASES = {"potato": "default", "medium": "default", "good": "plus", "inkling": "max", "gpt-oss": "max"}
 
-EFFORT_STEPS = {"low": 3, "medium": 6, "high": 12, "extra": 20, "ultra": 32}
+# Effort is how hard Shadow thinks. The steps are only where a turn that never
+# finishes is stopped: a money sum ran out one subtraction short at six.
+EFFORT_STEPS = {"low": 10, "medium": 20, "high": 40, "extra": 60, "ultra": 100}
+# Every step of an API model is a call the user pays for.
+PAID_STEPS = {"low": 3, "medium": 8, "high": 20, "extra": 20, "ultra": 32}
+# Tokens a model may think for before each step; an effort not here doesn't think.
+THINK_TOKENS = {"high": 2000, "extra": 4000, "ultra": 6000}
+# Sums, dates and study questions are thought about at medium too.
+CARE_TOKENS = 700
 
 
 def normalize_tier(name: str | None) -> str | None:
     """A model id as it is today, or None if the name means nothing.
 
-    Besides the three tiers this accepts the user's own models, whose ids
+    Besides the built-in tiers this accepts the user's own models, whose ids
     are prefixed byom: or byok: (see custom.py). They behave like tiers
     everywhere above this file.
     """
@@ -50,6 +58,11 @@ def default_effort() -> str:
     from assistants import get_profile
     effort = get_profile()["effort"]
     return effort if effort in EFFORT_STEPS else "medium"
+
+
+def relative(path: str, start: str) -> str:
+    """With "/" on Windows too: the window, undo and the model all read names written this way."""
+    return os.path.relpath(path, start).replace(os.sep, "/")
 
 
 def get_workspace() -> str:
@@ -117,7 +130,7 @@ def is_placeholder(name: str | None = None) -> bool:
 
 
 def all_tiers(include_custom: bool = True) -> list[dict]:
-    """The three tiers, then the user's own models, in picker order."""
+    """The built-in tiers, then the user's own models, in picker order."""
     out = [load_tier_config(n) for n in TIER_ORDER]
     if include_custom:
         import custom
@@ -129,18 +142,7 @@ def all_tiers(include_custom: bool = True) -> list[dict]:
     return out
 
 
-# A shell turn that fails once needs a step to read the error and another to
-# try again, so medium effort's six ran out mid-fix.
-SHELL_MIN_STEPS = 8
-# A real terminal job (set up a project, find and fix a failing test) takes
-# 15-25 steps, so shell turns at high effort get room for one.
-SHELL_STEPS = {"medium": SHELL_MIN_STEPS, "high": 20}
-
-
-def max_steps(effort: str | None = None, shell: bool = False) -> int:
+def max_steps(effort: str | None = None, paid: bool = False) -> int:
     import cool
-    effort = effort or default_effort()
-    limit = EFFORT_STEPS.get(effort, 6)
-    if shell and effort != "low":
-        limit = max(limit, SHELL_STEPS.get(effort, SHELL_MIN_STEPS))
-    return cool.steps(limit)
+    table = PAID_STEPS if paid else EFFORT_STEPS
+    return cool.steps(table.get(effort or default_effort(), table["medium"]))

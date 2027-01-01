@@ -133,7 +133,7 @@ function Reading({ article, onClose }: { article: Json; onClose: () => void }) {
           type="button"
           onClick={onClose}
           aria-label="Close"
-          className="absolute right-3 top-3 grid h-8 w-8 place-items-center rounded-full bg-black/40 text-white transition-[background-color,scale] duration-150 ease-smooth hover:bg-black/60 active:scale-[0.92]"
+          className="absolute right-3 top-3 grid h-8 w-8 place-items-center rounded-pill bg-black/40 text-white transition-[background-color,scale] duration-150 ease-smooth hover:bg-black/60 active:scale-[0.92]"
         >
           <CloseIcon width={12} height={12} />
         </button>
@@ -208,7 +208,7 @@ export default function NewspaperScreen({ chatId, name, onExit }: { chatId: stri
   const lastLine = String(making?.tail ?? "").split("\n").filter(Boolean).pop();
 
   return (
-    <div className="animate-fade relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
+    <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
       <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-line bg-bg/90 px-5 py-2.5 backdrop-blur">
         <button
           type="button"
@@ -228,7 +228,7 @@ export default function NewspaperScreen({ chatId, name, onExit }: { chatId: stri
             <button
               type="button"
               onClick={make}
-              className="rounded-[10px] bg-ink px-3.5 py-1.5 text-[13px] font-medium text-bg transition-[opacity,scale] duration-150 ease-smooth hover:opacity-90 active:scale-[0.96]"
+              className="rounded-control bg-ink px-3.5 py-1.5 text-[13px] font-medium text-bg transition-[opacity,scale] duration-150 ease-smooth hover:opacity-90 active:scale-[0.96]"
             >
               Make today's paper
             </button>

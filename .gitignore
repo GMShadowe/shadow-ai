@@ -28,3 +28,31 @@ AGENT.md
 AGENTS.md
 shadow-brain/.claude/
 shadow-brain/.agents/
+
+# Local Netlify folder
+.netlify
+
+# Private or personal, never published
+HANDOFF*.md
+shadow-brain/study-schedule.md
+onboarding-preview/
+laya-train/real/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+auth_token
+token.json
+credentials.json
+custom_models.json
+*.bundle
+
+# Layout-check screenshots
+shadow-web/fit-*.png

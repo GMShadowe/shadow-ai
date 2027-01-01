@@ -32,6 +32,7 @@ def data_dir(tmp_path, monkeypatch):
     from tests.helpers import redirect_data
 
     monkeypatch.setenv("HOME", str(tmp_path.parent))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path.parent))
     data = tmp_path / "data"
     data.mkdir()
     redirect_data(str(data), monkeypatch.setattr)
@@ -43,6 +44,13 @@ def data_dir(tmp_path, monkeypatch):
     import providers
     monkeypatch.setattr(providers, "_ram_gb", 32)
     monkeypatch.setattr(providers, "_ollama_client", NoOllama())
+    # Whether this machine is hot, full or small mustn't decide a test either.
+    import safety
+    monkeypatch.delenv("OLLAMA_HOST", raising=False)
+    monkeypatch.setattr(safety, "_machine", lambda: {"os": "macOS 26", "machine": "arm64", "ram_total_gb": 38.7, "gpu": None})
+    monkeypatch.setattr(safety, "_memory_critical", lambda: False)
+    monkeypatch.setattr(safety, "_heat_level", lambda: 0)
+    monkeypatch.setattr(safety, "_model_processes", lambda: {})
     # The embedder runs in the user's Ollama; a test that needs it stubs it.
     from memory import long_term
     monkeypatch.setattr(long_term, "_embed", lambda text: None)
@@ -60,6 +68,29 @@ def data_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(calendar_app, "_run", no_calendar_app)
     from tools import mac_calendar
     monkeypatch.setattr(mac_calendar, "_run", no_calendar_app)
+    import routines
+    import selection
+
+    def no_mac_services(*args, **kwargs):
+        raise AssertionError("a test reached the real Services menu")
+
+    monkeypatch.setattr(selection, "_run", no_mac_services)
+    monkeypatch.setattr(routines, "_notify", lambda name: None)
+    from tools import screen
+
+    def no_screen(*args, **kwargs):
+        raise AssertionError("a test reached the real screen")
+
+    monkeypatch.setattr(screen, "_windows", no_screen)
+    monkeypatch.setattr(screen, "_grab", no_screen)
+    # A test that stubs the route mustn't load the real Laya for the kind.
+    from router import laya_router
+    monkeypatch.setattr(laya_router, "predict_kind", lambda text, previous=None: {"ordinary": 1.0})
+    monkeypatch.setattr(laya_router, "predict_comfort", lambda text, previous=None: 1.0)
+    from tools import undo_copy
+    bin_dir = tmp_path / "Trash"
+    bin_dir.mkdir()
+    monkeypatch.setattr(undo_copy, "trash", lambda full: os.rename(full, bin_dir / os.path.basename(full)))
     return data
 
 

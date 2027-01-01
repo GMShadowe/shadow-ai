@@ -44,7 +44,7 @@ export default function VoiceStatus({ state, level }: { state: VoiceStatusState;
     <div
       role="status"
       aria-live="polite"
-      className="glass flex items-center gap-2.5 rounded-full px-3 py-1.5"
+      className="glass flex items-center gap-2.5 rounded-pill px-3 py-1.5"
     >
       {live ? (
         <Bars level={state === "listening" ? (level ?? 0) : undefined} />

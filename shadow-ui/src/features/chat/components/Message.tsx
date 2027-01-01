@@ -1,22 +1,25 @@
 import { useEffect, useRef, useState } from "react";
-import { CheckIcon, CloseIcon, CopyIcon, PencilIcon, PlanIcon } from "@/components/icons";
+import { CheckIcon, CloseIcon, CopyIcon, PencilIcon, PlanIcon, VideoIcon, FileIcon, FolderIcon } from "@/components/icons";
 import Lightbox from "@/components/ui/Lightbox";
 import DisplayCard from "@/features/display/cards/DisplayCard";
 import { panelFor } from "@/features/display/panels";
+import GivenFiles from "@/features/files/GivenFiles";
+import FileChanges from "@/features/files/FileChanges";
 import Markdown from "@/features/markdown/Markdown";
+import { openWorkspaceFile } from "@/lib/api";
+import { splitFiles } from "@/lib/files";
+import { splitVideos } from "@/lib/videos";
 import type { FeedbackReason, Message as MessageT, Rating } from "@/types";
 import { touchedFiles } from "../lib/conversation";
 import ErrorAction from "./ErrorAction";
 import MessageActions from "./MessageActions";
+import HandoffCard from "./HandoffCard";
 import PermissionCard from "./PermissionCard";
 import RouteBadge from "./RouteBadge";
 import ThinkingIndicator from "./ThinkingIndicator";
 import ToolCall from "./ToolCall";
 
 const EDITOR_MAX = 240;
-
-// The step budget each effort level gives a turn (config.py EFFORT_STEPS).
-const STEP_BUDGET: Record<string, number> = { low: 3, medium: 6, high: 12, extra: 20, ultra: 32 };
 
 function grow(el: HTMLTextAreaElement) {
   el.style.height = "auto";
@@ -85,7 +88,7 @@ function UserEditor({ message, onSave, onCancel }: { message: MessageT; onSave: 
           }
           if (e.key === "Escape") onCancel();
         }}
-        className="block w-full resize-none rounded-[18px] rounded-br-md border border-signal bg-panel-alt px-4 py-2.5 text-base leading-relaxed text-ink focus:outline-none sm:text-[0.9375rem]"
+        className="block w-full resize-none rounded-xl rounded-br-md border border-signal bg-panel-alt px-4 py-2.5 text-base leading-relaxed text-ink focus:outline-none sm:text-[0.9375rem]"
       />
       <div className="flex items-center justify-end gap-2 text-[12px]">
         <span className="mr-auto text-ink-muted">The reply below will be replaced.</span>
@@ -117,6 +120,7 @@ interface MessageProps {
   canEdit?: boolean;
   busy?: boolean;
   onRegenerate: () => void;
+  onHandoff?: (tier: string) => void;
   onEdit: (text: string) => void;
   onRate?: (payload: { rating: Rating; reasonCode: string | null; reason: string }) => Promise<void>;
   onOpenSettings: (section?: string) => void;
@@ -135,6 +139,7 @@ export default function Message({
   canEdit = false,
   busy = false,
   onRegenerate,
+  onHandoff,
   onEdit,
   onRate,
   onOpenSettings,
@@ -161,8 +166,45 @@ export default function Message({
       );
     }
 
+    // Shown as chips; the lines stay in the text, so an edit keeps the video.
+    const parsed = splitVideos(message.content);
+    const { text: shown, files: saved } = splitFiles(parsed.text);
+    const files = saved.length ? saved : (message.files ?? []).map((path) => ({ path, name: path.split("/").pop() ?? path, folder: false }));
+    const videos = parsed.videos.length ? parsed.videos : (message.videos ?? []);
+
     return (
       <div className="group animate-rise flex flex-col items-end gap-2">
+        {videos.length > 0 && (
+          <div className="flex max-w-[80%] flex-wrap justify-end gap-2">
+            {videos.map((v) => (
+              <span key={v.file} className="flex h-9 max-w-64 items-center gap-2 rounded-xl border border-line bg-panel px-2.5 text-[13px] text-ink">
+                <VideoIcon width={14} height={14} className="shrink-0 text-signal" />
+                <span className="min-w-0 truncate" title={v.name}>
+                  {v.name}
+                </span>
+              </span>
+            ))}
+          </div>
+        )}
+        {files.length > 0 && (
+          <div className="flex max-w-[80%] flex-wrap justify-end gap-2">
+            {files.map((f) => {
+              const Icon = f.folder ? FolderIcon : FileIcon;
+              return (
+                <button
+                  key={f.path}
+                  type="button"
+                  title={`Open ${f.name}`}
+                  onClick={() => openWorkspaceFile(f.path).catch((e: Error) => window.alert(e.message))}
+                  className="flex h-9 max-w-64 items-center gap-2 rounded-xl border border-line bg-panel px-2.5 text-[13px] text-ink transition-[border-color,scale] duration-150 ease-smooth hover:border-ink/25 active:scale-[0.98]"
+                >
+                  <Icon width={14} height={14} className="shrink-0 text-signal" />
+                  <span className="min-w-0 truncate">{f.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
         {!!message.images?.length && (
           <div className="flex max-w-[80%] flex-wrap justify-end gap-2">
             {message.images.map((src, i) => (
@@ -180,13 +222,13 @@ export default function Message({
           </div>
         )}
         {zoomed && <Lightbox src={zoomed} onClose={() => setZoomed(null)} />}
-        {message.content && (
+        {shown && (
           <div className="max-w-[75%] whitespace-pre-wrap break-words rounded-2xl rounded-tr-md bg-bubble px-4 py-2.5 text-[15px] leading-6 text-bubble-ink">
-            {message.content}
+            {shown}
           </div>
         )}
         <div className="flex items-center gap-0.5">
-        {message.content && <CopyMine text={message.content} />}
+        {shown && <CopyMine text={shown} />}
         {canEdit && (
           <button
             type="button"
@@ -227,7 +269,6 @@ export default function Message({
   const rows = tools.filter((_, i) => !panels[i]);
   const waiting = message.streaming && !message.content && rows.every((t) => t.kind === "permission" || t.result !== null);
   const steps = rows.filter((t) => t.kind !== "permission").length;
-  const budget = message.steps ?? (message.effort ? STEP_BUDGET[message.effort] : undefined);
   const phase = message.resumed
     ? "Still answering from before the page reloaded"
     : message.status
@@ -249,20 +290,6 @@ export default function Message({
               <span>
                 {steps} {steps === 1 ? "step" : "steps"}
               </span>
-              {budget && (
-                // The effort budget, as pips: how much of it this turn used.
-                <span className="flex items-center gap-[3px]" aria-label={`${steps} of ${budget} steps used`}>
-                  {Array.from({ length: Math.min(budget, 12) }, (_, i) => (
-                    <span
-                      key={i}
-                      className={`h-1 w-2.5 rounded-full ${i < Math.round((steps / budget) * Math.min(budget, 12)) ? "bg-phosphor/80" : "bg-ink/10"}`}
-                    />
-                  ))}
-                  <span className="ml-1 font-mono text-[11px] tabular-nums">
-                    {steps}/{budget}
-                  </span>
-                </span>
-              )}
             </div>
           )}
           {/* The rail: a hairline through every node, from the first step to the last. */}
@@ -314,7 +341,21 @@ export default function Message({
         </div>
       )}
 
+      {message.workspace ? (
+        <FileChanges message={message} busy={busy} />
+      ) : (
+        !message.streaming && <GivenFiles tools={tools} />
+      )}
+
       {message.stopped && <div className="font-mono text-[11px] text-ink-muted">Stopped</div>}
+
+      {message.remembered && (
+        <div className="text-[12.5px] text-ink-muted">
+          {message.remembered.length > 0
+            ? `Remembered: ${message.remembered.join(". ")}`
+            : "Nothing was saved. Try again with the detail in the message, like \"remember my exam is on 5 January\"."}
+        </div>
+      )}
 
       {message.plan_mode && latest && onAsk && (
         <div className="flex flex-wrap items-center gap-3">
@@ -329,6 +370,10 @@ export default function Message({
           </button>
           <span className="text-[12.5px] text-ink-faint">or reply with what to change</span>
         </div>
+      )}
+
+      {message.handoff && canRegenerate && onHandoff && (
+        <HandoffCard handoff={message.handoff} busy={busy} onHandoff={onHandoff} onSettings={onOpenSettings} />
       )}
 
       {!message.streaming && message.content && onRate && (

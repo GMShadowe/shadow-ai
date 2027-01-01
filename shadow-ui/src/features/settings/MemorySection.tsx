@@ -3,11 +3,12 @@ import type { Json } from "@/lib/api/client";
 import { clearMemory, deleteMemory, editMemory, getRecentChats, listMemory } from "@/lib/api";
 import { PencilIcon, PinIcon, TrashIcon } from "@/components/icons";
 import { GroupTitle, Note, Row, SmallButton, Toggle } from "./controls";
+import { confirmed } from "@/lib/confirm";
 
 const SOURCE: Record<string, string> = { asked: "you asked", auto: "noticed", user: "saved" };
 
 const ICON_BUTTON =
-  "shrink-0 rounded p-1 text-ink-muted transition-[opacity,color] duration-150 hover:text-ink focus-visible:opacity-100";
+  "shrink-0 rounded-xs p-1 text-ink-muted transition-[opacity,color] duration-150 hover:text-ink focus-visible:opacity-100";
 
 function MemoryRow({
   memory,
@@ -83,7 +84,7 @@ function MemoryRow({
   );
 }
 
-/* Short-term memory: what a new chat is told about the last ones. Shown so
+/* Earlier chats: what a new chat is told about the last ones, and whether the rest can be searched. Shown so
    nothing about it is hidden, but not editable - only off, which deletes it. */
 function RecentChats({ on, save }: { on: boolean; save: (patch: Record<string, unknown>) => Promise<void> }) {
   const [chats, setChats] = useState<Json[] | null>(null);
@@ -99,8 +100,8 @@ function RecentChats({ on, save }: { on: boolean; save: (patch: Record<string, u
   return (
     <>
       <Row
-        label="Remember your last chats"
-        description="A few sentences about your last two chats, written on this computer, so a new chat knows what you were doing. Turning this off deletes them."
+        label="Remember earlier chats"
+        description="A new chat knows what you were just doing, and Shadow can find what you said in any earlier chat. It all stays on this computer. Turning this off deletes the summaries and the search, not your chats."
       >
         <Toggle
           checked={on}
@@ -163,7 +164,7 @@ export default function MemorySection({ data, save }: { data: Json; save: (patch
   }
 
   async function removeAll() {
-    if (!window.confirm("Forget everything this assistant has remembered? This can't be undone.")) return;
+    if (!(await confirmed("Forget everything this assistant has remembered? This can't be undone."))) return;
     try {
       await clearMemory();
       setMemories([]);

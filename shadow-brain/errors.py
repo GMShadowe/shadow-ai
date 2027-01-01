@@ -63,6 +63,10 @@ def explain(exc: Exception, model: str | None = None, tier: str | None = None) -
             action = "privacy"
         return {"kind": "provider", "message": text, "detail": "", "action": action}
 
+    from safety import Unsafe
+    if isinstance(exc, Unsafe):
+        return {"kind": "unsafe", "message": text, "detail": "", "action": "models"}
+
     # A BYOK spend cap stopped the turn. Raised by model.py, already worded.
     from usage import CapReached
     if isinstance(exc, CapReached):
@@ -128,6 +132,17 @@ def explain(exc: Exception, model: str | None = None, tier: str | None = None) -
                         "A smaller model or a lower effort setting will be quicker, "
                         "or try again - the first reply after a model loads is the slowest."),
             "detail": text,
+            "action": "retry",
+        }
+
+    # A fault in Shadow's own code, whose bare text ("'content'") reads like nonsense.
+    if isinstance(exc, (LookupError, TypeError, AttributeError, NameError, AssertionError)) or not text.strip():
+        said = f"{name}: {text}" if text.strip() else name
+        return {
+            "kind": "broken",
+            "message": (f"Something in Shadow itself broke while answering ({said}). Try again. "
+                        "If it keeps happening, Send feedback in the sidebar tells us about it."),
+            "detail": said,
             "action": "retry",
         }
 

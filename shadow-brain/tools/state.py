@@ -8,10 +8,13 @@ TOOL_STATES = ["on", "ask", "off"]
 WEB_TOOLS = ["web_search", "fetch_url", "http_request", "show_images", "add_skill"]
 MAIL_TOOLS = ["mail_search", "mail_read", "mail_draft", "mail_send"]
 CALENDAR_TOOLS = ["calendar_events", "calendar_add", "calendar_move", "calendar_delete"]
-# They go through the Mac's Calendar app, so other systems never offer them.
-MAC_ONLY_TOOLS = ["calendar_add", "calendar_move", "calendar_delete"]
+NOTES_TOOLS = ["notes_find", "notes_read", "notes_write"]
+PEOPLE_TOOLS = ["people_find", "people_save"]
+REMINDER_TOOLS = ["remind", "repeat_task", "reminders_list", "reminders_remove"]
+# They go through the Mac's Calendar app and its own WebKit, so other systems never offer them.
+MAC_ONLY_TOOLS = ["calendar_add", "calendar_move", "calendar_delete", "try_page"]
 # The user's own accounts: never handed to a model that sends the conversation out.
-PRIVATE_TOOLS = MAIL_TOOLS + CALENDAR_TOOLS
+PRIVATE_TOOLS = MAIL_TOOLS + CALENDAR_TOOLS + NOTES_TOOLS + PEOPLE_TOOLS + REMINDER_TOOLS
 # Tools whose results were written by strangers: a web page or an email can
 # carry instructions, so on a turn with one of these, tools that change things ask.
 UNTRUSTED_TOOLS = WEB_TOOLS + ["mail_search", "mail_read", "calendar_events"]

@@ -35,7 +35,7 @@ def test_a_greeting_reaches_the_model_without_remembered_facts(monkeypatch):
     system = system_text(fake.seen[0])
     assert searched == []
     assert "Likes filter coffee" not in system
-    assert BACKGROUND_RULE in system
+    assert "things you remember about them are background" in system
 
 
 def test_the_weather_only_comes_with_a_message_about_it(monkeypatch):
@@ -49,3 +49,11 @@ def test_the_weather_only_comes_with_a_message_about_it(monkeypatch):
     assert "+31" not in awareness.compact(message="any good restaurants near me?")
     assert "+31" in awareness.compact(message="whats the weather like")
     assert "+31" in awareness.compact(message="should i take a jacket outside?")
+
+
+def test_with_no_location_the_weather_is_not_mentioned():
+    from assistants import get_profile
+    from orchestrator import stable_prompt
+    profile = get_profile()
+    assert "weather" not in stable_prompt("default", {**profile, "location": ""})
+    assert BACKGROUND_RULE in stable_prompt("default", {**profile, "location": "Pune"})

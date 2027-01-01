@@ -1,3 +1,4 @@
+import { PREF } from "@/lib/prefs";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeftIcon, CloseIcon, HistoryIcon, MicIcon, SpeakerIcon, SpeakerOffIcon, StopIcon } from "@/components/icons";
 import VoiceStatus from "./VoiceStatus";
@@ -27,7 +28,7 @@ import { Speaker, fillerFor, takeSentences } from "../lib/speaker";
    the text arriving and the audio still playing after it has. Only replies
    that start while this screen is open are spoken, never older ones. */
 
-const SPEAK_KEY = "shadow.voice.speak";
+const SPEAK_KEY = PREF.speak;
 
 type VoiceState = "idle" | "listening" | "thinking" | "transcribing" | "speaking";
 
@@ -293,7 +294,7 @@ export default function VoiceScreen({ messages, streaming, onSend, onStop, onExi
         <button
           type="button"
           onClick={onExit}
-          className="flex items-center gap-1.5 rounded-[10px] px-2.5 py-1.5 text-[13px] text-ink-muted transition-[background-color,color,scale] duration-150 hover:bg-ink/[0.06] hover:text-ink enabled:active:scale-[0.96]"
+          className="flex items-center gap-1.5 rounded-control px-2.5 py-1.5 text-[13px] text-ink-muted transition-[background-color,color,scale] duration-150 hover:bg-ink/[0.06] hover:text-ink enabled:active:scale-[0.96]"
         >
           <ArrowLeftIcon width={15} height={15} />
           Back to chat
@@ -308,7 +309,7 @@ export default function VoiceScreen({ messages, streaming, onSend, onStop, onExi
           title={voiceHint ?? (speakOn ? "Replies are spoken. Click to mute." : "Replies are muted. Click to speak them.")}
           aria-label={speakOn ? "Mute spoken replies" : "Speak replies out loud"}
           aria-pressed={speakOn}
-          className="rounded-[10px] p-2 text-ink-muted transition-[background-color,color,scale] duration-150 hover:bg-ink/[0.06] hover:text-ink enabled:active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-50"
+          className="rounded-control p-2 text-ink-muted transition-[background-color,color,scale] duration-150 hover:bg-ink/[0.06] hover:text-ink enabled:active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-50"
         >
           {canSpeak ? <SpeakerIcon width={16} height={16} /> : <SpeakerOffIcon width={16} height={16} />}
         </button>
@@ -318,7 +319,7 @@ export default function VoiceScreen({ messages, streaming, onSend, onStop, onExi
           title="History"
           aria-label="Show conversation history"
           aria-expanded={historyOpen}
-          className={`rounded-[10px] p-2 transition-[background-color,color,scale] duration-150 hover:bg-ink/[0.06] enabled:active:scale-[0.96] ${
+          className={`rounded-control p-2 transition-[background-color,color,scale] duration-150 hover:bg-ink/[0.06] enabled:active:scale-[0.96] ${
             historyOpen ? "bg-ink/[0.08] text-ink" : "text-ink-muted hover:text-ink"
           }`}
         >
@@ -352,7 +353,7 @@ export default function VoiceScreen({ messages, streaming, onSend, onStop, onExi
                   type="button"
                   onClick={() => setError(null)}
                   aria-label="Dismiss"
-                  className="shrink-0 rounded p-0.5 transition-colors hover:text-ink"
+                  className="shrink-0 rounded-xs p-0.5 transition-colors hover:text-ink"
                 >
                   <CloseIcon width={12} height={12} />
                 </button>

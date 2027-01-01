@@ -5,6 +5,8 @@
    so closing is the same gesture reversed and quicker. */
 .animate-pop-out { animation: pop-out 140ms var(--ease-smooth) both; }
 .animate-fade-out { animation: fade-out 140ms var(--ease-smooth) both; }
+.animate-rise-out { animation: rise-out 140ms var(--ease-smooth) both; }
+@keyframes rise-out { to { opacity: 0; transform: translateY(6px); } }
 
 /* Waiting states that shouldn't flash. Anything that usually resolves in
    under a quarter second says nothing until it's slow enough to be worth a word. */
@@ -204,6 +206,10 @@
   animation: caret 1s steps(1) infinite;
 }
 @keyframes caret { 50% { opacity: 0; } }
+
+/* A selection tick grows from its middle on the row it lands on. */
+.tick-in { animation: tick-in 200ms var(--ease-smooth) both; }
+@keyframes tick-in { from { transform: scaleY(0); } }
 
 /* A meter that fills once when its value arrives. */
 .meter-fill {
@@ -460,3 +466,51 @@
 @media (prefers-reduced-motion: no-preference) {
   button:enabled:active .nudge-turn { rotate: -200deg; transition-duration: 300ms; }
 }
+
+/* Settings icons: each hints at its page under the pointer, once per hover.
+   Parts move inside the drawing (the dial's needle, the lock's shackle); the
+   rest move whole. The page you are on stays still. */
+.nudge-tilt, .nudge-dip, .nudge-wrench, .nudge-push, .nudge-settle, .i-lean {
+  transition: translate 150ms var(--ease-smooth), rotate 200ms var(--ease-smooth), scale 200ms var(--ease-smooth);
+}
+.nudge-settle { transform-origin: 50% 85%; }
+.i-needle { transform-box: view-box; transform-origin: 12px 12.5px; }
+.i-spark, .i-dot { transform-box: fill-box; transform-origin: center; }
+.i-draw { stroke-dasharray: 1; }
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .set-nav button:not([aria-current]):hover {
+    .nudge-tilt { rotate: -10deg; }
+    .nudge-dip { translate: 0 1.5px; }
+    .nudge-wrench { rotate: -25deg; }
+    .nudge-push { translate: 0 -1.5px; }
+    .nudge-settle { scale: 1 0.88; }
+    .i-lean { translate: -1px 0; }
+    .i-needle { animation: i-swing 360ms var(--ease-smooth); }
+    .i-spark { animation: i-twinkle 360ms var(--ease-smooth); }
+    .i-shackle { animation: i-shackle 360ms var(--ease-smooth); }
+    .i-dot { animation: i-bounce 300ms var(--ease-smooth); }
+    .i-draw { animation: i-draw 360ms var(--ease-smooth); }
+  }
+}
+@keyframes i-swing { 50% { rotate: 70deg; } }
+@keyframes i-twinkle { 50% { scale: 1.35; rotate: 45deg; } }
+@keyframes i-shackle { 45% { translate: 0 -2px; } }
+@keyframes i-bounce { 40% { translate: 0 -2.5px; } }
+@keyframes i-draw { from { stroke-dashoffset: 1; } }
+
+/* Settings pages: rows come in one after another, at most 180ms apart from
+   the first, so a long page never waits on its own animation. */
+.rows-in .divide-y > * { animation: rise 240ms var(--ease-smooth) both; }
+.rows-in .divide-y > :nth-child(2) { animation-delay: 30ms; }
+.rows-in .divide-y > :nth-child(3) { animation-delay: 60ms; }
+.rows-in .divide-y > :nth-child(4) { animation-delay: 90ms; }
+.rows-in .divide-y > :nth-child(5) { animation-delay: 120ms; }
+.rows-in .divide-y > :nth-child(6) { animation-delay: 150ms; }
+.rows-in .divide-y > :nth-child(n + 7) { animation-delay: 180ms; }
+
+/* A choice's sliding thumb leans toward where it is going, then settles.
+   Two names so the same animation replays on every change. */
+.stretch-a { animation: stretch-a 260ms var(--ease-smooth); }
+.stretch-b { animation: stretch-b 260ms var(--ease-smooth); }
+@keyframes stretch-a { 35% { scale: 1.18 1; } }
+@keyframes stretch-b { 35% { scale: 1.18 1; } }

@@ -31,6 +31,8 @@ export interface PermissionRequest {
   preview?: string | null;
   /** For a command, the rule "Always allow" would save, like "npm test". */
   rule?: string | null;
+  /** It deletes something, so it asks every time and "Always allow" isn't offered. */
+  once?: boolean;
   decision: Decision | null;
 }
 
@@ -44,9 +46,15 @@ export interface Failure {
 
 export interface Message {
   id: string;
+  /** The React key it was first drawn under, kept when the brain's id replaces the client's. */
+  key?: string;
   role: Role;
   content: string;
   images?: string[];
+  /** Uploaded videos; the brain also records each as a line in the saved text. */
+  videos?: VideoAttachment[];
+  /** Attached files and folders, until the brain's text carries them. */
+  files?: string[];
   tools?: ToolEntry[];
   route?: string | null;
   router?: RouterDecision | null;
@@ -63,8 +71,15 @@ export interface Message {
   rating?: Rating;
   /** Options picked on this reply's quiz cards, by tool index. */
   quiz?: Record<string, (number | null)[]>;
+  /** Set by the brain on a reply whose tools changed files. */
+  workspace?: string;
+  /** The files put back when the reply's changes were undone. */
+  undone?: string[];
   /** Written in plan mode: a plan waiting for "go ahead". */
   plan_mode?: boolean;
+  handoff?: Handoff | null;
+  /** What a "remember…" message saved; empty when nothing could be kept. */
+  remembered?: string[] | null;
   rating_reason?: string | null;
   rating_reason_code?: string | null;
   /** What the turn is waiting on right now, from a status event. */
@@ -73,6 +88,14 @@ export interface Message {
   steps?: number;
   cool?: boolean;
   timing?: Timing | null;
+}
+
+/** The job was more than the model in use does well, and what could take it over. */
+export interface Handoff {
+  /** "big": a whole app was asked for. "stuck": the code it wrote still fails. */
+  reason: "big" | "stuck";
+  /** null when no stronger model fits this computer and none was added. */
+  to: { tier: string; label: string; model: string; installed: boolean; download_gb: number | null; host: string | null } | null;
 }
 
 export interface Timing {
@@ -107,6 +130,8 @@ export interface ModelInfo {
   /** Whether this computer can run it, downloaded or not. */
   fits?: boolean;
   needs?: string | null;
+  /** One or two words on how fast it runs on this computer. */
+  expect?: string | null;
   strong?: boolean;
   download_gb?: number | null;
   download_approx?: boolean;
@@ -161,6 +186,12 @@ export interface SkillDetail {
   files: string[];
 }
 
+export interface VideoAttachment {
+  /** The name the brain stored it under, from POST /videos. */
+  file: string;
+  name: string;
+}
+
 export interface ImageAttachment {
   id: string;
   dataUrl: string;
@@ -188,12 +219,12 @@ export type StreamEvent =
       cool?: boolean;
     }
   | { type: "status"; text: string }
-  | { type: "permission"; id: string; name: string; args?: Record<string, unknown>; preview?: string | null; rule?: string | null }
+  | { type: "permission"; id: string; name: string; args?: Record<string, unknown>; preview?: string | null; rule?: string | null; once?: boolean }
   | { type: "permission_result"; id: string; decision: Decision }
   | { type: "tool_start"; name: string; args?: Record<string, unknown> }
   | { type: "tool_end"; name: string; result: string }
   | { type: "token"; text: string }
-  | { type: "done"; reply: string; timing?: Timing | null; plan_mode?: boolean }
+  | { type: "done"; reply: string; timing?: Timing | null; plan_mode?: boolean; handoff?: Handoff | null; remembered?: string[] | null }
   | { type: "usage"; turn: number; today: number; host: string }
   | { type: "error"; message: string; kind?: string; action?: string; model?: string };
 

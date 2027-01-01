@@ -1,0 +1,82 @@
+/* Whole-screen transitions, chosen by html[data-move] (lib/move.ts). Names
+   are given only during the move that needs them, so nothing else on the page
+   is lifted out of its place. */
+
+/* The new screen can be used while the old one is still leaving. */
+::view-transition { pointer-events: none; }
+
+@keyframes move-from { from { opacity: 0; transform: var(--from); } }
+@keyframes move-to { to { opacity: 0; transform: var(--to); } }
+
+/* Setup, one question to the next: the old one leaves, the new one's own
+   entrance plays, and the light behind them keeps rising. */
+:is([data-move="next"], [data-move="back"], [data-move="enter"]) .onb-step { view-transition-name: step; }
+::view-transition-new(step) { animation: none; }
+::view-transition-old(step) {
+  --to: translateY(-28px);
+  animation: move-to 220ms var(--ease-smooth) both;
+}
+[data-move="back"]::view-transition-old(step) { --to: translateY(28px); }
+
+/* Out of setup: the mark flies to its place in the sidebar, the light sinks,
+   and the app arrives around it. */
+[data-move="enter"] :is(.onb-mark, .home-mark) { view-transition-name: mark; }
+[data-move="enter"] .onb-light { view-transition-name: light; }
+[data-move="enter"] .app-sidebar { view-transition-name: sidebar; }
+[data-move="enter"] .workspace { view-transition-name: workspace; }
+[data-move="enter"]::view-transition-group(mark) {
+  z-index: 2;
+  animation-duration: 560ms;
+  animation-timing-function: var(--ease-drawer);
+}
+[data-move="enter"]::view-transition-old(light) {
+  --to: translateY(45%);
+  animation: move-to 800ms var(--ease-smooth) both;
+}
+[data-move="enter"]::view-transition-new(sidebar) {
+  --from: translateX(-32px);
+  animation: move-from 500ms 380ms var(--ease-smooth) both;
+}
+[data-move="enter"]::view-transition-new(workspace) {
+  --from: translateY(36px) scale(0.985);
+  animation: move-from 700ms 160ms var(--ease-smooth) both;
+}
+
+/* Inside the app only the workspace changes. The sidebar is lifted too, but
+   only to stay above it: peeking, it lies over the workspace. */
+:is([data-move^="voice"], [data-move^="paper"]) .workspace { view-transition-name: workspace; }
+:is([data-move^="voice"], [data-move^="paper"]) .app-sidebar { view-transition-name: sidebar; }
+:is([data-move^="voice"], [data-move^="paper"])::view-transition-group(sidebar) { z-index: 1; }
+:is([data-move^="voice"], [data-move^="paper"])::view-transition-old(sidebar) { display: none; }
+:is([data-move^="voice"], [data-move^="paper"])::view-transition-new(sidebar) { animation: none; }
+:is([data-move="next"], [data-move="back"], [data-move^="voice"], [data-move^="paper"])::view-transition-old(root) { display: none; }
+:is([data-move="next"], [data-move="back"], [data-move^="voice"], [data-move^="paper"])::view-transition-new(root) { animation: none; }
+
+:is([data-move^="voice"], [data-move^="paper"])::view-transition-old(workspace) {
+  animation: move-to 160ms var(--ease-smooth) both;
+}
+:is([data-move^="voice"], [data-move^="paper"])::view-transition-new(workspace) {
+  animation: move-from 280ms var(--ease-smooth) both;
+}
+[data-move="voice"]::view-transition-new(workspace) { --from: translateY(28px); }
+[data-move="voice-out"]::view-transition-old(workspace) { --to: translateY(28px); }
+[data-move="paper"]::view-transition-new(workspace) { --from: translateX(28px); }
+[data-move="paper-out"]::view-transition-old(workspace) { --to: translateX(28px); }
+
+/* The assistants page is a level above the app: going up steps back from
+   the window, choosing one goes into it. */
+:is([data-move="in"], [data-move="out"])::view-transition-old(root) { animation: move-to 180ms var(--ease-smooth) both; }
+:is([data-move="in"], [data-move="out"])::view-transition-new(root) { animation: move-from 280ms var(--ease-smooth) both; }
+[data-move="out"]::view-transition-old(root) { --to: scale(0.97); }
+[data-move="out"]::view-transition-new(root) { --from: scale(1.03); }
+[data-move="in"]::view-transition-old(root) { --to: scale(1.03); }
+[data-move="in"]::view-transition-new(root) { --from: scale(0.97); }
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*) { animation-duration: 0s !important; }
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    --from: none !important;
+    --to: none !important;
+  }
+}

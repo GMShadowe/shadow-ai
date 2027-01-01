@@ -6,6 +6,8 @@ import pytest
 
 from tools import read_only
 
+pytestmark = pytest.mark.skipif(os.name == "nt", reason="every command asks on Windows")
+
 
 @pytest.fixture(autouse=True)
 def workspace(tmp_path, monkeypatch):

@@ -5,13 +5,17 @@ import json
 import os
 import re
 import sqlite3
+import shutil
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
-from assistants import chats_db_path, images_dir
+import attached
+from selection import MARK
+from assistants import chats_db_path, images_dir, videos_dir
 
 IMAGE_NAME = re.compile(r"^[0-9a-f]{32}\.(jpg|png|webp|gif)$")
+VIDEO_NAME = re.compile(r"^v[0-9a-f]{32}\.(mp4|mov|m4v|mkv|webm|avi|3gp)$")
 
 
 def _now() -> str:
@@ -60,6 +64,10 @@ def init() -> None:
                 conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
                 seq INTEGER NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS message_vectors (
+                message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+                vec BLOB NOT NULL
+            );
         """)
 
 
@@ -84,6 +92,31 @@ def save_image(b64: str, aid: str | None = None) -> str:
     with open(os.path.join(folder, name), "wb") as f:
         f.write(data)
     return name
+
+
+def video_path(name: str, aid: str | None = None) -> str | None:
+    if not VIDEO_NAME.match(name or ""):
+        return None
+    path = os.path.join(videos_dir(aid), name)
+    return path if os.path.isfile(path) else None
+
+
+def attached_videos(cid: str, aid: str | None = None) -> list[dict]:
+    """Every video sent in a chat as {file, name}, newest last."""
+    with _db(aid) as conn:
+        rows = conn.execute("SELECT meta FROM messages WHERE conversation_id = ? AND meta LIKE '%\"videos\"%' "
+                            "ORDER BY seq", (cid,)).fetchall()
+    return [v for r in rows for v in json.loads(r["meta"] or "{}").get("videos", [])]
+
+
+def _remove_attachments(meta: dict) -> None:
+    paths = [image_path(n) for n in meta.get("images", [])]
+    paths += [video_path(v.get("file", "")) for v in meta.get("videos", [])]
+    for path in filter(None, paths):
+        try:
+            os.remove(path)
+        except OSError as e:
+            print(f"[storage] couldn't delete {path}: {e}")
 
 
 def image_path(name: str) -> str | None:
@@ -119,9 +152,14 @@ def get_conversation(cid: str) -> dict | None:
     return {**dict(conv), "messages": messages}
 
 
+def title_from(message: str) -> str:
+    words, paths = attached.split(message.split(MARK)[-1])
+    return " ".join((words or ", ".join(p.split("/")[-1] for p in paths)).split())[:60] or "New chat"
+
+
 def ensure_conversation(cid: str, first_message: str, aid: str | None = None) -> None:
     now = _now()
-    title = " ".join(first_message.split())[:60] or "New chat"
+    title = title_from(first_message)
     with _db(aid) as conn:
         conn.execute(
             "INSERT OR IGNORE INTO conversations (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
@@ -152,10 +190,7 @@ def delete_conversation(cid: str) -> None:
         rows = conn.execute("SELECT meta FROM messages WHERE conversation_id = ?", (cid,)).fetchall()
         conn.execute("DELETE FROM conversations WHERE id = ?", (cid,))
     for r in rows:
-        for name in json.loads(r["meta"] or "{}").get("images", []):
-            path = image_path(name)
-            if path:
-                os.remove(path)
+        _remove_attachments(json.loads(r["meta"] or "{}"))
 
 
 def delete_all_conversations() -> int:
@@ -166,18 +201,14 @@ def delete_all_conversations() -> int:
         conn.execute("DELETE FROM conversations")
         conn.execute("DELETE FROM messages")
     for r in rows:
-        for name in json.loads(r["meta"] or "{}").get("images", []):
-            path = image_path(name)
-            if path:
-                try:
-                    os.remove(path)
-                except OSError as e:
-                    print(f"[storage] couldn't delete image {name}: {e}")
+        _remove_attachments(json.loads(r["meta"] or "{}"))
+    # Every video goes, sent or not: one uploaded and then taken off the message belongs to no chat.
+    shutil.rmtree(videos_dir(), ignore_errors=True)
     return removed
 
 
-def recent_history(cid: str, limit: int = 20) -> list[dict]:
-    with _db() as conn:
+def recent_history(cid: str, limit: int = 20, aid: str | None = None) -> list[dict]:
+    with _db(aid) as conn:
         rows = conn.execute(
             "SELECT role, content, meta FROM messages WHERE conversation_id = ? "
             "AND role IN ('user', 'assistant') ORDER BY seq DESC LIMIT ?",
@@ -192,6 +223,15 @@ def last_skill(cid: str, within: int = 6) -> str | None:
         if skill:
             return skill
     return None
+
+
+def last_undone(cid: str, aid: str | None = None) -> list[str]:
+    """The files put back after the newest reply that changed any, if they were."""
+    for message in reversed(recent_history(cid, 6, aid)):
+        meta = json.loads(message["meta"] or "{}")
+        if meta.get("workspace"):
+            return meta.get("undone") or []
+    return []
 
 
 def get_message(mid: str) -> dict | None:
@@ -285,6 +325,7 @@ def update_message(mid: str, content: str | None = None, meta_patch: dict | None
         else:
             conn.execute("UPDATE messages SET content = ?, meta = ? WHERE id = ?",
                          (content, json.dumps(meta), mid))
+            conn.execute("DELETE FROM message_vectors WHERE message_id = ?", (mid,))
         conn.execute("UPDATE conversations SET updated_at = ? WHERE id = ?", (_now(), row["conversation_id"]))
     return True
 
@@ -299,13 +340,7 @@ def delete_after(cid: str, seq: int) -> int:
         cur = conn.execute("DELETE FROM messages WHERE conversation_id = ? AND seq > ?", (cid, seq))
         removed = cur.rowcount
     for r in rows:
-        for name in json.loads(r["meta"] or "{}").get("images", []):
-            path = image_path(name)
-            if path:
-                try:
-                    os.remove(path)
-                except OSError as e:
-                    print(f"[storage] couldn't delete image {name}: {e}")
+        _remove_attachments(json.loads(r["meta"] or "{}"))
     return removed
 
 

@@ -65,7 +65,7 @@
   font-size: 0.875em;
   font-weight: 500;
   background: color-mix(in oklab, var(--color-ink) 10%, transparent);
-  border-radius: 0.25rem;
+  border-radius: var(--radius-xs);
   padding: 0.15em 0.3em;
 }
 
@@ -120,3 +120,6 @@
 .hljs-attr, .hljs-attribute, .hljs-property, .hljs-selector-class, .hljs-selector-id, .hljs-variable, .hljs-params { color: var(--code-attr); }
 .hljs-meta { color: var(--color-ink-muted); }
 .hljs-deletion { color: var(--color-danger); }
+
+.md .katex { font-size: 1.1em; }
+.md .katex-display { overflow-x: auto; overflow-y: hidden; padding-block: 0.25em; }

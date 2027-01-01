@@ -6,11 +6,12 @@ import {
   regenerateReply,
   stopChat,
   streamMessage,
+  Unreachable,
   warmRouter,
   type RunOptions,
 } from "@/lib/api";
 import { applyEvent, fromServer, placeholder, titleFrom, TurnError } from "@/features/chat/lib/conversation";
-import type { Conversation, ImageAttachment, Message, Rating, Spend, StreamEvent } from "@/types";
+import type { Conversation, ImageAttachment, Message, Rating, Spend, StreamEvent, VideoAttachment } from "@/types";
 
 type Request = (onEvent: (e: StreamEvent) => void, signal: AbortSignal) => Promise<void>;
 
@@ -71,7 +72,7 @@ export function useChatRunner({ active, options, setActiveId, setConversations, 
           ...m,
           role: "error",
           content: err.message,
-          error: err instanceof TurnError ? err.shadow : null,
+          error: err instanceof TurnError ? err.shadow : err instanceof Unreachable ? { kind: "unreachable", action: "retry" } : null,
           streaming: false,
         }));
       }
@@ -119,11 +120,11 @@ export function useChatRunner({ active, options, setActiveId, setConversations, 
     }
   }
 
-  async function send(text: string, images: ImageAttachment[] = [], skill: string | null = null, voice = false, first: { plan?: boolean; study?: boolean } = {}) {
+  async function send(text: string, images: ImageAttachment[] = [], skill: string | null = null, voice = false, first: { plan?: boolean; study?: boolean } = {}, videos: VideoAttachment[] = [], files: string[] = []) {
     if (pendingId !== null || active.messages === null) return;
     const convId = active.id;
     const reply = placeholder(skill);
-    const user: Message = { id: crypto.randomUUID(), role: "user", content: text, images: images.map((i) => i.dataUrl) };
+    const user: Message = { id: crypto.randomUUID(), role: "user", content: text, images: images.map((i) => i.dataUrl), videos, files };
 
     // Add the messages and move this chat to the top of the list.
     setConversations((prev) => {
@@ -133,7 +134,7 @@ export function useChatRunner({ active, options, setActiveId, setConversations, 
         ...conv,
         saved: !conv.anonymous,
         updatedAt: new Date().toISOString(),
-        title: conv.messages.length === 0 && !conv.anonymous ? titleFrom(text) : conv.title,
+        title: conv.messages.length === 0 && !conv.anonymous ? titleFrom(text || videos[0]?.name || files[0]?.split("/").pop() || "") : conv.title,
         messages: [...conv.messages, user, reply],
       };
       return [updated, ...prev.filter((c) => c.id !== convId)];
@@ -144,14 +145,14 @@ export function useChatRunner({ active, options, setActiveId, setConversations, 
       convId,
       reply.id,
       (onEvent, signal) =>
-        streamMessage(convId, text, { ...options, images: images.map((i) => i.base64), skill, voice, anonymous, planFirst: first.plan, studyFirst: first.study }, onEvent, signal),
+        streamMessage(convId, text, { ...options, images: images.map((i) => i.base64), videos, files, skill, voice, anonymous, planFirst: first.plan, studyFirst: first.study }, onEvent, signal),
       !anonymous,
     );
   }
 
   /* Ask the same question again. The old reply goes, on screen and in
      chats.db, and the current model/effort pickers are what runs. */
-  async function regenerate() {
+  async function regenerate(model: string | null = options.model) {
     if (pendingId !== null || !active.messages) return;
     const convId = active.id;
     const previous = active.messages;
@@ -161,7 +162,7 @@ export function useChatRunner({ active, options, setActiveId, setConversations, 
     const cut = previous.slice(0, previous.indexOf(lastUser) + 1);
     const reply = placeholder(previous[previous.length - 1]?.skill ?? null);
     update(convId, (c) => ({ ...c, messages: [...cut, reply] }));
-    await run(convId, reply.id, (onEvent, signal) => regenerateReply(convId, options, onEvent, signal));
+    await run(convId, reply.id, (onEvent, signal) => regenerateReply(convId, { ...options, model }, onEvent, signal));
   }
 
   /* Fix the last question and answer it again. */
@@ -212,7 +213,7 @@ export function useChatRunner({ active, options, setActiveId, setConversations, 
     const now = Date.now();
     if (now - lastWarm.current < WARM_EVERY_MS) return;
     lastWarm.current = now;
-    warmRouter(options.model).catch((e) => console.warn("[router] couldn't warm:", (e as Error).message));
+    warmRouter(options.model, active.id).catch((e) => console.warn("[router] couldn't warm:", (e as Error).message));
   }
 
   function abortAll() {

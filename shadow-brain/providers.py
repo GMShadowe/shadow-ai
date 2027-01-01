@@ -26,6 +26,8 @@ from dataclasses import dataclass, field
 
 import httpx
 
+import safety
+
 TIMEOUT = httpx.Timeout(connect=10.0, read=300.0, write=30.0, pool=10.0)
 
 
@@ -63,6 +65,9 @@ class Chunk:
 # ---- Ollama -----------------------------------------------------------------
 
 NUM_CTX = 16384
+# Qwen 3.5 ships with 1.5, which pushes it off words it has to repeat: a
+# variable name, a file path, the figure a tool just returned.
+QWEN_PRESENCE_PENALTY = 1.2
 KEEP_ALIVE = "30m"
 # Long enough for a slow machine to read a full 16K prompt, or for a model
 # to write a whole file into one tool call, both of which send nothing.
@@ -75,7 +80,7 @@ def ollama_client():
     global _ollama_client
     if _ollama_client is None:
         import ollama
-        _ollama_client = ollama.Client(timeout=OLLAMA_TIMEOUT)
+        _ollama_client = ollama.Client(timeout=OLLAMA_TIMEOUT, event_hooks=safety.client_hooks())
     return _ollama_client
 
 
@@ -83,8 +88,7 @@ def ollama_options(temperature: float | None = None) -> dict:
     # Every call to a chat model must send the same num_ctx: Ollama reloads
     # the whole model when it changes, and a greeting or a memory save sent
     # without it cost two reloads.
-    import cool
-    options = {"num_ctx": NUM_CTX, **cool.ollama_options()}
+    options = {"num_ctx": NUM_CTX}
     if temperature is not None:
         options["temperature"] = temperature
     return options
@@ -96,30 +100,52 @@ def keep_alive() -> str:
 
 
 def ollama_chat(model: str, messages: list[dict], schemas=None, temperature: float | None = None,
-                stream: bool = False, fmt: dict | None = None):
-    """fmt is a JSON schema the reply must follow (Ollama's structured output)."""
-    kwargs = {"model": model, "messages": messages, "think": False, "stream": stream,
-              "options": ollama_options(temperature), "keep_alive": keep_alive()}
+                stream: bool = False, fmt: dict | None = None, warming: bool = False, think: bool = False):
+    """fmt is a JSON schema the reply must follow (Ollama's structured output).
+    warming reads the messages and writes one token, so the next real request
+    that starts the same way finds them already read."""
+    if not warming:
+        _wait_for_preload(model)
+    options = ollama_options(temperature)
+    if model.startswith("qwen3.5"):
+        options["presence_penalty"] = QWEN_PRESENCE_PENALTY
+    if warming:
+        options["num_predict"] = 1
+    kwargs = {"model": model, "messages": messages, "think": think, "stream": stream,
+              "options": options, "keep_alive": keep_alive()}
     if schemas:
         kwargs["tools"] = schemas
     if fmt:
         kwargs["format"] = fmt
     make_room(model)
-    return ollama_client().chat(**kwargs)
+    if stream:
+        return _watched_stream(ollama_client().chat(**kwargs))
+    with safety.watched():
+        return ollama_client().chat(**kwargs)
+
+
+def _watched_stream(chunks):
+    with safety.watched():
+        yield from chunks
 
 
 ROOM_FOR_TWO_GB = 24
+ROOM_BESIDE_STRONGEST_GB = 48
 UNLOAD_WAIT_SECONDS = 60
 _ram_gb: int | None = None
 
 
-def room_for_two() -> bool:
+def room_for_two(model: str = "") -> bool:
+    """The strongest tier takes most of a 32 GB computer by itself."""
     global _ram_gb
     if _ram_gb is None:
         import psutil
         from hardware import memory_on_the_box
         _ram_gb = memory_on_the_box(psutil.virtual_memory().total / 1e9)
-    return _ram_gb >= ROOM_FOR_TWO_GB
+    from config import TIER_ORDER, load_tier_config
+    strongest = load_tier_config(TIER_ORDER[-1])["base_model"]
+    alone = model == strongest or strongest in loaded_chat_models()
+    return _ram_gb >= (ROOM_BESIDE_STRONGEST_GB if alone else ROOM_FOR_TWO_GB)
 
 
 def loaded_chat_models() -> list[str]:
@@ -143,30 +169,95 @@ def _others(model: str) -> list[str]:
     return [m for m in loaded_chat_models() if m not in (model, f"{model}:latest")]
 
 
+# What this run of Shadow loaded, which quitting gives back.
+_used: set[str] = set()
+_closing = False
+
+
+def let_go() -> None:
+    """For quitting: Ollama is a program of its own and would hold the model's gigabytes for up to half an hour more."""
+    global _closing
+    _closing = True
+    safety.cut()
+    if not _used or not safety.ollama_is_here():
+        return
+    import ollama
+    from memory.long_term import EMBED_MODEL
+    try:
+        client = ollama.Client(timeout=2)
+        for loaded in client.ps().models:
+            if any(safety._same(loaded.model, used) for used in (*_used, EMBED_MODEL)):
+                client.generate(model=loaded.model, keep_alive=0)
+                print(f"[model] unloaded {loaded.model}")
+    except Exception as e:
+        print(f"[model] couldn't unload the model, Ollama will by itself later: {type(e).__name__}: {e}")
+
+
 def make_room(model: str) -> None:
     """Below 24 GB only one chat model is held at a time. Ollama sizes memory
     by Metal's budget, not the machine's, so it loaded the 9B and the 4B
     together on a 16 GB Mac (a Plus chat's summary beside the Default
-    assistant's greetings) and swapped it into a five-minute freeze."""
-    if room_for_two():
+    assistant's greetings) and swapped it into a five-minute freeze.
+
+    Raises safety.Unsafe for a model this computer can't hold."""
+    if _closing:
+        raise safety.Unsafe("Shadow is closing, so it didn't start the model.")
+    _used.add(model)
+    safety.check_fits(ollama_client(), model)
+    _drop_saved_chats()
+    _unload_others(model)
+    safety.check_room(ollama_client(), model)
+
+
+def _unload(names: list[str]) -> list[str]:
+    """Returns the ones still loaded after the wait."""
+    for name in names:
+        ollama_client().generate(model=name, keep_alive=0)
+    deadline = time.monotonic() + UNLOAD_WAIT_SECONDS
+    left = names
+    while left and time.monotonic() < deadline:
+        time.sleep(0.25)
+        left = [m for m in loaded_chat_models() if m in names]
+    return left
+
+
+def _drop_saved_chats() -> None:
+    if not safety.saved_chats_too_big():
         return
     try:
+        names = loaded_chat_models()
+        print(f"[model] unloading {', '.join(names)}: the chats Ollama saved beside it take too much memory")
+        _unload(names)
+    except Exception as e:
+        print(f"[model] couldn't clear the chats Ollama saved: {type(e).__name__}: {e}")
+
+
+def _unload_others(model: str) -> None:
+    try:
+        if room_for_two(model):
+            return
         others = _others(model)
-        for name in others:
-            print(f"[model] unloading {name} before {model}: this computer can't hold both")
-            ollama_client().generate(model=name, keep_alive=0)
-        deadline = time.monotonic() + UNLOAD_WAIT_SECONDS
-        while others and time.monotonic() < deadline:
-            time.sleep(0.25)
-            others = _others(model)
         if others:
-            print(f"[model] {', '.join(others)} still loaded after {UNLOAD_WAIT_SECONDS}s, loading {model} anyway")
+            print(f"[model] unloading {', '.join(others)} before {model}: this computer can't hold both")
+        left = _unload(others)
+        if left:
+            print(f"[model] {', '.join(left)} still loaded after {UNLOAD_WAIT_SECONDS}s, loading {model} anyway")
     except Exception as e:
         print(f"[model] couldn't check what Ollama has loaded, loading {model} anyway: {type(e).__name__}: {e}")
 
 
-_preloading: set[str] = set()
+_preloading: dict[str, threading.Event] = {}
 _preload_lock = threading.Lock()
+PRELOAD_WAIT_SECONDS = 60
+
+
+def _wait_for_preload(model: str) -> None:
+    """Sent alongside a warm-up that is still reading the chat, a message
+    would read it all a second time instead of finding it read."""
+    with _preload_lock:
+        done = _preloading.get(model)
+    if done and not done.wait(PRELOAD_WAIT_SECONDS):
+        print(f"[model] the warm-up of {model} is still running after {PRELOAD_WAIT_SECONDS}s, sending anyway")
 
 
 def is_loaded(model: str) -> bool:
@@ -174,9 +265,11 @@ def is_loaded(model: str) -> bool:
     return model in names or f"{model}:latest" in names
 
 
-def preload(model: str) -> str:
+def preload(model: str, start: tuple[list[dict], list[dict] | None] | None = None) -> str:
     """Loads a chat model with the options a real message will send, so the
-    message doesn't wait for it. Returns at once; the load runs on a thread."""
+    message doesn't wait for it. With the start of a chat (its messages and
+    tool schemas) it reads that too: an unloaded model has forgotten the chat,
+    and re-reading it is most of the wait. Returns at once; runs on a thread."""
     try:
         if is_loaded(model):
             return "loaded"
@@ -186,24 +279,39 @@ def preload(model: str) -> str:
     with _preload_lock:
         if model in _preloading:
             return "loading"
-        _preloading.add(model)
-    threading.Thread(target=_load, args=(model,), daemon=True).start()
+        _preloading[model] = threading.Event()
+    threading.Thread(target=_load, args=(model, start), daemon=True).start()
     return "loading"
 
 
-def _load(model: str) -> None:
+def _load(model: str, start: tuple[list[dict], list[dict] | None] | None) -> None:
+    messages, schemas = start or ([], None)
     try:
-        ollama_chat(model, [])
-        print(f"[model] {model} loaded ahead of the message")
+        ollama_chat(model, messages, schemas, warming=True)
+        print(f"[model] {model} loaded ahead of the message" + (f", with {len(messages)} messages read" if messages else ""))
     except Exception as e:
         print(f"[model] couldn't load {model} ahead of the message: {e}")
     finally:
         with _preload_lock:
-            _preloading.discard(model)
+            _preloading.pop(model).set()
 
 
-def ollama_stream(model: str, messages: list[dict], schemas, temperature, num_ctx: int = NUM_CTX):
-    return ollama_chat(model, messages, schemas, temperature, stream=True)
+def ollama_stream(model: str, messages: list[dict], schemas, temperature, think: bool = False):
+    return ollama_chat(model, messages, schemas, temperature, stream=True, think=think)
+
+
+_thinkers: dict[str, bool] = {}
+
+
+def can_think(model: str) -> bool:
+    """Ollama refuses the whole request when a model that can't think is asked to."""
+    if model not in _thinkers:
+        try:
+            _thinkers[model] = "thinking" in (ollama_client().show(model).capabilities or [])
+        except Exception as e:
+            print(f"[model] couldn't ask Ollama whether {model} can think, so it won't: {type(e).__name__}: {e}")
+            return False
+    return _thinkers[model]
 
 
 # ---- OpenAI-compatible ------------------------------------------------------

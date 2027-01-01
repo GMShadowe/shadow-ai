@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Shadow",
+  "version": "../package.json",
+  "identifier": "in.co.shdw.shadow",
+  "build": { "frontendDist": "../splash" },
+  "app": { "windows": [], "security": { "capabilities": [] } },
+  "plugins": { "deep-link": { "desktop": { "schemes": ["in.co.shdw.shadow"] } } },
+  "bundle": {
+    "active": true,
+    "category": "Productivity",
+    "copyright": "Shadow",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "macOS": { "minimumSystemVersion": "14.0", "signingIdentity": "-", "hardenedRuntime": false },
+    "windows": { "nsis": { "installMode": "currentUser" } }
+  }
+}

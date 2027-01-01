@@ -6,6 +6,7 @@ import re
 import time
 
 import context
+import form_check
 import cool
 import permissions
 import providers
@@ -13,9 +14,12 @@ import usage
 from config import load_tier_config
 import assistants
 from tools.read_only import is_read_only
-from tools import command_rules
+from tools import command_rules, tables
 from tools.plan import reminder, unfinished
-from tools.shell import session_cwd
+from tools.shell import deletes, session_cwd
+import quote_check
+import small_change
+from self_check import SEEN, SelfCheck, syntax_note
 from tools.registry import SESSION_KEY, get_schemas, call_tool, preview
 from tools.state import UNTRUSTED_TOOLS
 
@@ -27,8 +31,14 @@ NUM_CTX = providers.NUM_CTX
 # over and over still ends.
 FREE_PLAN_STEPS = 4
 
+# This many steps in a row that repeat an earlier call and get the same answer
+# mean the model is going in circles.
+STUCK_STEPS = 3
+# Asking again is how a running task is waited for.
+MAY_REPEAT = {"task_output"}
+
 OUT_OF_STEPS = (
-    "You have used all your tool steps for this request. Without calling any tools, "
+    "You have to stop using tools now. Without calling any, "
     "briefly and honestly tell the user what you did, what worked, what didn't, "
     "and what they could ask you to do next."
 )
@@ -39,11 +49,13 @@ EMPTY_NUDGE = (
 # A reply that says it did something, in a turn where no tool ran. Small
 # models write "I've created the file" without calling write_file; the
 # nudge makes them either do it or say they didn't (CLAUDE.md, Honesty).
-_DID = (r"created|wrote|written|saved|made|deleted|removed|moved|renamed|ran|run|executed|opened|"
+# "I made you feel worse" and "I made a mistake" are not work done.
+_DID = (r"created|wrote|written|saved|made(?! (?:you|me|it (?:sound|seem|feel|worse)|that sound|things|(?:a|an|the|that|this) (?:\w+ )?(?:mistake|error|assumption|mess)))|deleted|removed|moved|renamed|ran|executed|opened|"
         r"installed|updated|edited|fixed|killed|stopped|searched|checked|looked up|fetched|downloaded|"
         r"sent|emailed|ordered|booked|placed|submitted|posted|started|launched|tested")
 CLAIMED_ACTION = re.compile(
     rf"\bI(?:['’]ve| have)? (?:just |already |now )?(?:{_DID})\b"
+    r"|\bI(?:['’]ve| have) (?:just |already |now )?run\b"
     r"|\bI(?:['’]ve| have)? (?:just |already )?found(?! it\b| that\b| this\b)"
     r"|\b(?:has|have) been (?:created|saved|written|deleted|removed|moved|renamed|updated|opened|"
     r"sent|placed|booked|ordered|submitted|emailed)\b"
@@ -157,7 +169,7 @@ def looks_only(name: str, args: dict, allowed: set[str], cwd: str | None = None)
     return is_read_only(args.get("command", ""), cwd)
 
 
-def _chat_stream(model, messages, schemas, temperature, provider=None):
+def _chat_stream(model, messages, schemas, temperature, provider=None, think=False):
     """One call, two possible destinations.
 
     Ollama defaults to a 4K context on most machines, which images and
@@ -166,7 +178,7 @@ def _chat_stream(model, messages, schemas, temperature, provider=None):
     """
     if provider and provider.get("kind") == "byok":
         return providers.openai_stream(provider, messages, schemas, temperature)
-    return providers.ollama_stream(model, messages, schemas, temperature)
+    return providers.ollama_stream(model, messages, schemas, temperature, think)
 
 
 def parse_arguments(raw) -> tuple[dict, str | None]:
@@ -229,10 +241,13 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                  max_steps: int = 6, temperature: float | None = None,
                  model_name: str | None = None, ask_tools: list[str] | None = None,
                  provider: dict | None = None, aid: str | None = None,
-                 question: dict | None = None, session: dict | None = None, planning: bool = False):
+                 question: dict | None = None, session: dict | None = None, planning: bool = False,
+                 think_tokens: int = 0, asked: str = ""):
     """planning: a plan-mode turn, which ends with a plan and a question on
     purpose, so neither "carry on with your plan" nor "you said you'd do it"
-    applies."""
+    applies. think_tokens: how long the model may think before each step, 0 for
+    not at all. asked: the user's own words, when they set a form for the answer
+    that can be counted."""
     model = model_name or MODEL_NAME
     allowed = set(tool_names or [])
     ask = set(ask_tools or [])
@@ -241,6 +256,13 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
     honesty_checked = False
     planned = False
     plan_checked = False
+    checks = SelfCheck(pages="try_page" in allowed)
+    rewrites = small_change.SmallChanges()
+    # Set by the orchestrator: what this turn was told about the user, beside the conversation itself.
+    known = (session or {}).get("known")
+    said = "\n".join(str(m.get("content") or "") for m in messages if m.get("role") != "system") if known is not None else ""
+    quote_tries = quote_check.TRIES if known is not None and not planning else 0
+    form_tries = form_check.TRIES if asked and not planning else 0
     try:
         rules = list(assistants.get_profile(aid).get("allowed_commands") or []) if aid is not None else []
     except Exception as e:
@@ -261,15 +283,24 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
 
     steps_left = max_steps
     free_plans = FREE_PLAN_STEPS
+    tried: set[tuple] = set()
+    repeats = 0
     while steps_left > 0:
         steps_left -= 1
         content = ""
+        thought = ""
         tool_calls = []
         # Tool results pile up as the turn goes on, so this runs every step,
         # not just once on the way in.
-        messages, _ = context.fit(messages, NUM_CTX, schemas, where="step", pin=question)
-        for chunk in _chat_stream(model, messages, schemas, temperature, provider):
+        messages, _ = context.fit(messages, NUM_CTX, schemas, context.RESERVE_TOKENS + think_tokens, where="step", pin=question)
+        for chunk in _chat_stream(model, messages, schemas, temperature, provider, think=bool(think_tokens)):
             msg = chunk.message
+            if getattr(msg, "thinking", None):
+                thought += msg.thinking
+                # Sent for every piece, because a turn can only be stopped at an event.
+                yield {"type": "status", "text": "Thinking it through"}
+                if len(thought) > think_tokens * context.CHARS_PER_TOKEN:
+                    break
             if msg.content:
                 content += msg.content
                 yield {"type": "token", "text": msg.content}
@@ -284,6 +315,12 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                        "host": provider.get("host", "")}
             if getattr(chunk, "done", False):
                 yield step_stats(chunk)
+
+        if thought and not content and not tool_calls and len(thought) > think_tokens * context.CHARS_PER_TOKEN:
+            print(f"[model] still thinking after {think_tokens} tokens, answering without it")
+            think_tokens = 0
+            steps_left += 1
+            continue
 
         if not tool_calls:
             if content.strip() and not ran_tool and not honesty_checked and claims_action(content):
@@ -302,8 +339,47 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                 messages.append({"role": "assistant", "content": content})
                 messages.append({"role": "user", "content": PLAN_NUDGE.format(left="; ".join(left))})
                 continue
+            unsaved = rewrites.unsaved() if content.strip() and steps_left else []
+            if unsaved:
+                names = ", ".join(unsaved)
+                print(f"[model] reply ends with a held rewrite never saved, asking for the change: {names}")
+                yield {"type": "tool_start", "name": "self_check", "args": {}}
+                yield {"type": "tool_end", "name": "self_check", "result": small_change.SEEN.format(files=names)}
+                messages.append({"role": "assistant", "content": content})
+                messages.append({"role": "user", "content": small_change.NUDGE.format(files=names)})
+                continue
+            due = checks.due() if content.strip() and steps_left and {"run_command", "try_page"} & allowed else None
+            if due:
+                print(f"[model] reply ends with code that is {due}, asking to check it")
+                yield {"type": "tool_start", "name": "self_check", "args": {}}
+                yield {"type": "tool_end", "name": "self_check", "result": SEEN[due]}
+                messages.append({"role": "assistant", "content": content})
+                messages.append({"role": "user", "content": checks.nudge(due)})
+                continue
+            wrong = form_check.problems(asked, content) if form_tries and steps_left else []
+            if wrong:
+                form_tries -= 1
+                print(f"[model] reply breaks the form asked for, asking again: {'; '.join(wrong)}")
+                yield {"type": "tool_start", "name": "self_check", "args": {}}
+                yield {"type": "tool_end", "name": "self_check", "result": form_check.SEEN.format(problems="; ".join(wrong))}
+                messages.append({"role": "assistant", "content": content})
+                messages.append({"role": "user", "content": form_check.NUDGE.format(problems="; ".join(wrong))})
+                continue
+            if quote_tries and content.strip() and steps_left:
+                results = "\n".join(str(m.get("content") or "") for m in messages if m.get("role") == "tool")
+                invented = quote_check.made_up(content, f"{known}\n{said}\n{results}")
+                if invented:
+                    quote_tries -= 1
+                    listed = ", ".join(invented[:5])
+                    print(f"[model] reply puts words in the user's mouth, asking again: {listed}")
+                    yield {"type": "tool_start", "name": "self_check", "args": {}}
+                    yield {"type": "tool_end", "name": "self_check", "result": quote_check.SEEN.format(made_up=listed)}
+                    messages.append({"role": "assistant", "content": content})
+                    messages.append({"role": "user", "content": quote_check.NUDGE.format(made_up=listed)})
+                    continue
             can_act = bool(allowed - NOT_ACTION_TOOLS)
-            if content.strip() and can_act and not planning and not honesty_checked and promises_action(content):
+            # A long answer that says "let me write that out" and does isn't a promise left hanging.
+            if content.strip() and can_act and not planning and not honesty_checked and len(content) < 600 and promises_action(content):
                 honesty_checked = True
                 print(f"[model] reply promises an action and stops, asking again: {content[:120]!r}")
                 yield {"type": "tool_start", "name": "honesty_check", "args": {}}
@@ -314,7 +390,7 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                 continue
             if content.strip():
                 messages.append({"role": "assistant", "content": content})
-                yield {"type": "final", "text": content}
+                yield {"type": "final", "text": content, **({"stuck": True} if checks.stuck else {})}
                 return
             if not nudged:
                 nudged = True
@@ -324,7 +400,8 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
             yield {"type": "final", "text": EMPTY_FALLBACK}
             return
 
-        messages.append({"role": "assistant", "content": content, "tool_calls": tool_calls})
+        messages.append({"role": "assistant", "content": content, "tool_calls": tool_calls,
+                         **({"thinking": thought} if thought else {})})
         ran_tool = True
         for call in tool_calls:
             name = call.function.name
@@ -335,9 +412,10 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                 # wording left the small models guessing, and they went on to
                 # try two more tools that weren't loaded either.
                 result = (f"Error: the '{name}' tool is not loaded for this message, so nothing ran. "
-                          "Don't try another tool instead. Tell the user plainly that you can't do this "
-                          "in this reply, and ask them to say it as a direct instruction so the right "
-                          "tools load next time.")
+                          "Don't try another tool instead. If they only asked for something you can write, like a "
+                          "plan, a list or an explanation, write all of it in your reply now. If it can't be done "
+                          "without the tool, tell the user plainly that you can't do this in this reply, and ask "
+                          "them to say it as a direct instruction so the right tools load next time.")
                 yield {"type": "tool_start", "name": name, "args": args}
                 yield {"type": "tool_end", "name": name, "result": result}
                 messages.append({"role": "tool", "tool_name": name, "content": result})
@@ -350,16 +428,27 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                 messages.append({"role": "tool", "tool_name": name, "content": bad_args})
                 continue
 
-            if (name in ask and not looks_only(name, args, allowed, session_cwd(session))
-                    and not user_allowed(name, args, allowed, rules)):
+            held = rewrites.hold(name, args) if "edit_file" in allowed else None
+            if held:
+                print(f"[model] {args['path']}: a rewrite touches several places, held back once")
+                yield {"type": "tool_start", "name": name, "args": args}
+                yield {"type": "tool_end", "name": name, "result": held}
+                messages.append({"role": "tool", "tool_name": name, "content": held})
+                continue
+
+            risky = name == "run_command" and deletes(args.get("command"))
+            if risky or (name in ask and not looks_only(name, args, allowed, session_cwd(session))
+                         and not user_allowed(name, args, allowed, rules)):
                 pid = permissions.create()
                 event = {"type": "permission", "id": pid, "name": name, "args": args}
-                affects = preview(name, args)
+                affects = preview(name, args, session)
                 if affects:
                     event["preview"] = affects
                 rule = offered_rule(name, args, allowed)
                 if rule:
                     event["rule"] = rule
+                if risky:
+                    event["once"] = True
                 yield event
                 decision = permissions.wait(pid)
                 yield {"type": "permission_result", "id": pid, "decision": decision}
@@ -376,6 +465,8 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                         print(f"[permissions] couldn't save 'always allow' for {name}: {e}")
                     ask.discard(name)
                 elif decision not in ("allow", "always_command"):
+                    checks.refused = checks.refused or name == "run_command"
+                    rewrites.held = {}
                     note = {"timeout": TIMED_OUT, "unattended": UNATTENDED}.get(decision, DENIED).format(name=name)
                     messages.append({"role": "tool", "tool_name": name, "content": note})
                     continue
@@ -386,6 +477,11 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
             args = {k: v for k, v in args.items() if k != SESSION_KEY}
             result = call_tool(name, {**args, SESSION_KEY: session} if session is not None else args)
             yield {"type": "tool_end", "name": name, "result": result}
+            checks.saw(name, args, result)
+            rewrites.saw(name, args, result)
+            result += syntax_note(name, args, result)
+            if "table_query" in allowed:
+                result += tables.hint(name, args, result)
             if name != "plan" and not planning:
                 result += reminder(session)
             messages.append({"role": "tool", "tool_name": name, "content": result})
@@ -393,6 +489,14 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
         if free_plans and all(c.function.name == "plan" for c in tool_calls):
             free_plans -= 1
             steps_left += 1
+
+        step = {(c.function.name, str(c.function.arguments), m["content"])
+                for c, m in zip(tool_calls, messages[-len(tool_calls):])}
+        repeats = repeats + 1 if step <= tried and not any(c.function.name in MAY_REPEAT for c in tool_calls) else 0
+        tried |= step
+        if repeats >= STUCK_STEPS:
+            print(f"[model] {repeats} steps in a row changed nothing, stopping: {tool_calls[0].function.name}")
+            break
 
         # Cool mode: a short rest between steps, so a long task doesn't run
         # the chip flat out from start to finish.
@@ -409,7 +513,7 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
 
     # Out of steps: one last pass with no tools, so the model explains honestly.
     yield {"type": "tool_start", "name": "out_of_steps", "args": {"limit": max_steps}}
-    yield {"type": "tool_end", "name": "out_of_steps", "result": "Step budget used up."}
+    yield {"type": "tool_end", "name": "out_of_steps", "result": "It kept repeating the same step." if repeats >= STUCK_STEPS else "Step budget used up."}
     messages.append({"role": "user", "content": OUT_OF_STEPS})
     content = ""
     messages, _ = context.fit(messages, NUM_CTX, None, where="final pass", pin=question)
@@ -426,4 +530,4 @@ def stream_model(messages: list[dict], tool_names: list[str] | None = None,
                    "today": usage.today_total(provider["tier"]),
                    "endpoint": provider["tier"],
                    "host": provider.get("host", "")}
-    yield {"type": "final", "text": content}
+    yield {"type": "final", "text": content, **({"stuck": True} if checks.stuck else {})}

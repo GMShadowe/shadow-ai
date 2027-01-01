@@ -1,3 +1,5 @@
+import { eachFile } from "@/features/files/each";
+import { SELECTED } from "@/lib/selection";
 import { API_BASE } from "@/lib/api";
 import type { ConversationSummary, ServerMessage } from "@/lib/api";
 import type { Conversation, Message, StreamEvent, ToolEntry } from "@/types";
@@ -23,6 +25,19 @@ export function fromServer(m: ServerMessage): Message {
   };
 }
 
+/** Carries each on-screen message's key onto the brain's copy of it, so the
+    reload after a turn doesn't remount (and replay the entrance of) what is
+    already on screen. Matched by position and role. */
+export function keepKeys(shown: Message[] | null, fresh: Message[]): Message[] {
+  return fresh.map((m, i) => {
+    const old = shown?.[i];
+    if (!old || old.role !== m.role) return m;
+    // The brain keeps a failure's words, not the button that fixes it.
+    const error = old.content === m.content ? old.error : undefined;
+    return { ...m, key: old.key ?? old.id, ...(error && { error }) };
+  });
+}
+
 /** The reply on screen while a turn streams in. */
 export function placeholder(skill: string | null = null): Message {
   return {
@@ -39,7 +54,7 @@ export function placeholder(skill: string | null = null): Message {
 }
 
 export function titleFrom(text: string): string {
-  return (text || "Image").replace(/\s+/g, " ").slice(0, 60);
+  return (text.split(SELECTED).pop() || "Image").replace(/\s+/g, " ").slice(0, 60);
 }
 
 /** The brain's explanation of a failure, carried on the thrown error. */
@@ -76,7 +91,7 @@ export function applyEvent(m: Message, event: StreamEvent): Message {
         content: "",
         tools: [
           ...tools,
-          { kind: "permission", id: event.id, name: event.name, args: event.args, preview: event.preview ?? null, rule: event.rule ?? null, decision: null },
+          { kind: "permission", id: event.id, name: event.name, args: event.args, preview: event.preview ?? null, rule: event.rule ?? null, once: event.once, decision: null },
         ],
       };
     case "permission_result":
@@ -106,7 +121,7 @@ export function applyEvent(m: Message, event: StreamEvent): Message {
     case "token":
       return { ...m, status: null, content: m.content + event.text };
     case "done":
-      return { ...m, content: event.reply, streaming: false, status: null, timing: event.timing ?? null, plan_mode: !!event.plan_mode };
+      return { ...m, content: event.reply, streaming: false, status: null, timing: event.timing ?? null, plan_mode: !!event.plan_mode, handoff: event.handoff ?? null, remembered: event.remembered ?? null };
     default:
       return m;
   }
@@ -120,12 +135,13 @@ const FILE_ARGS: Record<string, string[]> = {
   write_file: ["path"],
   edit_file: ["path"],
   move_file: ["source", "dest"],
+  table_query: ["path"],
   delete_file: ["path"],
 };
 
 export function touchedFiles(tools: ToolEntry[] = []): Map<string, string> {
   const out = new Map<string, string>();
-  for (const call of tools) {
+  for (const call of tools.flatMap(eachFile)) {
     if (call.kind === "permission") continue;
     for (const field of FILE_ARGS[call.name] ?? []) {
       const value = call.args?.[field];
