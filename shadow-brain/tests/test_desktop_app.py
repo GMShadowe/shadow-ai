@@ -75,7 +75,7 @@ def test_the_brain_serves_the_page_and_keeps_its_data_where_the_app_says(tmp_pat
 def test_the_brain_starts_with_its_stdin_held_open_and_ends_when_it_closes(tmp_path):
     """As the app runs it, in a process of its own."""
     data = tmp_path / "data"
-    data.mkdir()
+    data.mkdir(exist_ok=True)
     (data / "settings.json").write_text(json.dumps({"router": "keywords"}))
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
