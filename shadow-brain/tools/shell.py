@@ -80,7 +80,8 @@ def describe(command=None, background=None, session: dict | None = None) -> str:
 
 DELETES_RE = re.compile(
     r"(?:^|[\s;&|(/`])(?:rm|unlink|shred|truncate|del|erase|rd)\s|\s-delete\b|\bgit\b.*\s(?:clean|restore|reset\s.*--hard|checkout\s.*--(?:\s|$))"
-    r"|\brmtree\b|\bos\.(?:remove|unlink|rmdir)\b|\.unlink\(|\b(?:rm|unlink|rmdir)Sync\b|--delete\b", re.I)
+    r"|\brmtree\b|\bos\.(?:remove|unlink|rmdir)\b|\.unlink\(|\b(?:rm|unlink|rmdir)Sync\b|--delete\b"
+    r"|\brmdir\s+/|\bremove-item\b|\bclear-(?:content|recyclebin)\b|(?:^|[\s;&|(])format\s+[a-z]:", re.I)
 
 
 def deletes(command: str) -> bool:

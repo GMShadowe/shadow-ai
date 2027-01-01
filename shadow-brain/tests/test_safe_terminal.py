@@ -144,3 +144,11 @@ def test_a_delete_that_cant_be_put_back_is_refused(ws, monkeypatch):
     monkeypatch.setattr(shell, "_can_sandbox", lambda: False)
     assert "delete_file" in shell.run_command("rm a.txt")
     assert (ws / "a.txt").exists()
+
+
+def test_windows_own_ways_of_deleting_are_seen():
+    from tools import shell
+    for command in ("rmdir /s /q build", "rd /s build", "del notes.txt", 'powershell -c "Remove-Item -Recurse build"', "format d: /q"):
+        assert shell.deletes(command), command
+    for command in ("dir /s", "npm run format", "type notes.txt", "rmdir empty"):
+        assert not shell.deletes(command), command
