@@ -32,6 +32,7 @@ def data_dir(tmp_path, monkeypatch):
     from tests.helpers import redirect_data
 
     monkeypatch.setenv("HOME", str(tmp_path.parent))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path.parent))
     data = tmp_path / "data"
     data.mkdir()
     redirect_data(str(data), monkeypatch.setattr)

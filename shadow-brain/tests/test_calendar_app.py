@@ -2,6 +2,7 @@
 here because Calendar's scripting only returns the first one, picked
 calendars only, read offline, and never read twice when a calendar is also
 added by link. The Calendar app itself is never touched."""
+import os
 import json
 from datetime import date
 
@@ -21,6 +22,8 @@ def raw(title, start, end, rule="", excluded=(), uid="", calendar="Home", all_da
 @pytest.fixture(autouse=True)
 def ist(monkeypatch):
     import time
+    if os.name == "nt":
+        pytest.skip("Windows can't be given another timezone for one test")
     monkeypatch.setenv("TZ", "Asia/Kolkata")
     time.tzset()
     yield

@@ -62,6 +62,8 @@ def feed(monkeypatch):
         return netguard.Response(status=200, url=url, body=body)
 
     monkeypatch.setattr(netguard, "request", request)
+    if os.name == "nt":
+        pytest.skip("Windows can't be given another timezone for one test")
     monkeypatch.setenv("TZ", "Asia/Kolkata")
     import time
     time.tzset()

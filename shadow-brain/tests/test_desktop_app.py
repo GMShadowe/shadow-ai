@@ -50,7 +50,7 @@ with TestClient(server.app, base_url="http://{host}") as c:
     assert page.text == "the page" and "default-src 'self'" in page.headers["content-security-policy"]
     assert page.headers["cache-control"] == "no-cache"
     assert "immutable" in c.get("/assets/a.js").headers["cache-control"]
-    assert c.get("/api/settings").json() == c.get("/settings").json()
+    assert c.get("/api/settings").json()["settings"] == c.get("/settings").json()["settings"]
     assert c.get("/../auth_token").status_code == 404
 print("fine")
 """

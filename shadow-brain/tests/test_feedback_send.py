@@ -56,6 +56,7 @@ def test_feedback_that_did_not_arrive_is_never_called_sent(client, wire, answer)
 def test_the_log_is_offered_without_the_home_folder(tmp_path, monkeypatch):
     log = tmp_path / "brain.log"
     monkeypatch.setenv("HOME", "/Users/someone")
+    monkeypatch.setenv("USERPROFILE", "/Users/someone")
     (tmp_path / "brain.log.old").write_text("crashed in /Users/someone/x")
     log.write_text("fine now")
     monkeypatch.setattr(feedback_send, "LOG", str(log))

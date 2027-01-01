@@ -109,6 +109,8 @@ def _folder(target: str, cwd: str) -> str | None:
 def is_read_only(command: str, cwd: str | None = None) -> bool:
     """cwd is where the chat's shell is now; relative paths are judged from
     there. A cd that stays inside the workspace only moves the shell."""
+    if os.name == "nt":
+        return False  # these are sh's rules; cmd reads "..\\..\\secret.txt" and %NAME% its own way
     command = str(command or "").strip()
     cwd = cwd or get_workspace()
     match = CD_THEN.match(command)

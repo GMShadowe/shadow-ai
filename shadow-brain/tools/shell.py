@@ -318,9 +318,9 @@ def failure_hint(command: str, stderr: str, code: int) -> str:
                 "the exact command to run in their own terminal. Don't look for a way around this.")
     if code == 0:
         return ""
-    if code == 127 or "command not found" in stderr:
-        missing = re.search(r"([\w.\-]+): (?:command )?not found", stderr)
-        name = missing.group(1) if missing else "That command"
+    if code == 127 or "command not found" in stderr or "is not recognized as an internal or external command" in stderr:
+        missing = re.search(r"([\w.\-]+): (?:command )?not found|'([\w.\-]+)' is not recognized", stderr)
+        name = missing.group(1) or missing.group(2) if missing else "That command"
         if name in _tool_names():
             return (f"{name} is one of your tools, not a shell command. Call the {name} tool directly "
                     "instead of typing it into run_command.")
