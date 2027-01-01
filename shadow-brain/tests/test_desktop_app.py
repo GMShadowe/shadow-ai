@@ -1,4 +1,3 @@
-import io
 import json
 import os
 import socket
@@ -103,10 +102,6 @@ def test_the_brain_starts_with_its_stdin_held_open_and_ends_when_it_closes(tmp_p
             brain.wait()
 
 
-class Stdin:
-    buffer = io.BytesIO(b"")
-
-
 def test_the_brain_stops_its_replies_when_the_app_goes_away(client, monkeypatch):
     import desktop
     import server as brain
@@ -116,7 +111,7 @@ def test_the_brain_stops_its_replies_when_the_app_goes_away(client, monkeypatch)
 
     stop = threading.Event()
     monkeypatch.setitem(brain._stops, "a chat", (stop, brain._Partial()))
-    monkeypatch.setattr(sys, "stdin", Stdin)
+    monkeypatch.setattr(desktop, "_until_the_app_goes", lambda: None)
     server = Server()
     desktop.stop_with_the_app(server)
     assert server.should_exit and stop.is_set()

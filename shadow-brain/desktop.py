@@ -4,6 +4,7 @@ import faulthandler
 import os
 import sys
 import threading
+import time
 
 import uvicorn
 
@@ -14,8 +15,23 @@ MEMORY_SECONDS = 3.5
 TURN_SECONDS = 1
 
 
+def _until_the_app_goes() -> None:
+    if os.name != "nt":
+        sys.stdin.buffer.read()
+        return
+    # On Windows a read that waits holds the pipe, and a library that looks at stdin while it loads then waits forever.
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+    look = ctypes.WinDLL("kernel32").PeekNamedPipe
+    look.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+    pipe = msvcrt.get_osfhandle(0)
+    while look(pipe, None, 0, None, None, None):
+        time.sleep(0.2)
+
+
 def stop_with_the_app(server: uvicorn.Server) -> None:
-    sys.stdin.buffer.read()
+    _until_the_app_goes()
     if not server.started:
         os._exit(0)  # still loading: nothing has been asked of it, so there is nothing to save
     sys.modules["server"].stop_turns()
