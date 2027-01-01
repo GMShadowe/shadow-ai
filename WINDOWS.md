@@ -5,8 +5,12 @@ follow it too. Give the agent this:
 
 > Clone https://github.com/GMShadowe/shadow-ai and set up Shadow on this PC by following WINDOWS.md.
 
-**Shadow isn't ready on Windows yet.** GitHub builds the installer and runs the brain's tests on Windows, but the installed app
-doesn't start its brain there so far, and nobody has used it on a real PC. Expect to find problems. If one needs
+**There is an installer to test:** get the newest one from https://github.com/GMShadowe/shadow-ai/releases, install
+[Ollama](https://ollama.com/download) and open it once, then run it (More info, then Run anyway: it isn't signed). Steps 1 to 3
+are only for running Shadow from source or building it yourself.
+
+**It is early.** On a clean Windows machine the app installs, opens and quits, and the brain's tests pass. Nobody has used it
+on a real PC with a model yet, so expect to find problems. If one needs
 a code change, tell the user what you changed, and offer to open an issue or a pull request.
 
 ## 1. What it needs

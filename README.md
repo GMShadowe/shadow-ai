@@ -19,7 +19,8 @@ Built by [shadow](https://github.com/GMShadowe).
 `laya-fine-tune/` (training scratch space for the router) is not part of
 this release yet.
 
-On Windows, follow [WINDOWS.md](WINDOWS.md), or point your coding agent at it.
+On Windows there is a [test installer](https://github.com/GMShadowe/shadow-ai/releases). What works there and what hasn't been
+tried is in [WINDOWS.md](WINDOWS.md), which also says how to run it from source.
 
 ## The desktop app
 
