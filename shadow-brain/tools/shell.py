@@ -11,7 +11,7 @@ import threading
 import time
 
 import tasks
-from config import get_workspace
+from config import get_workspace, relative
 from settings import get_settings
 from tools import undo_copy
 from tools.read_only import is_read_only
@@ -119,7 +119,7 @@ def _at_stake(command: str, cwd: str) -> str:
     if not found:
         return "This deletes or throws away files."
     count = sum(found.values())
-    names = [os.path.relpath(p, get_workspace()) for p in found]
+    names = [relative(p, get_workspace()) for p in found]
     return (f"This deletes {count:,} {'file' if count == 1 else 'files'}: {', '.join(names[:4])}"
             + (f" and {len(names) - 4} more" if len(names) > 4 else "") + ".")
 
@@ -225,7 +225,7 @@ def _remember(session: dict, state_file: str, base_env: dict) -> str:
 
 
 def _relative(path: str) -> str:
-    rel = os.path.relpath(path, get_workspace())
+    rel = relative(path, get_workspace())
     return "the workspace" if rel == "." else rel
 
 

@@ -10,7 +10,7 @@ import unicodedata
 import zipfile
 
 import attached
-from config import get_workspace
+from config import get_workspace, relative
 from tools import documents, files
 
 FOLDER = "Attachments"
@@ -104,7 +104,7 @@ def first_look(paths: list[str]) -> list[tuple[str, dict, str]]:
         full = files._safe_path(path)
         if os.path.isdir(full):
             calls.append(("list_dir", {"path": path}, files.list_dir(path)))
-            inside = [os.path.relpath(f, get_workspace()) for f in sorted(files._walk(full))]
+            inside = [relative(f, get_workspace()) for f in sorted(files._walk(full))]
             if len(inside) <= FOLDER_READS:
                 to_read += inside
         else:
@@ -119,7 +119,7 @@ def info(path: str) -> dict:
         raise FileNotFoundError(path)
     folder = os.path.isdir(full)
     inside = [f for f in files._walk(full) if not os.path.islink(f)] if folder else [full]
-    return {"path": os.path.relpath(full, get_workspace()), "name": os.path.basename(full), "folder": folder,
+    return {"path": relative(full, get_workspace()), "name": os.path.basename(full), "folder": folder,
             "files": len(inside), "bytes": sum(os.path.getsize(f) for f in inside),
             "kind": "Folder" if folder else documents.KINDS.get(
                 documents.extension(full), documents.extension(full).lstrip(".").upper() or "File")}
@@ -136,7 +136,7 @@ def zipped(path: str) -> str:
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as z:
         for f in files._walk(full):
             if not os.path.islink(f):
-                z.write(f, os.path.join(top, os.path.relpath(f, full)))
+                z.write(f, os.path.join(top, relative(f, full)))
     return target
 
 

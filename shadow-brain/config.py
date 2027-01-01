@@ -60,6 +60,11 @@ def default_effort() -> str:
     return effort if effort in EFFORT_STEPS else "medium"
 
 
+def relative(path: str, start: str) -> str:
+    """With "/" on Windows too: the window, undo and the model all read names written this way."""
+    return os.path.relpath(path, start).replace(os.sep, "/")
+
+
 def get_workspace() -> str:
     path = os.path.realpath(os.path.expanduser(get_settings()["workspace"]))
     os.makedirs(path, exist_ok=True)

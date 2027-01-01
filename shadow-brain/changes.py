@@ -9,7 +9,7 @@ import re
 import shutil
 from datetime import datetime
 
-from config import get_workspace
+from config import get_workspace, relative
 from tools import documents, files, undo_copy
 
 BACKUP_RE = re.compile(r"The previous version was kept in Shadow's backups as ([^/\\]+)\.\Z")
@@ -62,11 +62,11 @@ def stamp(meta: dict) -> dict:
 
 
 def _rel(path) -> str:
-    return os.path.relpath(files._safe_path(str(path)), get_workspace())
+    return relative(files._safe_path(str(path)), get_workspace())
 
 
 def _under(path: str, folder: str) -> bool:
-    return path.startswith(folder + os.sep)
+    return path.startswith(folder + "/")
 
 
 def _net(tools: list[dict]) -> tuple[dict, dict]:
@@ -186,7 +186,7 @@ def of(message: dict) -> dict:
     undone = bool(message["meta"].get("undone"))
     # git's own files are put back with the rest, but aren't worth a row each.
     changed = [] if undone else [(p, *was, False) for p, was in there.items()] + [(p, *was, True) for p, was in gone.items()]
-    changed = [c for c in changed if ".git" not in c[0].split(os.sep)] or changed
+    changed = [c for c in changed if ".git" not in c[0].split("/")] or changed
     return {"files": [_entry(*c) for c in changed[:MAX_ROWS]], "total": len(changed), "undone": undone, "blocked": _blocked(message, there, gone)}
 
 
@@ -213,7 +213,7 @@ def undo(message: dict) -> list[str]:
         elif before != SAME:
             _put(full, before, old)
     moved = {p: origin for p, (origin, before) in there.items() if origin != p and before != CREATED}
-    for path in sorted(moved, key=lambda p: -p.count(os.sep)):
+    for path in sorted(moved, key=lambda p: -p.count("/")):
         with_folder = any(_under(path, f) and moved[path] == moved[f] + path[len(f):] for f in moved)
         if not with_folder:
             dest = files._safe_path(moved[path])

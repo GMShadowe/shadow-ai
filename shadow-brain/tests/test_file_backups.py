@@ -26,7 +26,7 @@ def test_overwriting_keeps_the_old_version(workspace):
     assert backup in result and backup.endswith("notes.txt")
     path = os.path.join(files.BACKUP_DIR, backup)
     assert open(path).read() == "precious"
-    assert os.stat(path).st_mode & 0o777 == 0o600
+    assert os.name == "nt" or os.stat(path).st_mode & 0o777 == 0o600
 
 
 def test_editing_keeps_the_old_version(workspace):

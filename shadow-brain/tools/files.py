@@ -8,7 +8,7 @@ import time
 import unicodedata
 import uuid
 
-from config import get_workspace
+from config import get_workspace, relative
 from tools import documents
 from paths import DATA
 
@@ -67,13 +67,13 @@ def _walk(start: str):
 
 
 def _backup(full: str) -> str:
-    rel = os.path.relpath(full, get_workspace())
+    rel = relative(full, get_workspace())
     try:
         size = os.path.getsize(full)
         if size > MAX_BACKUP_BYTES:
             return f" No backup of the old version was kept: it is over {MAX_BACKUP_BYTES // (1024 * 1024)}MB."
         os.makedirs(BACKUP_DIR, mode=0o700, exist_ok=True)
-        flat = rel.replace(os.sep, "__")[-120:]
+        flat = rel.replace("/", "__")[-120:]
         name = f"{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}-{flat}"
         dest = os.path.join(BACKUP_DIR, name)
         shutil.copyfile(full, dest)
@@ -256,7 +256,7 @@ def list_dir(path: str = ".") -> str:
         lines.append(f"[dir ] {name}" + (f"  ({len(below)} files)" if below else ""))
         # A small folder's files are listed too, so one look is enough.
         if below and len(below) <= room - len(entries):
-            lines += [f"[file] {os.path.relpath(f, full)}{_size(f)}" for f in below]
+            lines += [f"[file] {relative(f, full)}{_size(f)}" for f in below]
             room -= len(below)
     if len(entries) > LISTED:
         lines.append(f"...[{len(entries) - LISTED} more]")
@@ -270,7 +270,7 @@ def find_files(pattern: str) -> str:
     wanted = _fold(pattern)
     exact = wanted.strip("/")
     loose = exact if any(c in exact for c in "*?[") else f"*{exact}*"
-    everything = [(os.path.relpath(f, root), _fold(os.path.basename(f))) for f in _walk(root)]
+    everything = [(relative(f, root), _fold(os.path.basename(f))) for f in _walk(root)]
     folders = {os.path.dirname(rel) for rel, _ in everything}
     folders |= {parent for d in folders for parent in _parents(d)}
     everything += [(d + "/", _fold(os.path.basename(d))) for d in folders if d]
@@ -321,7 +321,7 @@ def search_text(query: str, path: str = ".") -> str:
                     lines = f.read().splitlines()
         except (OSError, documents.DocumentError):
             continue
-        rel = os.path.relpath(full, root)
+        rel = relative(full, root)
         for i, line in enumerate(lines, start=1):
             if needle in line.lower():
                 hits.append((rel, lines, i))

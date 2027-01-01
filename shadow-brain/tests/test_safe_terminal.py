@@ -131,6 +131,7 @@ def test_a_delete_asks_even_when_commands_are_on(client, ws, monkeypatch):
 
 
 @pytest.mark.parametrize("target, refused", [("{ws}", True), ("{ws}/..", True), (".", True), ("app", False), ("{ws}/app", False)])
+@pytest.mark.skipif(os.name == "nt", reason="commands that delete are all refused on Windows")
 def test_removing_the_whole_workspace_is_recognised(ws, target, refused):
     """Only the decision is tested. The command is never run: a bug here must not delete anything."""
     (ws / "app").mkdir()

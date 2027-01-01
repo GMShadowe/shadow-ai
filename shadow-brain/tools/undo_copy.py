@@ -10,7 +10,7 @@ import subprocess
 import time
 import uuid
 
-from config import get_workspace
+from config import get_workspace, relative
 from tools import files
 
 MAX_FILES = 20_000
@@ -54,7 +54,7 @@ def _seen(root: str) -> dict[str, tuple[int, int, int]]:
             except OSError:
                 continue
             if not os.path.islink(full) and os.path.isfile(full):
-                out[os.path.relpath(full, workspace)] = (stat.st_mtime_ns, stat.st_size, stat.st_ino)
+                out[relative(full, workspace)] = (stat.st_mtime_ns, stat.st_size, stat.st_ino)
         if len(out) > MAX_FILES:
             break
     return out
@@ -131,7 +131,7 @@ class UndoCopy:
 
 
 def _some(paths: list[str]) -> str:
-    paths = sorted(paths, key=lambda p: ".git" in p.split(os.sep))
+    paths = sorted(paths, key=lambda p: ".git" in p.split("/"))
     more = len(paths) - NAMED
     return ", ".join(paths[:NAMED]).replace("\n", " ") + (f" and {more:,} more" if more > 0 else "")
 

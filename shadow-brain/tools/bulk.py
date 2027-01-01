@@ -7,7 +7,7 @@ import fnmatch
 import os
 import re
 
-from config import get_workspace
+from config import get_workspace, relative
 from tools import documents, files
 
 MAX_FILES = 50
@@ -46,7 +46,7 @@ def _changes(find: str, replace: str, path: str) -> tuple[list[tuple[str, str, s
         new, count = word.subn(lambda m: replace, text)
         left.update(dict.fromkeys(m for m in near.findall(text) if m != find))
         if count:
-            found.append((os.path.relpath(full, root), full, new, count))
+            found.append((relative(full, root), full, new, count))
     return found, list(left)
 
 
@@ -132,7 +132,7 @@ def _plan_moves(sources, dest_folder: str) -> tuple[list[tuple[str, str]], list[
             if not matched:
                 problems.append(f"'{item}' does not exist")
         for src in matched:
-            name, to = os.path.relpath(src, root), os.path.join(dest, os.path.basename(src))
+            name, to = relative(src, root), os.path.join(dest, os.path.basename(src))
             if src in taken or src == to or (wild and files._inside(dest, src)):
                 continue
             if files._inside(dest, src) or files._inside(os.path.realpath(files.DATA_DIR), src):
@@ -142,7 +142,7 @@ def _plan_moves(sources, dest_folder: str) -> tuple[list[tuple[str, str]], list[
             else:
                 taken.add(src)
                 moves.append((src, to))
-    return [(os.path.relpath(a, root), os.path.relpath(b, root)) for a, b in moves], problems
+    return [(relative(a, root), relative(b, root)) for a, b in moves], problems
 
 
 def describe_moves(sources=None, dest_folder: str = "") -> str:

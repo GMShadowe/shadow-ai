@@ -18,7 +18,7 @@ from memory.short_term import ShortTermMemory
 from memory import chat_notes, long_term, recent, saver, past_chats
 from tools.registry import SESSION_KEY, call_tool, get_schemas
 from tools.web import AUTO_READ_TRIES, failed_page, readable_urls
-from config import load_tier_config, max_steps, EFFORT_STEPS, THINK_TOKENS, CARE_TOKENS, default_effort, get_workspace
+from config import load_tier_config, max_steps, EFFORT_STEPS, THINK_TOKENS, CARE_TOKENS, default_effort, get_workspace, relative
 from assistants import active_id, get_profile
 from tools.state import MAC_ONLY_TOOLS, PRIVATE_TOOLS, OUTBOUND_TOOLS, UNTRUSTED_TOOLS, offline, tool_state
 from settings import get_settings
@@ -231,7 +231,7 @@ def shell_note(session: dict) -> str:
     """The shell is a terminal left open for the chat; the 4B wrote
     "cd x && ..." on every call while it wasn't."""
     from tools.shell import session_cwd
-    where = os.path.relpath(session_cwd(session), get_workspace())
+    where = relative(session_cwd(session), get_workspace())
     place = "the workspace" if where == "." else f"{where} (inside the workspace)"
     return (f"run_command keeps its folder and exported variables between calls in this chat, like an open "
             f"terminal: after cd, later commands start there. It is in {place} now. The file tools still take "
