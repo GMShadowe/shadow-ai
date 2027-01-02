@@ -18,6 +18,7 @@ URL = f"https://{HOST}/feedback-ai"
 # Set by the app, which keeps the log. The run before is there too, since that is the one that crashed.
 LOG = os.environ.get("SHADOW_LOG")
 LOG_KEEP = 6000
+HEADERS = {"Content-Type": "application/json", "User-Agent": "Shadow"}
 
 
 class NotSent(Exception):
@@ -55,7 +56,15 @@ def details(version: str) -> dict:
         "memory_gb": memory_on_the_box(hw["ram_total_gb"]) if hw.get("ram_total_gb") else None,
         "model": _model(get_profile(active_id()).get("model")),
     }
-    return {"host": HOST, "offline": offline(), "computer": computer, "log": _log()}
+    return {"host": HOST, "offline": offline(), "computer": computer, "log": _log(),
+            "request": {"method": "POST", "url": URL, "headers": _headers()}}
+
+
+def _headers() -> dict:
+    """Ours and the ones httpx adds by itself, so the form can show the whole request. The length is known only once it's written."""
+    with httpx.Client(trust_env=False) as client:
+        sent = client.build_request("POST", URL, headers=HEADERS).headers
+    return {name.title(): value for name, value in sent.items() if name != "content-length"}
 
 
 def _model(chosen: str | None) -> str:
@@ -83,10 +92,9 @@ def _log() -> str | None:
 def send(feedback: Feedback) -> None:
     if offline():
         raise NotSent("Offline mode is on, so this wasn't sent. Turn it off in Settings - Privacy, then send it again.")
-    body = json.dumps(feedback.model_dump(exclude_none=True), ensure_ascii=False).encode()
+    body = json.dumps(feedback.model_dump(exclude_none=True), ensure_ascii=False, indent=2).encode()
     try:
-        answer = netguard.request("POST", URL, body=body, max_bytes=2000, timeout=15, follow=False,
-                                  headers={"Content-Type": "application/json", "User-Agent": "Shadow"})
+        answer = netguard.request("POST", URL, body=body, max_bytes=2000, timeout=15, follow=False, headers=HEADERS)
     except (netguard.Blocked, httpx.HTTPError) as e:
         print(f"[feedback] not sent: {type(e).__name__}: {e}")
         raise NotSent(f"This wasn't sent: Shadow couldn't reach {HOST}. Check your internet connection and try again.") from e

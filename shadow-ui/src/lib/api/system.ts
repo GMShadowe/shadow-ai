@@ -28,6 +28,7 @@ export interface FeedbackDetails {
   offline: boolean;
   computer: { shadow: string; system: string; chip: string; memory_gb: number | null; model: string };
   log: string | null;
+  request: { method: string; url: string; headers: Record<string, string> };
 }
 export const getFeedbackDetails = () => request<FeedbackDetails>("/feedback/details", "Couldn't get this computer's details");
 export const sendFeedback = (feedback: Feedback) => send("POST", "/feedback/send", feedback, "This wasn't sent. Try again.");

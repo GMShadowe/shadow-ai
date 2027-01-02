@@ -20,12 +20,14 @@ test("feedback says it leaves the computer, and sends exactly what it shows", as
   await expect(form.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
 
   await form.getByLabel("Your feedback").fill("It froze");
-  await form.getByText("See exactly what is sent").click();
+  await form.getByRole("button", { name: "See exactly what is sent" }).click();
   const shown = form.getByLabel("Exactly what is sent");
-  expect(JSON.parse(await shown.innerText())).toEqual({ kind: "problem", message: "It froze" });
+  await expect(shown).toContainText("POST https://forms.shdw.co.in/feedback-ai");
+  const body = async () => JSON.parse((await shown.innerText()).split("\n\n").slice(1).join("\n\n"));
+  expect(await body()).toEqual({ kind: "problem", message: "It froze" });
 
-  await form.getByRole("switch", { name: "Add Shadow's log" }).click();
-  const promised = JSON.parse(await shown.innerText());
+  await form.getByRole("checkbox", { name: "Send log data too" }).click();
+  const promised = await body();
   expect(promised.log).toContain("all fine");
   expect(sent).toEqual([]);
 

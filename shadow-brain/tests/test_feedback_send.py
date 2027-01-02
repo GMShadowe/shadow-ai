@@ -33,6 +33,22 @@ def test_only_what_the_form_showed_is_sent(client, wire):
     assert options["follow"] is False
 
 
+def test_the_request_the_form_shows_is_the_one_that_goes(client, monkeypatch):
+    went = {}
+
+    def answer(self, request, **kw):
+        went.update(method=request.method, headers=dict(request.headers))
+        return httpx.Response(201, request=request)
+
+    monkeypatch.setattr(netguard, "check", lambda url: ("https", feedback_send.HOST, 443, "203.0.113.1"))
+    monkeypatch.setattr(httpx.Client, "send", answer)
+    shown = client.get("/feedback/details").json()["request"]
+    assert client.post("/feedback/send", json=GOOD).status_code == 200
+    went["headers"].pop("content-length")
+    assert shown["url"] == feedback_send.URL and shown["method"] == went["method"]
+    assert {k.lower(): v for k, v in shown["headers"].items()} == went["headers"]
+
+
 def test_anything_the_form_does_not_know_is_refused(client, wire):
     assert client.post("/feedback/send", json={**GOOD, "chats": ["private"]}).status_code == 422
     assert client.post("/feedback/send", json={**GOOD, "message": ""}).status_code == 422

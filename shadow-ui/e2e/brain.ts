@@ -92,6 +92,11 @@ export async function fakeBrain(page: Page): Promise<FakeBrain> {
         offline: false,
         computer: { shadow: "0.1.0", system: "macOS 26", chip: "Apple M5", memory_gb: 16, model: "default" },
         log: "Since this start:\nall fine",
+        request: {
+          method: "POST",
+          url: "https://forms.shdw.co.in/feedback-ai",
+          headers: { Host: "forms.shdw.co.in", "Content-Type": "application/json", "User-Agent": "Shadow" },
+        },
       });
     }
     if (method === "POST" && path === "/window-error") return json(route, { ok: true });

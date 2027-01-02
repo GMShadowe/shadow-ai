@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Segmented, SmallButton, Toggle } from "@/features/settings/controls";
+import { ChevronIcon } from "@/components/icons";
+import { Segmented, SmallButton } from "@/features/settings/controls";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { getFeedbackDetails, sendFeedback, type Feedback, type FeedbackDetails } from "@/lib/api";
 import { loadPref, PREF, savePref } from "@/lib/prefs";
@@ -18,7 +19,7 @@ interface FeedbackDialogProps {
 }
 
 /* The one form in Shadow whose whole purpose is to send something out, so it says where to, sends nothing by itself,
-   and shows the exact JSON. What is shown and what is sent are the same object. */
+   and shows the whole request. What is shown and what is sent are the same object. */
 export default function FeedbackDialog({ about = "", onClose }: FeedbackDialogProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [kind, setKind] = useState<Feedback["kind"]>("problem");
@@ -26,6 +27,7 @@ export default function FeedbackDialog({ about = "", onClose }: FeedbackDialogPr
   const [details, setDetails] = useState<FeedbackDetails | null>(null);
   const [withComputer, setWithComputer] = useState(false);
   const [withLog, setWithLog] = useState(false);
+  const [showing, setShowing] = useState(false);
   const [state, setState] = useState<"writing" | "sending" | "sent">("writing");
   const [error, setError] = useState<string | null>(null);
   useFocusTrap(ref, true);
@@ -117,28 +119,45 @@ export default function FeedbackDialog({ about = "", onClose }: FeedbackDialogPr
                 label="Add this computer's details"
                 note={details ? `${details.computer.system}, ${details.computer.chip}, ${details.computer.memory_gb} GB, Shadow ${details.computer.shadow}` : "Looking…"}
                 checked={withComputer}
+                disabled={!details}
                 onChange={setWithComputer}
               />
-              {details?.log && (
-                <Choice
-                  label="Add Shadow's log"
-                  note="Helps with a crash. It can hold file names and things Shadow remembered about you, so read it below first."
-                  checked={withLog}
-                  onChange={setWithLog}
-                />
-              )}
+              <Choice
+                label="Send log data too"
+                note={
+                  details && !details.log
+                    ? "There's no log here. Only the desktop app keeps one."
+                    : "Helps with a crash. It can hold file names and things Shadow remembered about you, so read it below first."
+                }
+                checked={withLog}
+                disabled={!details?.log}
+                onChange={setWithLog}
+              />
             </div>
 
-            <details className="text-xs text-ink-muted">
-              <summary className="cursor-pointer hover:text-ink">See exactly what is sent</summary>
-              <pre
-                tabIndex={0}
-                aria-label="Exactly what is sent"
-                className="mt-2 max-h-36 overflow-y-auto overscroll-contain whitespace-pre-wrap break-words rounded-xl border border-line bg-panel-alt px-3 py-2.5 font-mono text-[11px] leading-relaxed"
+            <div className="text-xs">
+              <button
+                type="button"
+                aria-expanded={showing}
+                aria-controls="feedback-request"
+                onClick={() => setShowing(!showing)}
+                className="flex items-center gap-1.5 text-ink-muted transition-colors duration-150 hover:text-ink"
               >
-                {JSON.stringify(feedback, null, 2)}
-              </pre>
-            </details>
+                <ChevronIcon width={14} height={14} className={`transition-transform duration-200 ease-smooth ${showing ? "rotate-180" : ""}`} />
+                See exactly what is sent
+              </button>
+              {showing && (
+                <pre
+                  id="feedback-request"
+                  tabIndex={0}
+                  aria-label="Exactly what is sent"
+                  className="mt-2 max-h-56 overflow-y-auto overscroll-contain whitespace-pre-wrap break-words rounded-xl border border-line bg-panel-alt px-3 py-2.5 font-mono text-[11px] leading-relaxed text-ink-muted"
+                >
+                  {details && `${head(details.request)}\n\n`}
+                  {JSON.stringify(feedback, null, 2)}
+                </pre>
+              )}
+            </div>
 
             {(error || details?.offline) && (
               <p role="alert" className="text-xs leading-relaxed text-danger">
@@ -165,14 +184,35 @@ export default function FeedbackDialog({ about = "", onClose }: FeedbackDialogPr
   );
 }
 
-function Choice({ label, note, checked, onChange }: { label: string; note: string; checked: boolean; onChange: (on: boolean) => void }) {
+function head({ method, url, headers }: FeedbackDetails["request"]) {
+  return [`${method} ${url}`, ...Object.entries(headers).map(([name, value]) => `${name}: ${value}`)].join("\n");
+}
+
+interface ChoiceProps {
+  label: string;
+  note: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (on: boolean) => void;
+}
+
+function Choice({ label, note, checked, disabled = false, onChange }: ChoiceProps) {
+  const id = useId();
   return (
-    <div className="flex items-start justify-between gap-4">
-      <div className="min-w-0">
-        <div className="text-[13px] text-ink">{label}</div>
-        <div className="mt-0.5 text-xs leading-relaxed text-ink-muted">{note}</div>
-      </div>
-      <Toggle checked={checked} onChange={onChange} label={label} />
-    </div>
+    <label className={`flex items-start gap-2.5 ${disabled ? "" : "cursor-pointer"}`}>
+      <input
+        type="checkbox"
+        aria-labelledby={id}
+        aria-describedby={`${id}-note`}
+        checked={checked}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.checked)}
+        className="mt-[3px] size-3.5 shrink-0 accent-signal"
+      />
+      <span className="min-w-0">
+        <span id={id} className={`block text-[13px] ${disabled ? "text-ink-muted" : "text-ink"}`}>{label}</span>
+        <span id={`${id}-note`} className="mt-0.5 block text-xs leading-relaxed text-ink-muted">{note}</span>
+      </span>
+    </label>
   );
 }
