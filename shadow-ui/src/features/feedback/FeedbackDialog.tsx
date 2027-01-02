@@ -151,7 +151,7 @@ export default function FeedbackDialog({ about = "", onClose }: FeedbackDialogPr
                   id="feedback-request"
                   tabIndex={0}
                   aria-label="Exactly what is sent"
-                  className="mt-2 max-h-56 overflow-y-auto overscroll-contain whitespace-pre-wrap break-words rounded-xl border border-line bg-panel-alt px-3 py-2.5 font-mono text-[11px] leading-relaxed text-ink-muted"
+                  className="mt-2 max-h-36 overflow-y-auto overscroll-contain whitespace-pre-wrap break-words rounded-xl border border-line bg-panel-alt px-3 py-2.5 font-mono text-[11px] leading-relaxed text-ink-muted"
                 >
                   {details && `${head(details.request)}\n\n`}
                   {JSON.stringify(feedback, null, 2)}
