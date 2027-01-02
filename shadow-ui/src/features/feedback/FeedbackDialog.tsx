@@ -67,7 +67,7 @@ export default function FeedbackDialog({ about = "", onClose }: FeedbackDialogPr
     }
   }
 
-  const host = details?.host ?? "api.shdw.co.in";
+  const host = details?.host ?? "forms.shdw.co.in";
   return createPortal(
     <div
       ref={ref}
