@@ -29,7 +29,7 @@ def wire(monkeypatch):
 def test_only_what_the_form_showed_is_sent(client, wire):
     assert client.post("/feedback/send", json=GOOD).status_code == 200
     method, url, body, options = wire.sent[0]
-    assert (method, url, body) == ("POST", "https://api.shdw.co.in/feedback-ai", GOOD)
+    assert (method, url, body) == ("POST", "https://forms.shdw.co.in/feedback-ai", GOOD)
     assert options["follow"] is False
 
 
@@ -70,4 +70,4 @@ def test_an_endpoint_of_their_own_is_not_named():
 
 def test_it_is_on_the_privacy_page(client):
     row = next(r for r in client.get("/privacy").json()["outbound"] if r["id"] == "feedback")
-    assert row["host"] == "api.shdw.co.in" and row["active"]
+    assert row["host"] == "forms.shdw.co.in" and row["active"]

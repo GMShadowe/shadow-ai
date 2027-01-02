@@ -16,7 +16,7 @@ test("feedback says it leaves the computer, and sends exactly what it shows", as
   });
   const form = await openFeedback(page);
   await expect(form).toContainText("This leaves your computer.");
-  await expect(form).toContainText("api.shdw.co.in");
+  await expect(form).toContainText("forms.shdw.co.in");
   await expect(form.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
 
   await form.getByLabel("Your feedback").fill("It froze");

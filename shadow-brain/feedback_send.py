@@ -13,7 +13,7 @@ import netguard
 from paths import DATA
 from tools.state import offline
 
-HOST = "api.shdw.co.in"
+HOST = "forms.shdw.co.in"
 URL = f"https://{HOST}/feedback-ai"
 # Set by the app, which keeps the log. The run before is there too, since that is the one that crashed.
 LOG = os.environ.get("SHADOW_LOG")

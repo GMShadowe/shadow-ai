@@ -88,7 +88,7 @@ export async function fakeBrain(page: Page): Promise<FakeBrain> {
     }
     if (method === "GET" && path === "/feedback/details") {
       return json(route, {
-        host: "api.shdw.co.in",
+        host: "forms.shdw.co.in",
         offline: false,
         computer: { shadow: "0.1.0", system: "macOS 26", chip: "Apple M5", memory_gb: 16, model: "default" },
         log: "Since this start:\nall fine",
